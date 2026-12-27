@@ -4,6 +4,12 @@
 
 A mobile-first, static Progressive Web App for browsing and editing an existing Obsidian vault kept in Google Drive. The vault remains an ordinary folder of Markdown files; Commonplace is an additional interface, not a replacement filesystem.
 
+## Browser compatibility requirement
+
+- Primary mobile browser: **Brave on Android** (including its installed home-screen/PWA mode when available). Desktop browsers remain supported.
+- New features must preserve first-party persistent Google sign-in, work with Brave's default Shields/privacy settings, and avoid reliance on third-party cookies, tracking, or browser-specific APIs without a fallback.
+- Test capture, editing, sync, dashboards and external integrations on Brave Android; Chromium desktop/mobile simulation alone is not a substitute for an actual device check. Do not suggest disabling Shields globally.
+
 ## What works in the first version
 
 - Browse the selected vault and its folders, with title/path search.
