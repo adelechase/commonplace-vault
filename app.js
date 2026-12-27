@@ -4,14 +4,16 @@ import {renderMarkdown} from './markdown.js';
 import {buildCapture,captureFolder,TYPES} from './capture.js';
 import {candidates,summarize,dashboard,renderToday,dateString} from './today.js';
 import {createAttachmentUI} from './attachment-ui.js';
+import {fileType,previewKind,attachmentLink} from './attachments.js';
 
 const $=id=>document.getElementById(id);
 const state={store:null,entries:new Map(),folder:null,note:null,saving:false,loading:false,mode:'read',demo:false,serial:0};
 const source=$('source');
 const dirty=()=>!!state.note && source.value!==state.note.body;
 const allowDiscard=()=>!dirty() || confirm('Discard unsaved changes to this note?');
-const attachmentUI=createAttachmentUI({getStore:()=>state.store,canInsert:()=>!!state.note&&!source.readOnly,insertLink:link=>{if(!state.note||source.readOnly)return;source.value=source.value.trimEnd()+'\n\n'+link+'\n';showMode('edit');controls();source.focus()},notify:toast});
+const attachmentUI=createAttachmentUI({getStore:()=>state.store,canInsert:()=>!!state.note&&!source.readOnly,insertLink:link=>{if(!state.note||source.readOnly)return;source.value=source.value.trimEnd()+'\n\n'+link+'\n';showMode('edit');controls();source.focus()},attachFile:attachToCurrentNote,notify:toast});
 $('attachments-nav').onclick=()=>attachmentUI.open();
+$('note-attach').onclick=()=>{if(state.note&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''))};
 window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()){e.preventDefault();e.returnValue=''}});
 let toastTimer, sessionLost=false;
 function toast(s,error=false){$('toast').textContent=s;$('toast').classList.toggle('error',error);$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,error?8500:4200)}
@@ -20,6 +22,7 @@ function controls(){
   const active=!!state.store;
   for(const id of ['new-folder','new-note','refresh','search','capture','capture-welcome','today-nav','today-welcome','today-capture']) $(id).disabled=!active||state.loading||state.saving;
   $('attachments-nav').disabled=!active||state.demo||state.loading||state.saving||sessionLost;
+  $('note-attach').disabled=!active||state.demo||!state.note||state.loading||state.saving||sessionLost||state.note?.file.capabilities?.canEdit===false;
   $('capture-welcome').hidden=!active;
   $('today-welcome').hidden=!active;
   $('today-nav').setAttribute('aria-pressed',String(!$('today-view').hidden));
@@ -86,15 +89,50 @@ function showMode(mode){
   state.mode=mode;$('read-tab').setAttribute('aria-pressed',String(mode==='read'));$('edit-tab').setAttribute('aria-pressed',String(mode==='edit'));source.hidden=mode!=='edit';$('preview').hidden=mode!=='read';
   if(mode==='read')drawPreview();
 }
+function attachmentReference(dest){return !!fileType(dest)&&(/^10 Attachments\//i.test(dest)||!dest.includes('/'))}
 function drawPreview(){
+  const store=state.store,noteID=state.note?.file.id;let listing;
+  const embed=(dest,label)=>{
+    if(!store?.attachments||!attachmentReference(dest))return null;
+    const box=document.createElement('span');box.className='note-attachment';
+    const title=document.createElement('span');title.className='note-attachment-title';title.textContent=label&&!/^\d+(?:x\d+)?$/.test(label)?label:dest.split('/').pop();
+    const detail=document.createElement('span');detail.className='muted';detail.textContent='Loading attachment…';box.append(title,detail);
+    listing??=store.attachments();
+    listing.then(result=>{
+      if(!box.isConnected||state.store!==store||state.note?.file.id!==noteID)return;
+      const wanted=dest.toLowerCase(),matches=result.files.filter(f=>dest.includes('/')?f.path.toLowerCase()===wanted:f.name.toLowerCase()===wanted);
+      if(matches.length!==1){detail.textContent=matches.length?'Several files match this name. Open Attachments to choose one.':'Attachment not found'+(result.partial?' in the partial listing.':'.');return}
+      const file=matches[0],kind=previewKind(file.name),href=store.attachmentURL(file.id);
+      detail.remove();
+      if(['image','video','audio'].includes(kind)){
+        const media=document.createElement(kind==='image'?'img':kind);
+        if(kind==='image'){media.alt=file.name;media.loading='lazy'}else{media.controls=true;media.preload='metadata';if(kind==='video')media.playsInline=true}
+        media.addEventListener('error',()=>{detail.textContent='Preview unavailable. Download the original.';box.append(detail)},{once:true});
+        media.src=href;box.append(media);
+      }
+      const actions=document.createElement('span');actions.className='note-attachment-actions';
+      if(kind==='pdf'){const open=document.createElement('a');open.href=href;open.target='_blank';open.rel='noopener noreferrer';open.textContent='Open PDF';actions.append(open)}
+      else if(kind==='download'){const hint=document.createElement('span');hint.className='muted';hint.textContent='Open in a compatible reader';actions.append(hint)}
+      const download=document.createElement('a');download.href=store.attachmentURL(file.id,true);download.download=file.name;download.textContent='Download';actions.append(download);box.append(actions);
+    }).catch(()=>{if(box.isConnected)detail.textContent='Could not load the attachment. Refresh and try again.'});
+    return box;
+  };
   renderMarkdown($('preview'),source.value,followLink,(idx,checked)=>{
     if(state.saving||state.loading||source.readOnly){drawPreview();return;}
     // Replace just the selected line's marker; preserve line endings.
     const rows=source.value.split('\n');rows[idx]=rows[idx].replace(/^(\s*[-*] \[)[ xX](\])/,(_,a,b)=>a+(checked?'x':' ')+b);source.value=rows.join('\n');controls();
-  });
+  },embed);
+}
+async function attachToCurrentNote(file){
+  if(!state.note||source.readOnly){toast('File uploaded to 10 Attachments. Open a writable note to attach it.',true);return}
+  const wasDirty=dirty(),link='!'+attachmentLink(file.path);
+  if(!source.value.split(/\r?\n/).includes(link))source.value+=(source.value.endsWith('\n')?'\n':'\n\n')+link+'\n';
+  controls();
+  if(!wasDirty){const saved=await saveNote();showMode('read');if(saved)toast('Attachment saved in this note.');else toast('File uploaded; note was not saved. Your attachment link is in the draft.',true)}
+  else{showMode('read');toast('Attachment added to your unsaved draft. Select Save note to keep your changes.')}
 }
 function followLink(dest){
-  if(/^10 Attachments\//i.test(dest)&&state.store?.attachments){attachmentUI.open(dest);return}
+  if(attachmentReference(dest)&&state.store?.attachments){attachmentUI.open(dest);return}
   const goal=dest.split('#')[0].replace(/\.md$/i,'').toLowerCase();
   if(goal==='today'&&state.store){showToday();return}
   const match=[...state.entries.values()].filter(f=>isNote(f)&&(f.name.replace(/\.md$/i,'').toLowerCase()===goal||path(f.id).replaceAll(' / ','/').replace(/\.md$/i,'').toLowerCase()===goal));
@@ -182,12 +220,14 @@ $('demo').onclick=async()=>{if(!allowDiscard())return;busy(true);try{await activ
 $('browse-toggle').onclick=()=>{if($('sidebar').classList.contains('open'))closeSidebar();else openSidebar()};
 $('search').oninput=nav;$('refresh').onclick=refresh;
 $('read-tab').onclick=()=>showMode('read');$('edit-tab').onclick=()=>{showMode('edit');source.focus()};source.oninput=controls;
-$('save').onclick=async()=>{
-  if(!dirty()||state.saving||state.loading)return;
+$('save').onclick=()=>saveNote();
+async function saveNote(){
+  if(!dirty())return true;
+  if(state.saving||state.loading||source.readOnly)return false;
   state.saving=true;controls();const body=source.value;
-  try{state.note=await state.store.save(state.note,body);state.entries.set(state.note.file.id,state.note.file);toast(state.demo?'Saved in sample memory.':'Saved to Google Drive.');}
-  catch(e){toast(e.message,true)}finally{state.saving=false;controls()}
-};
+  try{state.note=await state.store.save(state.note,body);state.entries.set(state.note.file.id,state.note.file);toast(state.demo?'Saved in sample memory.':'Saved to Google Drive.');return true;}
+  catch(e){toast(e.message,true);return false}finally{state.saving=false;controls()}
+}
 let createFolder=false;
 function createDialog(folder){createFolder=folder;$('create-heading').textContent=folder?'New folder':'New note';$('create-name').value='';$('create-location').textContent='Location: '+(path(state.folder)||state.entries.get(state.store.root).name);$('create-dialog').showModal();$('create-name').focus()}
 $('new-note').onclick=()=>createDialog(false);$('new-folder').onclick=()=>createDialog(true);

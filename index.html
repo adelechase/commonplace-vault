@@ -61,7 +61,7 @@
       <div class="note-heading"><h1 id="note-title"></h1><button id="save" class="primary" disabled>Save note</button></div>
       <div class="editor-toolbar">
         <div class="tabs" role="group" aria-label="Editor mode"><button id="read-tab" aria-pressed="true">Read</button><button id="edit-tab" aria-pressed="false">Edit</button></div>
-        <span id="save-state" class="muted"></span>
+        <div class="note-toolbar-actions"><button type="button" id="note-attach" class="secondary" disabled>＋ Attach media</button><span id="save-state" class="muted"></span></div>
       </div>
     </div>
     <article id="preview" class="preview"></article>
@@ -110,13 +110,13 @@
 </dialog>
 <dialog id="attachments-dialog" aria-labelledby="attachments-heading">
   <div class="dialog-heading"><h2 id="attachments-heading">Attachments</h2><button type="button" id="attachments-close" class="iconbtn" aria-label="Close attachments">×</button></div>
-  <p>Photos, documents, video and audio stored in your vault's <strong>10 Attachments</strong> folder.</p>
+  <p id="attachment-context">Photos, documents, video and audio stored in your vault’s 10 Attachments folder.</p>
   <div class="attachment-choices">
-    <label class="primary file-picker">Take photo<input type="file" id="attachment-camera" accept="image/*" capture="environment" aria-label="Take photo"></label>
-    <label class="secondary file-picker">Choose file<input type="file" id="attachment-file" accept=".jpg,.jpeg,.png,.gif,.webp,.avif,.heic,.heif,.pdf,.epub,.mp4,.mov,.m4v,.webm,.mp3,.m4a,.wav,.ogg" aria-label="Choose file"></label>
+    <label class="primary file-picker"><span id="camera-label">Take &amp; save photo</span><input type="file" id="attachment-camera" accept="image/*" capture="environment" aria-label="Take photo"></label>
+    <label class="secondary file-picker"><span id="file-label">Choose file</span><input type="file" id="attachment-file" accept=".jpg,.jpeg,.png,.gif,.webp,.avif,.heic,.heif,.pdf,.epub,.mp4,.mov,.m4v,.webm,.mp3,.m4a,.wav,.ogg" aria-label="Choose file"></label>
     <button type="button" id="attachments-refresh" class="secondary">Refresh</button>
   </div>
-  <p class="muted">Up to 25 MB per upload. Files stay in your Google Drive. No AI processing yet.</p>
+  <p id="attachment-instructions" class="muted">Photos upload automatically after you accept them; other files require Upload. Up to 25 MB. No AI processing.</p>
   <form id="attachment-form" hidden>
     <img id="attachment-local-preview" alt="Selected photo preview" hidden>
     <label for="attachment-name">Filename</label><input id="attachment-name" maxlength="180" required>

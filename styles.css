@@ -81,3 +81,12 @@ dialog{width:min(92vw,490px);border:1px solid var(--line);border-radius:18px;pad
 @media(max-width:740px){#attachments-dialog{padding:17px}#attachments-dialog input{font-size:16px}.attachment-choices .primary,.attachment-choices .secondary{padding:7px 10px;min-height:42px}.topbar .capture-label{display:none}.topbar .connection{max-width:22vw}.topbar{gap:5px;padding:0 8px}}
 #attachments-dialog>.dialog-heading{position:sticky;top:-24px;z-index:2;background:var(--paper);padding:8px 0;border-bottom:1px solid var(--line)}
 @media(max-width:740px){#attachments-dialog>.dialog-heading{top:-17px}}
+
+.note-toolbar-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+#note-attach{padding:6px 11px;min-height:39px;white-space:nowrap;font-size:13px}
+.preview .note-attachment{display:block;max-width:100%;margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow-wrap:anywhere}
+.note-attachment-title{display:block;font-weight:650;font-size:14px;margin-bottom:8px}
+.note-attachment img,.note-attachment video{display:block;max-width:100%;max-height:65dvh;object-fit:contain;border-radius:8px;margin:auto}
+.note-attachment audio{display:block;width:100%;max-width:100%}
+.note-attachment-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:8px;font-size:13px}
+@media(max-width:740px){.note-toolbar-actions{gap:4px}.editor-toolbar{align-items:flex-start}.note-toolbar-actions #save-state{font-size:11px}.note-toolbar-actions #note-attach{padding:6px 8px;font-size:12px}}

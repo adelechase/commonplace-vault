@@ -1,15 +1,15 @@
 import {MAX_ATTACHMENT,fileType,validName,previewKind,formatSize,attachmentLink} from './attachments.js';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
-export function createAttachmentUI({getStore,canInsert,insertLink,notify}){
+export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,notify}){
   const dialog=$('attachments-dialog'),form=$('attachment-form'),preview=$('attachment-preview'),list=$('attachment-list');
-  let files=[],draft=null,localURL=null,busy=false,partial=false;
+  let files=[],draft=null,localURL=null,busy=false,partial=false,noteTitle=null;
   const status=message=>$('attachment-status').textContent=message;
   const error=message=>{$('attachment-error').textContent=message||'';$('attachment-error').hidden=!message};
   function setBusy(value){
     busy=value;
     for(const id of ['attachment-file','attachment-camera','attachment-name','attachment-upload','attachment-cancel','attachments-refresh','attachments-close','attachment-search'])$(id).disabled=value;
-    for(const b of list.querySelectorAll('button'))b.disabled=value;
+    for(const b of [...list.querySelectorAll('button'),...preview.querySelectorAll('button')])b.disabled=value;
   }
   function clearPreview(){
     for(const m of preview.querySelectorAll('video,audio')){m.pause();m.removeAttribute('src');m.load()}
@@ -23,18 +23,27 @@ export function createAttachmentUI({getStore,canInsert,insertLink,notify}){
   function close(force=false){
     if(busy&&!force)return;
     if(draft&&!force&&!confirm('Discard the selected file?'))return;
-    clearDraft();clearPreview();files=[];list.replaceChildren();error(null);status('');dialog.close();
+    clearDraft();clearPreview();files=[];list.replaceChildren();error(null);status('');dialog.close();noteTitle=null;
   }
-  function selectFile(file){
+  async function selectFile(file,camera=false){
     if(!file||busy)return;
     clearDraft();error(null);
-    if(!fileType(file.name)){error('This file format is not supported. Choose a photo, PDF, EPUB, video or audio file.');return}
+    let name=file.name;
+    if(!fileType(name)&&camera){const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/heic':'heic','image/heif':'heif','image/avif':'avif'}[file.type];if(ext)name='Photo.'+ext;}
+    if(!fileType(name)){error('This file format is not supported. Choose a photo, PDF, EPUB, video or audio file.');return}
     if(!file.size||file.size>MAX_ATTACHMENT){error('Choose a nonempty file no larger than 25 MB.');return}
-    draft=file;form.hidden=false;$('attachment-name').value=file.name;$('attachment-size').textContent=formatSize(file.size);
-    if(previewKind(file.name)==='image'){
+    draft={file,type:fileType(name)};form.hidden=false;
+    if(camera)name='Photo '+new Date().toISOString().replace(/[:.]/g,'-')+'-'+crypto.randomUUID().slice(0,8)+'.'+name.split('.').pop().toLowerCase();
+    if(!validName(name))name=name.replace(/[\\/\u0000-\u001f\u007f\[\]#|]/g,'-').replace(/^\.+/,'').trim().slice(-180);
+    $('attachment-name').value=name;$('attachment-size').textContent=formatSize(file.size);
+    if(previewKind(name)==='image'){
       localURL=URL.createObjectURL(file);const img=$('attachment-local-preview');
       img.src=localURL;img.hidden=false;img.onerror=()=>{img.hidden=true};
     }
+    // The camera's acceptance action is the save action; behavior is explicit in the label.
+    if((camera||noteTitle)&&validName(name))await performUpload();
+    else if(camera||noteTitle){status('Confirm the filename, then upload.');form.scrollIntoView({block:'nearest'});}
+    else form.scrollIntoView({block:'nearest'});
   }
   function render(){
     list.replaceChildren();
@@ -70,8 +79,8 @@ export function createAttachmentUI({getStore,canInsert,insertLink,notify}){
       copy.onclick=async()=>{try{await navigator.clipboard.writeText(link);notify('Obsidian link copied.')}catch{const input=node('input');input.value=link;input.readOnly=true;input.setAttribute('aria-label','Obsidian link');preview.append(input);input.select();status('Copy the selected link.')}};
       actions.append(copy);
       if(canInsert()){
-        const insert=node('button','Insert link in note','primary');insert.type='button';
-        insert.onclick=()=>{if(draft&&!confirm('Discard the selected file?'))return;close(true);insertLink(link)};actions.append(insert);
+        const insert=node('button',noteTitle?'Attach to this note':'Insert link in note','primary');insert.type='button';
+        insert.onclick=async()=>{if(draft&&!confirm('Discard the selected file?'))return;const contextual=!!noteTitle;close(true);if(contextual)await attachFile(f);else insertLink(link)};actions.append(insert);
       }
     }
     preview.append(actions);heading.scrollIntoView({block:'nearest'});
@@ -84,9 +93,15 @@ export function createAttachmentUI({getStore,canInsert,insertLink,notify}){
     finally{setBusy(false)}
     if(target){const wanted=target.toLowerCase(),matches=files.filter(f=>f.path.toLowerCase()===wanted||f.name.toLowerCase()===wanted);if(matches.length===1)show(matches[0]);else error(matches.length?'Multiple files match this link. Search to choose one.':'Attachment not found in the available listing.')}
   }
-  async function open(target){
+  async function open(target,forNote=null){
     if(!getStore()?.attachments)return;
-    if(!dialog.open){clearDraft();clearPreview();$('attachment-search').value='';dialog.showModal()}
+    if(!dialog.open){clearDraft();clearPreview();$('attachment-search').value='';noteTitle=forNote;
+      $('attachments-heading').textContent=noteTitle?'Attach media':'Attachments';
+      $('attachment-context').textContent=noteTitle?'Attaching to: '+noteTitle:'Photos, documents, video and audio in 10 Attachments.';
+      $('camera-label').textContent=noteTitle?'Take & attach photo':'Take & save photo';
+      $('file-label').textContent=noteTitle?'Choose & attach file':'Choose file';
+      $('attachment-instructions').textContent=noteTitle?'Accept a photo or choose a file to upload and attach it automatically. You can also attach an existing file below. Up to 25 MB.':'Photos upload automatically after you accept them; other files require Upload. Up to 25 MB. No AI processing.';
+      dialog.showModal()}
     await load(target);
   }
   $('attachments-close').onclick=()=>close();
@@ -94,18 +109,20 @@ export function createAttachmentUI({getStore,canInsert,insertLink,notify}){
   $('attachments-refresh').onclick=()=>load();
   $('attachment-search').oninput=render;
   $('attachment-file').onchange=e=>selectFile(e.target.files[0]);
-  $('attachment-camera').onchange=e=>selectFile(e.target.files[0]);
+  $('attachment-camera').onchange=e=>selectFile(e.target.files[0],true);
   $('attachment-cancel').onclick=()=>{clearDraft();error(null)};
-  form.onsubmit=async e=>{
-    e.preventDefault();if(!draft||busy)return;
+  form.onsubmit=e=>{e.preventDefault();performUpload()};
+  async function performUpload(){
+    if(!draft||busy)return;
     const name=$('attachment-name').value.trim();
-    if(!validName(name)||fileType(name)!==fileType(draft.name)){error('Use a valid name with the original file extension.');return}
+    if(!validName(name)||fileType(name)!==draft.type){error('Use a valid name with the original file extension.');return}
     error(null);setBusy(true);status('Uploading to Google Drive…');$('attachment-upload').textContent='Uploading…';
     let saved;
-    try{saved=await getStore().uploadAttachment(name,draft);clearDraft();files=[saved,...files.filter(f=>f.id!==saved.id)];$('attachment-search').value='';render();status('Uploaded '+saved.name+' to 10 Attachments.');}
+    try{saved=await getStore().uploadAttachment(name,draft.file);clearDraft();files=[saved,...files.filter(f=>f.id!==saved.id)];$('attachment-search').value='';render();status('Uploaded '+saved.name+' to 10 Attachments.');}
     catch(e){error(e.message+' The selected file is retained.');status('Upload not confirmed.')}
     finally{setBusy(false);$('attachment-upload').textContent='Upload'}
-    if(saved)show(saved);
-  };
+    if(saved&&noteTitle){close(true);await attachFile(saved)}
+    else if(saved)show(saved);
+  }
   return {open,close,dirty:()=>dialog.open&&!!draft};
 }
