@@ -19,12 +19,12 @@ export class Drive {
     this.token = token; this.expires = Date.now()+expires*1000; this.root = root; this.files = new Map();
   }
   async req(uri, opts={}, format='json') {
-    if (!this.token || Date.now() > this.expires-5000) throw Error('Your Google session has expired. Copy any unsaved text, then reconnect in settings.');
-    const res = await fetch(uri,{...opts,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{...opts.headers,Authorization:'Bearer '+this.token}});
+    if (!this.token || Date.now() > this.expires-5000) { const e=Error('Google access has expired.'); e.status=401; throw e; }
+    const res = await fetch(uri,{...opts,cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{...opts.headers,Authorization:'Bearer '+this.token}});
     if (!res.ok) {
       let message = '';
       try { message = (await res.json()).error?.message || ''; } catch {}
-      if (res.status === 401) throw Error('Google authorization expired. Copy any unsaved text and reconnect in settings.');
+      if (res.status === 401) { const e=Error('Google access has expired.'); e.status=401; throw e; }
       if (res.status === 412) throw Error('This note changed during save. Keep your draft and resolve the conflict before retrying.');
       throw Error('Google Drive ('+res.status+'): '+(message || 'Request failed.'));
     }
@@ -38,10 +38,10 @@ export class Drive {
     if (root.mimeType!==FOLDER || root.trashed) throw Error('The selected ID is not an available folder.');
     const entries = new Map([[root.id,root]]);
     const queue = [root.id];
-    for (let i=0;i<queue.length;i++) {
-      const id=queue[i]; let pageToken;
+    for (let i=0;i<queue.length;) {
+      const batch=queue.slice(i,i+15); i+=batch.length; let pageToken;
       do {
-        const params={q:"'"+id+"' in parents and trashed = false",fields:'nextPageToken,files('+FIELDS+')',pageSize:'1000',orderBy:'name_natural'};
+        const params={q:"("+batch.map(id=>"'"+id+"' in parents").join(" or ")+") and trashed = false",fields:'nextPageToken,files('+FIELDS+')',pageSize:'1000',orderBy:'name_natural'};
         if (pageToken) params.pageToken=pageToken;
         const {value:r}=await this.req(url(API,params));
         for (const f of r.files||[]) {

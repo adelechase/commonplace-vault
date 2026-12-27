@@ -1,4 +1,5 @@
-import {Drive,DemoDrive,FOLDER,isNote,parseFolder,DRIVE_SCOPE} from './drive.js';
+import {DemoDrive,FOLDER,isNote} from './drive.js';
+import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js';
 import {renderMarkdown} from './markdown.js';
 
 const $=id=>document.getElementById(id);
@@ -6,18 +7,23 @@ const state={store:null,entries:new Map(),folder:null,note:null,saving:false,loa
 const source=$('source');
 const dirty=()=>!!state.note && source.value!==state.note.body;
 const allowDiscard=()=>!dirty() || confirm('Discard unsaved changes to this note?');
-let toastTimer, gisPromise;
+let toastTimer, sessionLost=false;
 function toast(s,error=false){$('toast').textContent=s;$('toast').classList.toggle('error',error);$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,error?8500:4200)}
 function busy(flag){state.loading=flag;controls()}
 function controls(){
   const active=!!state.store;
   for(const id of ['new-folder','new-note','refresh','search']) $(id).disabled=!active||state.loading||state.saving;
   $('settings').disabled=state.loading||state.saving;
+  $('connect-welcome').disabled=state.loading||state.saving;
+  $('demo').disabled=state.loading||state.saving;
   $('save').disabled=!dirty()||state.saving||state.loading||state.note?.file.capabilities?.canEdit===false;
   $('save').textContent=state.saving?'Saving…':'Save note';
   source.readOnly=state.saving||state.loading||state.note?.file.capabilities?.canEdit===false;
   $('save-state').textContent=dirty()?'Unsaved changes':state.note?(state.demo?'Sample · memory only':'Saved in Drive'):'';
   $('disconnect').hidden=!active;
+  $('connect').hidden=active&&!state.demo&&!sessionLost;
+  $('connect-welcome').hidden=active&&!state.demo&&!sessionLost;
+  $('demo').hidden=active;
   window.onbeforeunload=dirty()?e=>{e.preventDefault();e.returnValue=''}:null;
 }
 function path(id){
@@ -109,7 +115,7 @@ async function refresh(){
 async function activate(store,demo){
   const list=await store.index(); // Do not clear previous session until new vault verified.
   state.store?.disconnect();
-  state.store=store;state.entries=list;state.demo=demo;state.folder=store.root;state.note=null;source.value='';$('search').value='';
+  state.store=store;sessionLost=false;state.entries=list;state.demo=demo;state.folder=store.root;state.note=null;source.value='';$('search').value='';
   $('connection').textContent=demo?'Sample vault':'Drive connected';
   $('welcome').hidden=false;$('editor').hidden=true;
   $('welcome').querySelector('.eyebrow').textContent=demo?'SAMPLE DATA':'GOOGLE DRIVE CONNECTED';
@@ -117,45 +123,46 @@ async function activate(store,demo){
   $('welcome').querySelector('.intro').textContent='Select a note from the vault browser, or create a new one.';
   nav();controls();
 }
-function loadGIS(){
-  if(window.google?.accounts?.oauth2)return Promise.resolve();
-  if(!gisPromise)gisPromise=new Promise((resolve,reject)=>{
-    const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=()=>resolve();script.onerror=()=>{gisPromise=null;script.remove();reject(Error('Google sign-in did not load. Check your connection.'))};document.head.append(script);
-  });
-  return gisPromise;
+function lostSession(){
+  sessionLost=true;
+  $('connection').textContent='Sign-in needed';
+  $('connect-welcome').hidden=false;
+  $('auth-message').textContent='Google needs you to sign in again. Copy any unsaved note text before continuing.';
+  controls();
 }
 function connectionDialog(){
   $('connection-dialog').showModal();
-  $('auth-message').textContent='Loading Google sign-in…';$('connect').disabled=true;
-  loadGIS().then(()=>{$('connect').disabled=false;$('auth-message').textContent=''}).catch(e=>{$('auth-message').textContent=e.message});
+  $('auth-message').textContent=sessionLost?'Google needs you to sign in again. Copy any unsaved note text before continuing.':state.store&&!state.demo?'This device is signed in. Google access renews automatically.':'Sign in with your Google account to access your vault.';
+  $('connect').disabled=false;controls();
 }
-$('client-id').value=window.COMMONPLACE_CONFIG?.clientId||'';
-$('connect-welcome').onclick=connectionDialog;$('settings').onclick=connectionDialog;
-$('connection-form').onsubmit=e=>{
-  e.preventDefault();if(!allowDiscard())return;
-  let root;try{root=parseFolder($('folder-id').value);if(!/^[\w.-]+\.apps\.googleusercontent\.com$/.test($('client-id').value.trim()))throw Error('Enter a valid Google OAuth web client ID.');}catch(e){$('auth-message').textContent=e.message;return}
-  $('connect').disabled=true;$('auth-message').textContent='Waiting for Google authorization…';
-  try{
-    const client=google.accounts.oauth2.initTokenClient({
-      client_id:$('client-id').value.trim(),scope:DRIVE_SCOPE,
-      callback:async res=>{
-        if(res.error){$('connect').disabled=false;$('auth-message').textContent=res.error_description||res.error;return}
-        if(!google.accounts.oauth2.hasGrantedAllScopes(res,DRIVE_SCOPE)){$('connect').disabled=false;$('auth-message').textContent='The Drive permission is required for existing vault files.';return}
-        $('auth-message').textContent='Checking vault folder…';busy(true);
-        try{await activate(new Drive(res.access_token,Number(res.expires_in),root),false);$('connection-dialog').close();toast('Connected to Google Drive.');openSidebar()}
-        catch(e){$('auth-message').textContent=e.message}
-        finally{$('connect').disabled=false;busy(false)}
-      },
-      error_callback:e=>{$('connect').disabled=false;$('auth-message').textContent='Sign-in was not completed: '+(e.type||'unknown error')}
-    });
-    client.requestAccessToken({prompt:'select_account',include_granted_scopes:false});
-  }catch(e){$('connect').disabled=false;$('auth-message').textContent=e.message}
+$('connect-welcome').onclick=connectionDialog;
+$('settings').onclick=connectionDialog;
+$('connection-form').onsubmit=async e=>{
+  e.preventDefault();if(state.loading||state.saving||!allowDiscard())return;
+  $('connect').disabled=true; $('auth-message').textContent='Opening Google sign-in…';
+  try{const url=await startSignIn();window.onbeforeunload=null;location.assign(url)}catch(error){$('auth-message').textContent=error.message;$('connect').disabled=false}
 };
-$('disconnect').onclick=()=>{
+$('disconnect').onclick=async()=>{
   if(!allowDiscard()||state.saving||state.loading)return;
-  const token=state.store?.disconnect();if(token&&window.google?.accounts?.oauth2)google.accounts.oauth2.revoke(token,()=>{});
-  state.store=null;state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('folder-id').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('welcome').hidden=false;$('welcome').querySelector('.eyebrow').textContent='YOUR PERSONAL KNOWLEDGE BASE';$('welcome').querySelector('h1').textContent='A place for everything you want to keep.';$('welcome').querySelector('.intro').textContent='Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.';$('vault-summary').textContent='Connect a vault to begin';nav();controls();$('connection-dialog').close();toast('Disconnected.');
+  busy(true);
+  try{if(!state.demo)await signOut();state.store?.disconnect();}
+  catch(e){toast(e.message,true);busy(false);return}
+  sessionLost=false;state.store=null;state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('welcome').hidden=false;$('welcome').querySelector('.eyebrow').textContent='YOUR PERSONAL KNOWLEDGE BASE';$('welcome').querySelector('h1').textContent='A place for everything you want to keep.';$('welcome').querySelector('.intro').textContent='Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
 };
+async function restoreSession(){
+  busy(true);
+  try{
+    const status=await sessionStatus();
+    if(status.connected){await activate(new SessionDrive(status.root,lostSession),false);openSidebar()}
+  }catch(e){$('connection').textContent='Connection unavailable';toast(e.message,true)}
+  finally{busy(false)}
+  const code=new URLSearchParams(location.search).get('auth');
+  if(code){
+    history.replaceState(null,'',location.pathname);
+    const messages={cancelled:'Google sign-in was cancelled.',invalid:'Sign-in expired. Please try again.',permission:'Google Drive access and offline permission are required.',account:'Please use the Google account authorized for this vault.',vault:'The configured vault could not be opened.',google:'Google sign-in could not be completed. Please try again.'};
+    toast(messages[code]||'Sign-in could not be completed.',true);
+  }
+}
 $('demo').onclick=async()=>{if(!allowDiscard())return;busy(true);try{await activate(new DemoDrive(),true)}finally{busy(false)}await openNote('welcome')};
 $('browse-toggle').onclick=()=>{if($('sidebar').classList.contains('open'))closeSidebar();else openSidebar()};
 $('search').oninput=nav;$('refresh').onclick=refresh;
@@ -183,4 +190,5 @@ $('create-form').onsubmit=async e=>{
 document.querySelectorAll('.close-dialog').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&state.note){e.preventDefault();$('save').click()}});
 controls();
+restoreSession();
 if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('./sw.js').catch(()=>{/* App remains usable without install support. */});

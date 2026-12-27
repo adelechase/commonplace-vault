@@ -1,0 +1,208 @@
+import {Drive,DRIVE_SCOPE,FOLDER,isNote} from '../drive.js';
+
+const SESSION='__Host-commonplace_session', FLOW='__Host-commonplace_oauth';
+const AGE=400*86400, FLOW_AGE=600, DAY=86400;
+const encoder=new TextEncoder(), decoder=new TextDecoder();
+const clock=()=>Math.floor(Date.now()/1000);
+const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unbase64url=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const random=()=>base64url(crypto.getRandomValues(new Uint8Array(32)));
+const sha=async s=>base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(s))));
+const goodId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{10,200}$/.test(id);
+const cookieValue=(req,name)=>req.headers.get('Cookie')?.split(/;\s*/).find(c=>c.startsWith(name+'='))?.slice(name.length+1)||'';
+const cookie=(name,value,age)=>name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age;
+const clear=name=>cookie(name,'',0);
+const owner=env=>env.OWNER_EMAIL.trim().toLowerCase();
+class Problem extends Error {constructor(status,message){super(message);this.status=status;}}
+const fail=(status,msg)=>{throw new Problem(status,msg)};
+function secureHeaders(extra={}){
+  return new Headers({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",...extra});
+}
+function json(data,status=200,cookies=[]){
+  const h=secureHeaders({'Content-Type':'application/json; charset=utf-8'});
+  for(const c of cookies)h.append('Set-Cookie',c);
+  return new Response(JSON.stringify(data),{status,headers:h});
+}
+function redirect(to,cookies=[]){
+  const h=secureHeaders({Location:to});
+  for(const c of cookies)h.append('Set-Cookie',c);
+  return new Response(null,{status:303,headers:h});
+}
+function configured(env){
+  return !!(env.DB&&env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET&&env.OWNER_EMAIL&&goodId(env.VAULT_ID)&&/^[a-f0-9]{64}$/i.test(env.SESSION_KEY||'')&&/^https:\/\/[^/]+$/.test(env.APP_ORIGIN||''));
+}
+async function key(env){
+  const raw=Uint8Array.from(env.SESSION_KEY.match(/../g),x=>parseInt(x,16));
+  return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+}
+async function seal(env,obj,aad){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode(aad)},await key(env),encoder.encode(JSON.stringify(obj))));
+  const bytes=new Uint8Array(iv.length+encrypted.length);bytes.set(iv);bytes.set(encrypted,iv.length);
+  return base64url(bytes);
+}
+async function unseal(env,value,aad){
+  const bytes=unbase64url(value);
+  return JSON.parse(decoder.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:encoder.encode(aad)},await key(env),bytes.slice(12))));
+}
+let schemaPromise;
+async function dbReady(env){
+  // CREATE is idempotent. D1 persists sessions; no notes or file names are stored.
+  if(!schemaPromise)schemaPromise=env.DB.prepare('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, credentials TEXT NOT NULL, expires INTEGER NOT NULL, lock_until INTEGER NOT NULL DEFAULT 0, lock_id TEXT)').run().catch(e=>{schemaPromise=null;throw e});
+  await schemaPromise;
+}
+async function rowFor(env,id){return env.DB.prepare('SELECT * FROM sessions WHERE id = ?').bind(id).first()}
+async function remove(env,id){await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(id).run()}
+async function exchange(env,params){
+  let r,data;
+  try{
+    r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,...params})});
+    data=await r.json();
+  }catch{fail(503,'Google authorization is temporarily unavailable. Please retry.')}
+  if(!r.ok){
+    if(data.error==='invalid_grant')fail(401,'Google access was revoked or expired. Please sign in again.');
+    fail(503,'Google authorization is temporarily unavailable. Please retry.');
+  }
+  if(typeof data.access_token!=='string'||!Number.isFinite(Number(data.expires_in))||Number(data.expires_in)<=0)fail(503,'Google returned an invalid authorization response.');
+  return data;
+}
+async function begin(req,env){
+  const state=random(), verifier=random(), challenge=await sha(verifier);
+  const record=await seal(env,{state,verifier,until:clock()+FLOW_AGE},'flow:'+env.APP_ORIGIN);
+  const params=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:env.APP_ORIGIN+'/auth/callback',response_type:'code',scope:'openid email '+DRIVE_SCOPE,access_type:'offline',prompt:'consent',state,code_challenge:challenge,code_challenge_method:'S256',login_hint:env.OWNER_EMAIL});
+  return json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+params},200,[cookie(FLOW,record,FLOW_AGE)]);
+}
+async function callback(req,env,url){
+  const finish=(status)=>redirect('/?auth='+status,[clear(FLOW)]);
+  try{
+    const flow=await unseal(env,cookieValue(req,FLOW),'flow:'+env.APP_ORIGIN);
+    if(flow.until<clock()||flow.state!==url.searchParams.get('state')||!url.searchParams.get('code'))return finish(url.searchParams.has('error')?'cancelled':'invalid');
+    const data=await exchange(env,{code:url.searchParams.get('code'),code_verifier:flow.verifier,grant_type:'authorization_code',redirect_uri:env.APP_ORIGIN+'/auth/callback'});
+    if(!data.refresh_token||!(data.scope||'').split(' ').includes(DRIVE_SCOPE))return finish('permission');
+    const profileResponse=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{redirect:'error',headers:{Authorization:'Bearer '+data.access_token}});
+    if(!profileResponse.ok)return finish('google');
+    const profile=await profileResponse.json();
+    if(profile.email_verified!==true||profile.email?.toLowerCase()!==owner(env)||typeof profile.sub!=='string')return finish('account');
+    // Confirm the authorized account can access exactly the selected vault before creating its session.
+    const drive=new Drive(data.access_token,Number(data.expires_in),env.VAULT_ID);
+    const {value:root}=await drive.metadata(env.VAULT_ID);
+    if(root.mimeType!==FOLDER||root.trashed)return finish('vault');
+    await dbReady(env);
+    const sid=random(), id=await sha(sid);
+    const creds={access:data.access_token,refresh:data.refresh_token,accessUntil:clock()+Number(data.expires_in),email:owner(env),sub:profile.sub};
+    await env.DB.prepare('INSERT INTO sessions (id,credentials,expires) VALUES (?,?,?)').bind(id,await seal(env,creds,'session:'+id),clock()+AGE).run();
+    const old=cookieValue(req,SESSION);
+    if(/^[A-Za-z0-9_-]{43}$/.test(old))await remove(env,await sha(old));
+    return redirect('/',[clear(FLOW),cookie(SESSION,sid,AGE)]);
+  }catch{return finish('google')}
+}
+async function session(req,env){
+  const sid=cookieValue(req,SESSION);
+  if(!/^[A-Za-z0-9_-]{43}$/.test(sid))fail(401,'Please sign in to Google Drive.');
+  await dbReady(env);
+  const id=await sha(sid), row=await rowFor(env,id);
+  if(!row||row.expires<=clock())fail(401,'Your session has expired. Please sign in again.');
+  let creds;
+  try{creds=await unseal(env,row.credentials,'session:'+id)}catch{fail(401,'Your session is no longer valid. Please sign in again.')}
+  if(creds.email!==owner(env))fail(401,'Your session is no longer valid. Please sign in again.');
+  return {sid,id,row,creds};
+}
+async function fresh(env,s,force=false){
+  if(!force&&s.creds.accessUntil>clock()+90)return s.creds;
+  const lock=random();
+  const result=await env.DB.prepare('UPDATE sessions SET lock_until=?, lock_id=? WHERE id=? AND expires>? AND lock_until<=?').bind(clock()+45,lock,s.id,clock(),clock()).run();
+  if(!result.meta.changes)fail(503,'Connection renewal is in progress. Please retry in a moment.');
+  try{
+    const row=await rowFor(env,s.id);
+    if(!row||row.expires<=clock())fail(401,'Please sign in again.');
+    const latest=await unseal(env,row.credentials,'session:'+s.id);
+    if(latest.accessUntil>clock()+90&&(!force||latest.access!==s.creds.access)){s.creds=latest;return latest}
+    let data;
+    try{data=await exchange(env,{refresh_token:latest.refresh,grant_type:'refresh_token'})}
+    catch(e){if(e.status===401)await remove(env,s.id);throw e}
+    const next={...latest,access:data.access_token,accessUntil:clock()+Number(data.expires_in),refresh:data.refresh_token||latest.refresh};
+    const saved=await env.DB.prepare('UPDATE sessions SET credentials=? WHERE id=? AND lock_id=? AND expires>?').bind(await seal(env,next,'session:'+s.id),s.id,lock,clock()).run();
+    if(!saved.meta.changes)fail(401,'This device was signed out. Please sign in again.');
+    s.creds=next;return next;
+  }finally{await env.DB.prepare('UPDATE sessions SET lock_until=0, lock_id=NULL WHERE id=? AND lock_id=?').bind(s.id,lock).run()}
+}
+async function withDrive(env,s,fn){
+  let creds=await fresh(env,s);
+  try{return await fn(new Drive(creds.access,creds.accessUntil-clock(),env.VAULT_ID))}
+  catch(e){
+    if(e.status!==401)throw e;
+    creds=await fresh(env,s,true);
+    try{return await fn(new Drive(creds.access,creds.accessUntil-clock(),env.VAULT_ID))}
+    catch(second){if(second.status===401){await remove(env,s.id);fail(401,'Google access is no longer valid. Please sign in again.')}throw second}
+  }
+}
+async function touch(env,s){
+  if(s.row.expires<clock()+AGE-DAY)await env.DB.prepare('UPDATE sessions SET expires=? WHERE id=? AND expires>?').bind(clock()+AGE,s.id,clock()).run();
+  return cookie(SESSION,s.sid,AGE);
+}
+async function jsonBody(req){
+  if(!(req.headers.get('Content-Type')||'').startsWith('application/json'))fail(415,'Expected JSON.');
+  const reader=req.body?.getReader();if(!reader)fail(400,'Missing request.');
+  const pieces=[];let size=0;
+  try{
+    for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>6_000_000){await reader.cancel();fail(413,'Request is too large.')}pieces.push(value)}
+    const bytes=new Uint8Array(size);let i=0;for(const p of pieces){bytes.set(p,i);i+=p.length}
+    const data=JSON.parse(decoder.decode(bytes));if(!data||typeof data!=='object'||Array.isArray(data))fail(400,'Invalid request.');return data;
+  }catch(e){if(e instanceof Problem)throw e;fail(400,'Invalid request.')}
+}
+async function vaultOperation(req,env,s,action){
+  const body=await jsonBody(req);
+  return withDrive(env,s,async drive=>{
+    if(action==='index')return {files:[...(await drive.index()).values()]};
+    if(action==='read'||action==='save'){
+      if(!goodId(body.id))fail(400,'Invalid note.');
+      const {value:file}=await drive.verifyInVault(body.id);
+      if(!isNote(file))fail(400,'Select a Markdown file in the vault.');
+      drive.files.set(file.id,file);
+      if(action==='read')return drive.read(file.id);
+      if(typeof body.version!=='string'||typeof body.body!=='string')fail(400,'Invalid note version or body.');
+      return drive.save({file:{id:file.id,version:body.version}},body.body);
+    }
+    if(action==='create'){
+      if(!goodId(body.parent)||typeof body.name!=='string'||!body.name.trim()||body.name!==body.name.trim()||body.name.length>180||body.name.startsWith('.')||/[\\/\u0000-\u001f]/.test(body.name)||typeof body.folder!=='boolean'||(!body.folder&&!/\.md$/i.test(body.name)))fail(400,'Invalid name or folder.');
+      const {value:p}=await drive.verifyInVault(body.parent);
+      if(p.mimeType!==FOLDER)fail(400,'Select a vault folder.');
+      drive.files.set(p.id,p);
+      return drive.create(p.id,body.name,body.folder);
+    }
+    fail(404,'Not found.');
+  });
+}
+const POST_PATHS=new Set(['/auth/start','/api/index','/api/read','/api/save','/api/create','/api/logout']);
+export default {async fetch(req,env){
+  const url=new URL(req.url), path=url.pathname;
+  if(!path.startsWith('/api/')&&!path.startsWith('/auth/'))return env.ASSETS.fetch(req);
+  if(!configured(env))return json({error:'Commonplace authentication is not configured yet.'},503);
+  if(url.origin!==env.APP_ORIGIN)return json({error:'Use the configured Commonplace web address.'},403);
+  // No CORS and no cross-site API requests. The OAuth callback is the only cross-site entry.
+  if(req.method==='POST'&&(req.headers.get('Origin')!==env.APP_ORIGIN||req.headers.get('Sec-Fetch-Site')==='cross-site'))return json({error:'Cross-site request blocked.'},403);
+  if(path.startsWith('/api/')&&req.headers.get('Sec-Fetch-Site')==='cross-site')return json({error:'Cross-site request blocked.'},403);
+  if(POST_PATHS.has(path)&&req.method!=='POST')return json({error:'Method not allowed.'},405);
+  try{
+    if(path==='/auth/start')return await begin(req,env);
+    if(path==='/auth/callback'&&req.method==='GET')return await callback(req,env,url);
+    if(path==='/api/logout'){
+      const sid=cookieValue(req,SESSION);
+      if(/^[A-Za-z0-9_-]{43}$/.test(sid)){await dbReady(env);await remove(env,await sha(sid))}
+      return json({ok:true},200,[clear(SESSION),clear(FLOW)]);
+    }
+    if(path==='/api/session'&&req.method==='GET'){
+      try{const s=await session(req,env);await fresh(env,s);return json({connected:true,root:env.VAULT_ID},200,[await touch(env,s)])}
+      catch(e){if(e.status===401)return json({connected:false},200,[clear(SESSION)]);throw e}
+    }
+    if(!POST_PATHS.has(path)||!path.startsWith('/api/'))return json({error:'Not found.'},404);
+    const s=await session(req,env);
+    const result=await vaultOperation(req,env,s,path.slice(5));
+    return json(result,200,[await touch(env,s)]);
+  }catch(e){
+    // Do not log exceptions: OAuth requests may contain sensitive data.
+    const status=e instanceof Problem?e.status:e.status===401?401:400;
+    const message=e instanceof Problem?e.message:e.status===401?'Google access expired. Please sign in again.':typeof e.message==='string'&&/^Google Drive \(|^This note |^The note |^Note |^Select |^Cannot |^Unable |^An item |^The file |^The selected |^There is |^This file /.test(e.message)?e.message:'The request could not be completed. Please retry.';
+    return json({error:message},status,status===401?[clear(SESSION)]:[]);
+  }
+}};

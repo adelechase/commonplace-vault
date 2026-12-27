@@ -1,3 +1,5 @@
+> **Persistent-auth deployment branch.** See [PERSISTENT-AUTH.md](PERSISTENT-AUTH.md) for the secure backend setup. The older browser-only instructions below apply to the main branch, not this deployment.
+
 # Commonplace — v0.1
 
 A mobile-first, static Progressive Web App for browsing and editing an existing Obsidian vault kept in Google Drive. The vault remains an ordinary folder of Markdown files; Commonplace is an additional interface, not a replacement filesystem.

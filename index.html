@@ -5,13 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f6f4ef">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self'; connect-src 'self' https://www.googleapis.com https://accounts.google.com; frame-src https://accounts.google.com; img-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'none'; img-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com">
 <title>Commonplace — Your vault</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
-<script defer src="./config.js"></script>
 <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -38,7 +37,7 @@
       <h1>A place for everything you want to keep.</h1>
       <p class="intro">Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.</p>
       <div class="welcome-actions"><button id="connect-welcome" class="primary">Connect Google Drive</button><button id="demo" class="secondary">Explore sample vault</button></div>
-      <p class="fineprint">The app requests notes on demand and keeps its access token and note contents in memory, not in a permanent local vault.</p>
+      <p class="fineprint">Stay signed in on this device. Your notes remain in Google Drive and are loaded on demand; no permanent vault is downloaded.</p>
     </div>
   </section>
   <section id="editor" hidden>
@@ -57,16 +56,12 @@
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="connection-dialog">
-  <form id="connection-form">
+  <form id="connection-form" action="/" method="post">
     <div class="dialog-heading"><h2>Connect your vault</h2><button type="button" class="iconbtn close-dialog" aria-label="Close">×</button></div>
-    <p>Authenticate with Google, then browse only the vault folder you specify.</p>
-    <label for="client-id">Google OAuth web client ID</label>
-    <input id="client-id" placeholder="…apps.googleusercontent.com" required autocomplete="off">
-    <label for="folder-id">Google Drive vault folder link or ID</label>
-    <input id="folder-id" placeholder="https://drive.google.com/drive/folders/…" required autocomplete="off">
-    <div class="notice">For existing files created outside this app, Google requires a broad Drive permission. The app restricts its own operations to the selected vault and does not upload data to another server. Consider a dedicated Google account if you need stronger account-level isolation.</div>
+    <p>Sign in once on this device. Your access renews automatically unless Google requires you to sign in again.</p>
+    <div class="notice">Google authorizes access to existing Drive files. Commonplace's server restricts operations to your configured vault. Your long-lived credential is encrypted on the server, not stored in this browser.</div>
     <p id="auth-message" class="muted" role="status"></p>
-    <div class="dialog-actions"><button type="button" id="disconnect" class="secondary" hidden>Disconnect</button><button type="submit" id="connect" class="primary">Authorize Google Drive</button></div>
+    <div class="dialog-actions"><button type="button" id="disconnect" class="secondary" hidden>Sign out</button><button type="submit" id="connect" class="primary">Sign in with Google</button></div>
   </form>
 </dialog>
 <dialog id="create-dialog">

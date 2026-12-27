@@ -1,0 +1,7 @@
+{
+  "name": "commonplace-persistent",
+  "private": true,
+  "type": "module",
+  "scripts": {"build": "node scripts/build.mjs", "test": "node --test tests/persistent.test.mjs", "deploy": "npm run build && wrangler deploy"},
+  "devDependencies": {"wrangler": "^4.45.0"}
+}
