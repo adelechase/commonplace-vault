@@ -5,25 +5,30 @@ import {buildCapture,captureFolder,TYPES} from './capture.js';
 import {candidates,summarize,dashboard,renderToday,dateString} from './today.js';
 import {createAttachmentUI} from './attachment-ui.js';
 import {fileType,previewKind,attachmentLink} from './attachments.js';
+import {renderStudio,renderCabinet,renderJournal} from './studio.js';
 
 const $=id=>document.getElementById(id);
 const state={store:null,entries:new Map(),folder:null,note:null,saving:false,loading:false,mode:'read',demo:false,serial:0};
 const source=$('source');
 const dirty=()=>!!state.note && source.value!==state.note.body;
 const allowDiscard=()=>!dirty() || confirm('Discard unsaved changes to this note?');
-const attachmentUI=createAttachmentUI({getStore:()=>state.store,canInsert:()=>!!state.note&&!source.readOnly,insertLink:link=>{if(!state.note||source.readOnly)return;source.value=source.value.trimEnd()+'\n\n'+link+'\n';showMode('edit');controls();source.focus()},attachFile:attachToCurrentNote,notify:toast});
+const attachmentUI=createAttachmentUI({getStore:()=>state.store,canInsert:()=>!!state.note&&!source.readOnly,insertLink:link=>{if(!state.note||source.readOnly)return;source.value=source.value.trimEnd()+'\n\n'+link+'\n';showMode('edit');controls();source.focus()},attachFile:attachToCurrentNote,notify:toast,onUpload:savedAttachment});
 $('attachments-nav').onclick=()=>attachmentUI.open();
 $('note-attach').onclick=()=>{if(state.note&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''))};
 window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()){e.preventDefault();e.returnValue=''}});
 let toastTimer, sessionLost=false;
 let indexReady=false,indexPromise=null,folderReady=new Set(),folderPending=new Map(),localRevision=0,localChanges=new Map();
+let mediaRevision=0,mediaList=[],mediaLoaded=false,mediaPartial=false,mediaPromise=null,mediaError='',cabinetFilter='all',cabinetLimit=18;
+const views=['welcome','studio-view','today-view','cabinet-view','journal-view','editor'];
 const summaryCache=new Map();
 function toast(s,error=false){$('toast').textContent=s;$('toast').classList.toggle('error',error);$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,error?8500:4200)}
 function busy(flag){state.loading=flag;controls()}
 function controls(){
   const active=!!state.store;
-  for(const id of ['new-folder','new-note','refresh','search','capture','capture-welcome','today-nav','today-welcome','today-capture']) $(id).disabled=!active||state.loading||state.saving;
+  for(const id of ['new-folder','new-note','refresh','search','capture','capture-welcome','today-nav','today-welcome','today-capture','studio-nav','cabinet-nav','journal-nav','global-search','mobile-studio','mobile-journal','mobile-capture','mobile-cabinet','mobile-search','studio-capture','studio-today-link','studio-upload','studio-projects-link','studio-library-link','studio-all-notes','journal-new','editor-new','mobile-refresh']) $(id).disabled=!active||state.loading||state.saving;
   $('attachments-nav').disabled=!active||state.demo||state.loading||state.saving||sessionLost;
+  $('cabinet-upload').disabled=$('attachments-nav').disabled;$('studio-upload').disabled=$('attachments-nav').disabled;
+  $('mobile-nav').hidden=!active;
   $('note-attach').disabled=!active||state.demo||!state.note||state.loading||state.saving||sessionLost||state.note?.file.capabilities?.canEdit===false;
   $('capture-welcome').hidden=!active;
   $('today-welcome').hidden=!active;
@@ -41,6 +46,89 @@ function controls(){
   $('connect-welcome').hidden=active&&!state.demo&&!sessionLost;
   $('demo').hidden=active;
   window.onbeforeunload=(dirty()||captureDirty()||attachmentUI.dirty())?e=>{e.preventDefault();e.returnValue=''}:null;
+}
+function setView(id){
+  for(const v of views)$(v).hidden=v!==id;
+  const selected=id==='editor'?'journal-view':id;
+  for(const [v,nav] of [['studio-view','studio-nav'],['today-view','today-nav'],['cabinet-view','cabinet-nav'],['journal-view','journal-nav'],['studio-view','mobile-studio'],['cabinet-view','mobile-cabinet'],['journal-view','mobile-journal']]){
+    if(v===selected)$(nav).setAttribute('aria-current','page');else $(nav).removeAttribute('aria-current');
+  }
+  $('main').focus({preventScroll:true});controls();
+}
+function withinFolder(id,ancestor){
+  if(!ancestor)return false;const seen=new Set();
+  while(id&&!seen.has(id)){if(id===ancestor)return true;seen.add(id);id=state.entries.get(id)?.parents?.[0]}
+  return false;
+}
+function namedRoot(names){return [...state.entries.values()].find(f=>f.mimeType===FOLDER&&f.parents?.includes(state.store?.root)&&names.includes(f.name))}
+function journalRoot(){return namedRoot(['02 Journal','Journal','Memories'])}
+function mediaURL(id){return state.store?.attachmentURL?.(id)||''}
+function openMedia(f){if(state.store?.attachments)attachmentUI.open(f.path)}
+function savedAttachment(f){
+  mediaRevision++;mediaList=[f,...mediaList.filter(x=>x.id!==f.id)];renderCreative();
+}
+function resetCreative(){
+  mediaRevision=0;mediaList=[];mediaLoaded=false;mediaPartial=false;mediaPromise=null;mediaError='';cabinetFilter='all';cabinetLimit=18;
+  for(const id of ['studio-projects','studio-media','studio-recent','studio-tasks','studio-deadlines','cabinet-grid','journal-entries','editor-siblings']){$(id).replaceChildren();delete $(id).dataset.key;}
+}
+async function ensureMedia(force=false){
+  if(!state.store?.attachments){mediaLoaded=true;return}
+  if(mediaPromise)return mediaPromise;
+  if(mediaLoaded&&!force)return;
+  const store=state.store,revision=mediaRevision;mediaError='';
+  let work=store.attachments().then(r=>{
+    if(state.store===store&&!sessionLost){mediaList=mediaRevision===revision?r.files:[...r.files,...mediaList.filter(f=>!r.files.some(x=>x.id===f.id))];mediaPartial=r.partial;mediaLoaded=true;}
+  }).catch(e=>{if(state.store===store){mediaError=e.message;mediaLoaded=false}}).finally(()=>{
+    if(mediaPromise===work)mediaPromise=null;if(state.store===store)renderCreative();
+  });
+  mediaPromise=work;return work;
+}
+function visibleNotes(){
+  const hidden=namedRoot(['99 System']),archive=namedRoot(['12 Archive']);
+  return [...state.entries.values()].filter(f=>isNote(f)&&(!hidden||!withinFolder(f.id,hidden.id))&&(!archive||!withinFolder(f.id,archive.id))&&!(/^template\s*-/i.test(f.name)));
+}
+function openCollection(id){
+  if(!state.store||state.loading||state.saving)return;
+  if(!allowDiscard())return;
+  state.note=null;source.value='';goFolder(id);openSidebar();setView('cabinet-view');
+  $('cabinet-search').value=state.entries.get(id)?.name||'';cabinetFilter='note';cabinetLimit=18;
+  markFilter();ensureIndex().catch(()=>{});ensureMedia();renderCreative();
+}
+function renderCreative(){
+  if(!state.store||sessionLost)return;
+  const active=todayState?.records||[],data=dashboard(active,dateString());
+  if(!$('studio-view').hidden){
+    const collections=['05 Projects','09 Collections','07 Media','Projects','Media'].map(n=>namedRoot([n])).filter(Boolean).slice(0,4);
+    renderStudio({data,media:mediaList,mediaLoaded:mediaLoaded||!!mediaError,loading:!todayState?.files||todayState.running,indexReady,collections,onNote:id=>openNote(id),onFolder:openCollection,onMedia:openMedia,url:mediaURL,today:dateString(),onUpload:()=>state.store?.attachments?attachmentUI.open():toast('Attach files after connecting Drive.'),onCapture:captureDialog});
+    if(mediaError&&!mediaList.length){$('studio-media').textContent='Attachments could not load. Refresh to try again.';delete $('studio-media').dataset.key}
+  }
+  if(!$('cabinet-view').hidden){
+    renderCabinet({notes:visibleNotes(),media:mediaList,filter:cabinetFilter,query:$('cabinet-search').value,sort:$('cabinet-sort').value,limit:cabinetLimit,ready:indexReady,mediaLoaded:mediaLoaded||!!mediaError,partial:mediaPartial,onNote:id=>openNote(id),onMedia:openMedia,url:mediaURL,path});
+    if(mediaError)$('cabinet-status').textContent+=' · Attachments could not load. Refresh to retry.';
+  }
+  if(!$('journal-view').hidden){
+    const root=journalRoot(),entries=root?visibleNotes().filter(f=>withinFolder(f.id,root.id)):[];
+    $('journal-status').textContent=root?root.name.replace(/^\d{2}\s+/,'')+' · '+entries.length+' '+(entries.length===1?'entry':'entries')+(!indexReady?' · Loading more…':''):'No Journal folder found. Use Folders to select a notebook.';
+    $('journal-new').disabled=!root||state.loading||state.saving;
+    renderJournal($('journal-entries'),entries,id=>openNote(id),null,indexReady);
+  }
+  if(!$('editor').hidden&&state.note){
+    const currentFolder=state.note.file.parents?.[0],label=state.entries.get(currentFolder)?.name||'Notes';
+    $('editor-index-title').textContent=label.replace(/^\d{2}\s+/,'');
+    renderJournal($('editor-siblings'),children(currentFolder).filter(isNote),id=>openNote(id),state.note.file.id,indexReady||folderReady.has(currentFolder));
+  }
+}
+function markFilter(){for(const b of $('cabinet-filters').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.filter===cabinetFilter))}
+function showCabinet(focus=false,filter='all'){
+  if(!state.store||state.loading||state.saving||!allowDiscard())return;
+  state.note=null;source.value='';setView('cabinet-view');closeSidebar();cabinetFilter=filter;cabinetLimit=18;$('cabinet-search').value='';markFilter();
+  ensureIndex().then(renderCreative).catch(()=>{$('cabinet-status').textContent='Vault index unavailable. Refresh to retry.'});ensureMedia();renderCreative();if(focus)$('cabinet-search').focus();
+}
+function showJournal(){
+  if(!state.store||state.loading||state.saving||!allowDiscard())return;
+  state.note=null;source.value='';setView('journal-view');closeSidebar();
+  const root=journalRoot();if(root)goFolder(root.id);
+  ensureIndex().then(renderCreative).catch(()=>{$('journal-status').textContent='Index unavailable. Refresh to retry.'});renderCreative();
 }
 function path(id){
   const names=[];const seen=new Set();
@@ -85,14 +173,15 @@ function nav(){
   }
   if(!notes.length){const p=document.createElement('p');p.className='file-empty';p.textContent=!indexReady&&(q||!folderReady.has(state.folder))?(q?'Searching indexed notes; the index is still loading.':'Loading folder contents…'):q?'No matching note titles or paths.':'No notes in this folder.';files.append(p)}
   $('vault-summary').textContent=[...state.entries.values()].filter(isNote).length+' notes'+(!indexReady?' indexed so far':'')+' · '+(path(state.folder)||root.name);
+  renderCreative();
 }
 function goFolder(id){
   if(state.loading||state.saving)return;state.folder=id;$('search').value='';nav();
   if(!indexReady&&!folderReady.has(id))loadFolder(id);
 }
-function recordLocal(file){state.entries.set(file.id,file);localChanges.set(file.id,{file,revision:++localRevision});summaryCache.delete(file.id)}
+function recordLocal(file){state.entries.set(file.id,file);localChanges.set(file.id,{file,revision:++localRevision});summaryCache.delete(file.id);renderCreative()}
 function resetIndex(ready=false){
-  indexReady=ready;indexPromise=null;folderReady=new Set();folderPending=new Map();localRevision=0;localChanges=new Map();summaryCache.clear();
+  indexReady=ready;indexPromise=null;folderReady=new Set();folderPending=new Map();localRevision=0;localChanges=new Map();summaryCache.clear();resetCreative();
 }
 function ensureIndex(force=false){
   if(!state.store)return Promise.reject(Error('Connect your vault first.'));
@@ -135,7 +224,7 @@ function drawPreview(){
   const store=state.store,noteID=state.note?.file.id;let listing;
   const embed=(dest,label)=>{
     if(!store?.attachments||!attachmentReference(dest))return null;
-    const box=document.createElement('span');box.className='note-attachment';
+    const box=document.createElement('span');box.className='note-attachment';box.dataset.previewKind=previewKind(dest);
     const title=document.createElement('span');title.className='note-attachment-title';title.textContent=label&&!/^\d+(?:x\d+)?$/.test(label)?label:dest.split('/').pop();
     const detail=document.createElement('span');detail.className='muted';detail.textContent='Loading attachment…';box.append(title,detail);
     listing??=store.attachments();
@@ -163,6 +252,17 @@ function drawPreview(){
     // Replace just the selected line's marker; preserve line endings.
     const rows=source.value.split('\n');rows[idx]=rows[idx].replace(/^(\s*[-*] \[)[ xX](\])/,(_,a,b)=>a+(checked?'x':' ')+b);source.value=rows.join('\n');controls();
   },embed);
+  // The note title is already visible in the editor header. Avoid repeating an
+  // identical leading Markdown heading in Read mode; preserve the source.
+  const preview=$('preview'),first=[...preview.children].find(n=>!n.classList.contains('property-list'));
+  if(first?.tagName==='H1'&&first.textContent.trim()===$('note-title').textContent.trim())first.hidden=true;
+  // Consecutive standalone image embeds form a responsive photo spread.
+  const nodes=[...preview.children];let group=[];
+  const flush=()=>{if(group.length>1){const grid=document.createElement('div');grid.className='note-photo-spread';group[0].before(grid);for(const n of group)grid.append(n)}group=[]};
+  for(const n of nodes){
+    const photo=n.tagName==='P'&&n.children.length===1&&n.firstElementChild?.matches('.note-attachment[data-preview-kind="image"]')&&[...n.childNodes].every(c=>c.nodeType!==3||!c.textContent.trim());
+    if(photo)group.push(n);else flush();
+  }flush();
 }
 async function attachToCurrentNote(file){
   if(!state.note||source.readOnly){toast('File uploaded to 10 Attachments. Open a writable note to attach it.',true);return}
@@ -193,13 +293,16 @@ async function openNote(id,force=false){
     state.folder=note.file.parents?.[0]||state.store.root;
     $('breadcrumbs').textContent=state.entries.get(state.store.root).name+' / '+(path(state.folder)?path(state.folder)+' / ':'')+note.file.name;
     $('note-title').textContent=note.file.name.replace(/\.md$/i,'');
-    $('welcome').hidden=true;$('today-view').hidden=true;$('editor').hidden=false;
+    setView('editor');
     showMode('read');nav();closeSidebar();$('main').focus({preventScroll:true});
   }catch(e){toast(e.message,true)}finally{busy(false)}
 }
 async function refresh(){
   if(!state.store||state.loading||state.saving)return;
   if(!$('today-view').hidden){await showToday();return}
+  if(!$('studio-view').hidden){ensureMedia(true);await showToday(false,'studio-view');return}
+  if(!$('cabinet-view').hidden){ensureMedia(true);await ensureIndex(true).catch(e=>toast(e.message,true));renderCreative();return}
+  if(!$('journal-view').hidden){await ensureIndex(true).catch(e=>toast(e.message,true));renderCreative();return}
   busy(true);
   try{await ensureIndex(true);toast(dirty()?'Vault refreshed. Unsaved note left untouched.':'Vault refreshed.');}
   catch(e){toast(e.message,true)}finally{busy(false)}
@@ -210,14 +313,14 @@ async function activate(store,demo){
   state.store?.disconnect();
   state.store=store;sessionLost=false;resetIndex(demo);folderReady.add(store.root);state.entries=list;state.demo=demo;state.folder=store.root;state.note=null;source.value='';$('search').value='';
   $('connection').textContent=demo?'Sample vault':'Drive connected';
-  $('welcome').hidden=false;$('today-view').hidden=true;$('editor').hidden=true;
+  setView('welcome');
   $('welcome').querySelector('.eyebrow').textContent=demo?'SAMPLE DATA':'GOOGLE DRIVE CONNECTED';
   $('welcome').querySelector('h1').textContent=demo?'Explore your sample vault.':'Your vault is ready.';
   $('welcome').querySelector('.intro').textContent='Select a note from the vault browser, or create a new one.';
   nav();controls();
 }
 function lostSession(){
-  sessionLost=true;summaryCache.clear();
+  sessionLost=true;summaryCache.clear();resetCreative();
   $('connection').textContent='Sign-in needed';
   $('connect-welcome').hidden=false;
   $('auth-message').textContent='Google needs you to sign in again. Copy any unsaved note text before continuing.';
@@ -240,7 +343,7 @@ $('disconnect').onclick=async()=>{
   busy(true);
   try{if(!state.demo)await signOut();state.store?.disconnect();}
   catch(e){toast(e.message,true);busy(false);return}
-  attachmentUI.close(true);sessionLost=false;state.store=null;resetIndex();state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;$('welcome').hidden=false;$('welcome').querySelector('.eyebrow').textContent='YOUR PERSONAL KNOWLEDGE BASE';$('welcome').querySelector('h1').textContent='A place for everything you want to keep.';$('welcome').querySelector('.intro').textContent='Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
+  attachmentUI.close(true);sessionLost=false;state.store=null;resetIndex();state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;setView('welcome');$('welcome').querySelector('.eyebrow').textContent='YOUR PERSONAL KNOWLEDGE BASE';$('welcome').querySelector('h1').textContent='A place for everything you want to keep.';$('welcome').querySelector('.intro').textContent='Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
 };
 async function restoreSession(){
   busy(true);
@@ -249,7 +352,7 @@ async function restoreSession(){
     if(status.connected){await activate(new SessionDrive(status.root,lostSession),false)}
   }catch(e){$('connection').textContent='Connection unavailable';toast(e.message,true)}
   finally{busy(false)}
-  if(state.store&&!state.demo)showToday(true);
+  if(state.store&&!state.demo)showToday(true,'studio-view');
   const code=new URLSearchParams(location.search).get('auth');
   if(code){
     history.replaceState(null,'',location.pathname);
@@ -353,6 +456,7 @@ function renderDashboard(){
   if(excluded)message.push(excluded+' restricted '+(excluded===1?'note excluded':'notes excluded'));
   if(remaining>0)message.push(running?'Results are partial while loading':'Results are partial; load more to include older records');
   $('today-status').textContent=message.join(' · ')+'.';
+  $('studio-status').textContent=running?'Loading projects and notes…':remaining>0?'More notes are available in Today.':errors?errors+' notes could not be read.':'';renderCreative();
   $('today-more').hidden=remaining<=0||sessionLost||running;
   controls();
 }
@@ -382,22 +486,40 @@ async function scanToday(){
     if(todayState===scan&&state.store===store){renderDashboard();if(sessionLost)$('today-status').textContent+=' Sign in again to continue.'}
   }
 }
-async function showToday(reuseIndex=false){
+async function showToday(reuseIndex=false,view='today-view'){
   if(!state.store||state.loading||state.saving)return;
   if(!allowDiscard())return;
   const store=state.store,scan={files:null,cursor:0,records:[],errors:0,excluded:0,running:false};
   todayState=scan;
-  state.note=null;source.value='';$('editor').hidden=true;$('welcome').hidden=true;$('today-view').hidden=false;
+  state.note=null;source.value='';setView(view);
   $('today-date').textContent=new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'});
-  $('today-status').textContent='Indexing the vault in the background. You can browse or capture now.';$('today-content').replaceChildren();$('today-more').hidden=true;
+  $('today-status').textContent='Indexing the vault in the background. You can browse or capture now.';
+  $('studio-date').textContent=new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});$('studio-status').textContent=$('today-status').textContent;$('today-content').replaceChildren();$('today-more').hidden=true;
   closeSidebar();$('main').focus({preventScroll:true});controls();
+  if(view==='studio-view'){ensureMedia();renderCreative()}
   try{
     await ensureIndex(!reuseIndex);
     if(todayState!==scan||state.store!==store||sessionLost)return;
     scan.files=candidates(state.entries,store.root,state.demo);
     await scanToday();
-  }catch(e){if(todayState===scan&&state.store===store)$('today-status').textContent='Could not finish loading the vault. Refresh to try again.'}
+  }catch(e){if(todayState===scan&&state.store===store){$('today-status').textContent='Could not finish loading the vault. Refresh to try again.';$('studio-status').textContent=$('today-status').textContent}}
 }
+$('studio-nav').onclick=()=>showToday(false,'studio-view');$('mobile-studio').onclick=$('studio-nav').onclick;
+$('brand-home').onclick=e=>{if(state.store){e.preventDefault();showToday(false,'studio-view')}};
+$('cabinet-nav').onclick=()=>showCabinet();$('mobile-cabinet').onclick=$('cabinet-nav').onclick;
+$('global-search').onclick=()=>showCabinet(true);$('mobile-search').onclick=$('global-search').onclick;
+$('journal-nav').onclick=showJournal;$('mobile-journal').onclick=showJournal;
+$('studio-today-link').onclick=()=>showToday();$('studio-library-link').onclick=()=>showCabinet();$('studio-all-notes').onclick=()=>showCabinet(false,'note');
+$('studio-projects-link').onclick=()=>{const root=namedRoot(['05 Projects','Projects']);if(root)openCollection(root.id);else showCabinet(false,'note')};
+$('studio-upload').onclick=()=>attachmentUI.open();$('studio-capture').onclick=captureDialog;$('mobile-capture').onclick=captureDialog;
+$('cabinet-upload').onclick=()=>attachmentUI.open();
+$('cabinet-search').oninput=()=>{cabinetLimit=18;renderCreative()};
+$('cabinet-sort').onchange=()=>{cabinetLimit=18;renderCreative()};
+$('cabinet-more').onclick=()=>{cabinetLimit+=18;renderCreative()};
+for(const b of $('cabinet-filters').querySelectorAll('button'))b.onclick=()=>{cabinetFilter=b.dataset.filter;cabinetLimit=18;markFilter();renderCreative()};
+$('journal-new').onclick=()=>{const root=journalRoot();if(root){goFolder(root.id);createDialog(false)}};
+$('editor-new').onclick=()=>createDialog(false);
+$('mobile-settings').onclick=connectionDialog;$('mobile-refresh').onclick=refresh;
 $('today-nav').onclick=()=>showToday();$('today-welcome').onclick=()=>showToday();
 $('today-more').onclick=scanToday;
 $('today-capture').onclick=captureDialog;

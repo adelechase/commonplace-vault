@@ -80,8 +80,10 @@ export function summarize(note){
   const type=String(props.type??'').toLowerCase(),status=String(props.status??'').toLowerCase();
   if(!TYPES.has(type))return {kind:'ignored'};
   if(String(props.privacy??'').toLowerCase()==='restricted')return {kind:'restricted'};
+  // The project cover is an existing local image embed only, never an external URL.
+  const cover=type==='project'?(String(note.body).match(/!\[\[((?:10 Attachments\/)[^\]#|]+\.(?:jpe?g|png|gif|webp|avif))(?:\|[^\]]*)?\]\]/i)?.[1]||''):'';
   return {kind:'record',record:{
-    id:note.file.id,type,status,title:plainTitle(props.title)||plainTitle(note.file.name.replace(/\.md$/i,'')),
+    id:note.file.id,type,status,cover,title:plainTitle(props.title)||plainTitle(note.file.name.replace(/\.md$/i,'')),
     created:dateOnly(props.created),updated:dateOnly(props.updated),due:dateOnly(props.due),
     scheduled:dateOnly(props.scheduled),targetDate:dateOnly(props.target_date),occurredOn:dateOnly(props.occurred_on),
     completedOn:dateOnly(props.completed_on),priority:plainTitle(props.priority),modifiedTime:String(note.file.modifiedTime??'')

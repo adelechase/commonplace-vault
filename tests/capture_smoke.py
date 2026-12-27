@@ -23,6 +23,7 @@ def api(route):
     data=req.post_data_json if req.method=='POST' else {}
     if action=='session': result={'connected':True,'root':'root'}
     elif action=='index': result={'files':entries}
+    elif action=='attachments':result={'files':[],'partial':False}
     elif action=='today':result={'results':[{'id':id,'version':notes[id]['file']['version'],'summary':{'kind':'ignored'}} for id in data['ids']]}
     elif action=='create':
         requests.append(data)
@@ -71,7 +72,7 @@ with sync_playwright() as p:
         # Capture a memory without discarding a different unsaved editor draft.
         page.locator('#edit-tab').click()
         page.locator('#source').fill('Unsaved draft must stay')
-        page.locator('#capture').click()
+        page.get_by_role('button',name='Quick Capture',exact=True).first.click()
         page.locator('#capture-type').select_option('memory')
         page.locator('#capture-details').fill('Memory title automatically derived')
         page.locator('#capture-submit').click()

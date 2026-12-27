@@ -10,6 +10,10 @@ A mobile-first, static Progressive Web App for browsing and editing an existing 
 - New features must preserve first-party persistent Google sign-in, work with Brave's default Shields/privacy settings, and avoid reliance on third-party cookies, tracking, or browser-specific APIs without a fallback.
 - Test capture, editing, sync, dashboards and external integrations on Brave Android; Chromium desktop/mobile simulation alone is not a substitute for an actual device check. Do not suggest disabling Shields globally.
 
+## Creative workspace
+
+The combined creative studio layout uses a Workbench home, visual Cabinet library and Studio Journal. The Workbench surfaces real active projects, vault collection folders, recent photos and captures, with a compact Today section; projects can use an existing image embed as their cover. Cabinet filters real Markdown and attachment metadata by media type, title/path and modification date without copying the vault. Journal shows notes in the existing Journal folder by last modification, and the editor groups sibling notes and displays embedded media. The mobile navigation is capture-centered and works with Brave Android. No sample artwork is installed in the real vault. Fonts are bundled locally under their included open licenses.
+
 ## What works in the first version
 
 - Browse the selected vault and its folders, with title/path search.

@@ -44,12 +44,12 @@ with sync_playwright() as p:
         page.goto(url);expect(page.locator('#today-status')).to_contain_text('Checked')
         page.locator('#attachments-nav').click();expect(page.locator('#attachment-status')).to_contain_text('3 supported files')
         assert page.locator('#attachment-camera').get_attribute('capture')=='environment'
-        page.get_by_role('button',name='Cover.png').click()
+        page.locator('#attachments-dialog').get_by_role('button',name='Cover.png').click()
         expect(page.locator('#attachment-preview img')).to_be_visible()
         page.wait_for_function("document.querySelector('#attachment-preview img').naturalWidth>0")
-        page.get_by_role('button',name='Sample.pdf').click()
+        page.locator('#attachments-dialog').get_by_role('button',name='Sample.pdf').click()
         expect(page.get_by_role('link',name='Open PDF')).to_have_attribute('href','/api/attachment-content?id=pdf')
-        page.get_by_role('button',name='Sample.epub').click();expect(page.locator('#attachment-preview')).to_contain_text('compatible reader')
+        page.locator('#attachments-dialog').get_by_role('button',name='Sample.epub').click();expect(page.locator('#attachment-preview')).to_contain_text('compatible reader')
         page.locator('#attachment-file').set_input_files({'name':'New cover.png','mimeType':'image/png','buffer':png})
         expect(page.locator('#attachment-local-preview')).to_be_visible()
         page.locator('#attachment-upload').click();expect(page.locator('#attachment-error')).to_contain_text('Temporary failure')
@@ -64,7 +64,7 @@ with sync_playwright() as p:
         page.locator('#file-list').get_by_role('button',name='Note').click()
         expect(page.locator('#note-title')).to_have_text('Note')
         page.locator('#edit-tab').click();page.locator('#source').fill('My unsaved draft')
-        page.locator('#attachments-nav').click();page.get_by_role('button',name='New cover.png').click()
+        page.locator('#attachments-nav').click();page.locator('#attachments-dialog').get_by_role('button',name='New cover.png').click()
         page.get_by_role('button',name='Insert link in note').click()
         expect(page.locator('#source')).to_have_value('My unsaved draft\n\n[[10 Attachments/New cover.png]]\n')
         page.locator('#read-tab').click();page.locator('#preview').get_by_role('button',name='10 Attachments/New cover.png').click()
@@ -91,7 +91,7 @@ with sync_playwright() as p:
         assert len(saved)==2 and len(note_saves)==2 and '![[10 Attachments/Photo ' in note_body[0]
         page.screenshot(path=str(root.parent/f'note-attachments-{width}.png'))
         # Return to Today, reopen, and ensure the saved embeds still show.
-        page.locator('#today-nav').click();expect(page.locator('#today-status')).to_contain_text('Checked')
+        page.locator('#studio-nav' if width>=500 else '#mobile-studio').click();expect(page.locator('#today-status')).to_contain_text('Checked')
         if width<500:page.locator('#browse-toggle').click()
         page.locator('#file-list').get_by_role('button',name='Note').click()
         expect(page.locator('#preview .note-attachment img')).to_have_count(2)

@@ -56,6 +56,7 @@ with sync_playwright() as p:
             if action=='session': result={'connected':True,'root':'root'}
             elif action=='index': result={'files':([f for f in entries if f['id']=='root' or 'root' in f.get('parents',[])] if data.get('shallow') else entries)}
             elif action=='folder': result={'files':[f for f in entries if f['id']==data['id'] or data['id'] in f.get('parents',[])]}
+            elif action=='attachments': result={'files':[],'partial':False}
             elif action=='today':
                 batch_calls.extend(data['ids']);result={'results':[summarize_fixture(notes[id]) for id in data['ids']]}
             elif action=='read': calls.append(data['id']);result=notes[data['id']]
@@ -66,7 +67,7 @@ with sync_playwright() as p:
             route.fulfill(json=result)
         page=browser.new_page(viewport={'width':width,'height':height},is_mobile=width<500,has_touch=width<500,service_workers='block')
         errors=[];page.on('pageerror',lambda err:errors.append(str(err)));page.route('**/api/**',api)
-        page.goto(url);expect(page.locator('#today-status')).to_contain_text('Checked ')
+        page.goto(url);expect(page.locator('#studio-heading')).to_be_visible();expect(page.locator('#today-status')).to_contain_text('Checked ');page.locator('#studio-today-link').click();expect(page.locator('#today-status')).to_contain_text('Checked ')
         expect(page.get_by_role('heading',name='Today',exact=True)).to_be_visible()
         expect(page.locator('.today-stat strong')).to_have_text(['3','1','1'])
         expect(page.get_by_role('heading',name='Upcoming deadlines')).to_be_visible()
@@ -80,14 +81,14 @@ with sync_playwright() as p:
         page.locator('#today-content').get_by_role('button',name='Display idea',exact=False).click()
         expect(page.locator('#note-title')).to_have_text('Display idea')
         page.locator('#edit-tab').click();page.locator('#source').fill('Unsaved edit')
-        page.once('dialog',lambda d:d.dismiss());page.locator('#today-nav').click()
+        page.once('dialog',lambda d:d.dismiss());page.locator('#studio-nav' if width>=500 else '#mobile-studio').click()
         expect(page.locator('#source')).to_have_value('Unsaved edit')
         count=len(batch_calls)
-        page.once('dialog',lambda d:d.accept());page.locator('#today-nav').click()
+        page.once('dialog',lambda d:d.accept());page.locator('#studio-nav' if width>=500 else '#mobile-studio').click();page.locator('#studio-today-link').click()
         expect(page.locator('#today-status')).to_contain_text('Checked ')
         assert len(batch_calls)==count, 'unchanged notes should be reused'
         notes['due']['file']['version']='2'
-        page.locator('#today-nav').click();expect(page.locator('#today-status')).to_contain_text('Checked ')
+        page.locator('#studio-nav' if width>=500 else '#mobile-studio').click();page.locator('#studio-today-link').click();expect(page.locator('#today-status')).to_contain_text('Checked ')
         assert batch_calls[count:]==['due'],batch_calls[count:]
         page.locator('#today-capture').click()
         page.locator('#capture-type').select_option('idea')
@@ -95,7 +96,7 @@ with sync_playwright() as p:
         page.locator('#capture-details').fill('A new thought')
         page.locator('#capture-submit').click()
         expect(page.locator('#note-title')).to_contain_text('Another idea')
-        page.locator('#today-nav').click()
+        page.locator('#studio-nav' if width>=500 else '#mobile-studio').click();page.locator('#studio-today-link').click()
         expect(page.locator('#today-content')).to_contain_text('Another idea')
         assert not errors,errors
         page.close()
@@ -109,6 +110,7 @@ with sync_playwright() as p:
         action=route.request.url.rsplit('/',1)[-1]
         if action=='session': result={'connected':True,'root':'root'}
         elif action=='index': result={'files':entries}
+        elif action=='attachments': result={'files':[],'partial':False}
         elif action=='today':
             result={'results':[{'id':id,'error':True} if id=='more-00' else summarize_fixture(notes[id]) for id in route.request.post_data_json['ids']]}
         elif action=='read':
@@ -118,7 +120,7 @@ with sync_playwright() as p:
         else: raise AssertionError(action)
         route.fulfill(json=result)
     big=browser.new_page(service_workers='block');big.route('**/api/**',large_api)
-    big.goto(url)
+    big.goto(url);expect(big.locator('#studio-heading')).to_be_visible();big.locator('#studio-today-link').click()
     expect(big.locator('#today-status')).to_contain_text('Checked 40 of 55')
     expect(big.locator('#today-status')).to_contain_text('could not be read')
     expect(big.locator('#today-status')).to_contain_text('Results are partial')
@@ -139,6 +141,7 @@ with sync_playwright() as p:
             result={'files':[f for f in entries if f['id']=='root' or 'root' in f.get('parents',[])]}
         elif action=='folder':result={'files':[f for f in entries if f['id']==data['id'] or data['id'] in f.get('parents',[])]}
         elif action=='read':result=notes[data['id']]
+        elif action=='attachments':result={'files':[],'partial':False}
         elif action=='today':result={'results':[summarize_fixture(notes[id]) for id in data['ids']]}
         else:raise AssertionError(action)
         route.fulfill(json=result)

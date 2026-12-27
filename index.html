@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f6f4ef">
+<meta name="theme-color" content="#1c2420">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'none'; img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com">
 <title>Commonplace — Your vault</title>
@@ -11,13 +11,14 @@
 <link rel="icon" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./studio-style.css">
 <script type="module" src="./app.js"></script>
 </head>
 <body>
 <header class="topbar">
-  <button class="iconbtn mobile-only" id="browse-toggle" aria-label="Browse notes" aria-expanded="false">☰</button>
-  <a href="./" class="brand" aria-label="Commonplace home"><span class="brandmark">C</span><span>Commonplace</span></a>
-  <button id="today-nav" type="button" class="secondary today-nav" aria-pressed="false" disabled>Today</button>
+  <button class="secondary mobile-only folders-toggle" id="browse-toggle" aria-label="Browse notes" aria-expanded="false">▱ Folders</button>
+  <a href="./" id="brand-home" class="brand" aria-label="Commonplace home">commonplace<span>.</span></a>
+  <button id="global-search" type="button" class="global-search" disabled>⌕ &nbsp; Search your vault</button>
   <span class="connection" id="connection">Not connected</span>
   <button id="capture" type="button" class="primary capture-top" title="Quick Capture" aria-label="Quick Capture" disabled><span aria-hidden="true">＋</span><span class="capture-label">Capture</span></button>
   <button id="attachments-nav" type="button" class="iconbtn attachments-nav" aria-label="Attachments" title="Attachments" disabled>▧</button>
@@ -26,11 +27,18 @@
 </header>
 <div class="shell">
 <aside id="sidebar" aria-label="Vault navigation">
-  <div class="side-heading"><span class="eyebrow">YOUR VAULT</span><div class="side-actions"><button class="iconbtn" id="new-folder" title="New folder" aria-label="New folder" disabled>＋▱</button><button class="iconbtn" id="new-note" title="New note" aria-label="New note" disabled>＋</button></div></div>
+  <nav class="workspace-nav" aria-label="Workspace">
+    <span class="eyebrow">Workspace</span>
+    <button id="studio-nav" class="workspace-link" type="button" disabled><span aria-hidden="true">⌂</span> Studio</button>
+    <button id="today-nav" class="workspace-link today-nav" type="button" aria-pressed="false" disabled><span aria-hidden="true">▥</span> Today</button>
+    <button id="journal-nav" class="workspace-link" type="button" disabled><span aria-hidden="true">✎</span> Journal</button>
+    <button id="cabinet-nav" class="workspace-link" type="button" disabled><span aria-hidden="true">▧</span> Library</button>
+  </nav>
+  <div class="side-heading"><span class="eyebrow">Folders</span><div class="side-actions"><button class="iconbtn" id="new-folder" title="New folder" aria-label="New folder" disabled>＋▱</button><button class="iconbtn" id="new-note" title="New note" aria-label="New note" disabled>＋</button></div></div>
   <div class="search"><label class="sr" for="search">Search notes by title</label><span aria-hidden="true">⌕</span><input id="search" placeholder="Find a note…" type="search" autocomplete="off" disabled></div>
   <div id="folder-nav"></div>
   <div id="file-list" class="file-list" aria-label="Files"></div>
-  <div class="side-footer"><span class="status-dot"></span><span id="vault-summary">Connect a vault to begin</span></div>
+  <div class="side-footer"><span class="status-dot"></span><span id="vault-summary">Connect a vault to begin</span><button id="mobile-refresh" aria-label="Refresh vault" class="iconbtn mobile-only">↻</button><button id="mobile-settings" aria-label="Connection settings" class="iconbtn mobile-only">⚙</button></div>
 </aside>
 <main id="main" tabindex="-1">
   <section id="welcome" class="welcome">
@@ -42,6 +50,37 @@
       <div class="welcome-actions"><button id="today-welcome" class="secondary" hidden>Today</button><button id="capture-welcome" class="primary" hidden>Quick Capture</button><button id="connect-welcome" class="primary">Connect Google Drive</button><button id="demo" class="secondary">Explore sample vault</button></div>
       <p class="fineprint">Stay signed in on this device. Your notes remain in Google Drive and are loaded on demand; no permanent vault is downloaded.</p>
     </div>
+  </section>
+  <section id="studio-view" class="creative-view" hidden aria-labelledby="studio-heading">
+    <header class="creative-heading"><div><p class="eyebrow">Commonplace / Home</p><h1 id="studio-heading">Your studio</h1><p class="muted" id="studio-date"></p></div><button type="button" class="secondary" id="studio-capture">＋ Capture</button></header>
+    <p id="studio-status" class="muted studio-status" role="status" aria-live="polite"></p>
+    <div class="studio-layout">
+      <div class="studio-left">
+        <div class="creative-section-head"><h2>On the workbench</h2><button type="button" class="text-action" id="studio-projects-link">Projects ↗</button></div>
+        <div id="studio-projects" class="project-grid"></div>
+        <div class="creative-section-head"><h2>Recently collected</h2><span class="section-actions"><button type="button" class="text-action" id="studio-upload">＋ Add</button><button type="button" class="text-action" id="studio-library-link">Library ↗</button></span></div>
+        <div id="studio-media" class="studio-media"></div>
+        <div class="creative-section-head"><h2>Recently captured</h2><button type="button" class="text-action" id="studio-all-notes">All notes ↗</button></div>
+        <div id="studio-recent"></div>
+      </div>
+      <aside class="studio-today" aria-label="Today overview">
+        <div class="creative-section-head"><h2>Today</h2><button type="button" class="text-action" id="studio-today-link">View all ↗</button></div>
+        <div id="studio-tasks"></div>
+        <p class="eyebrow studio-coming">Coming up</p><div id="studio-deadlines"></div>
+      </aside>
+    </div>
+  </section>
+  <section id="cabinet-view" class="creative-view" hidden aria-labelledby="cabinet-heading">
+    <header class="creative-heading"><div><p class="eyebrow">Library / All saved</p><h1 id="cabinet-heading">Collected things</h1><p class="muted">Your notes, photographs, documents and more.</p></div><button id="cabinet-upload" type="button" class="primary">＋ Upload</button></header>
+    <div class="cabinet-tools"><label class="cabinet-search"><span aria-hidden="true">⌕</span><input id="cabinet-search" type="search" placeholder="Search your collection…" aria-label="Search your collection"></label><select id="cabinet-sort" aria-label="Sort library"><option value="recent">Recently modified</option><option value="name">Title A–Z</option></select></div>
+    <div class="cabinet-filters" id="cabinet-filters" role="group" aria-label="Filter library">
+      <button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="photo" aria-pressed="false">Photos</button><button type="button" data-filter="note" aria-pressed="false">Notes</button><button type="button" data-filter="pdf" aria-pressed="false">PDFs</button><button type="button" data-filter="video" aria-pressed="false">Video</button><button type="button" data-filter="audio" aria-pressed="false">Audio</button><button type="button" data-filter="ebook" aria-pressed="false">Ebooks</button>
+    </div>
+    <p id="cabinet-status" class="muted" role="status"></p><div id="cabinet-grid" class="cabinet-grid"></div><button id="cabinet-more" type="button" class="secondary" hidden>Load more</button>
+  </section>
+  <section id="journal-view" class="creative-view" hidden aria-labelledby="journal-heading">
+    <header class="creative-heading"><div><p class="eyebrow">Notebook / Journal</p><h1 id="journal-heading">Studio journal</h1><p class="muted">A record of what you're making, collecting, and learning.</p></div><button id="journal-new" type="button" class="primary">＋ New entry</button></header>
+    <p id="journal-status" class="muted" role="status"></p><div id="journal-entries" class="journal-entries"></div>
   </section>
   <section id="today-view" hidden aria-labelledby="today-heading">
     <header class="today-heading">
@@ -56,7 +95,8 @@
     </div>
   </section>
   <section id="editor" hidden>
-    <div class="note-top">
+    <div class="editor-index"><div class="creative-section-head"><h2 id="editor-index-title">Notes</h2><button id="editor-new" class="text-action" type="button">＋ New</button></div><div id="editor-siblings"></div></div>
+    <div class="note-page"><div class="note-top">
       <div id="breadcrumbs" class="breadcrumbs"></div>
       <div class="note-heading"><h1 id="note-title"></h1><button id="save" class="primary" disabled>Save note</button></div>
       <div class="editor-toolbar">
@@ -65,10 +105,17 @@
       </div>
     </div>
     <article id="preview" class="preview"></article>
-    <textarea id="source" spellcheck="true" aria-label="Markdown note" hidden></textarea>
+    <textarea id="source" spellcheck="true" aria-label="Markdown note" hidden></textarea></div>
   </section>
 </main>
 </div>
+<nav id="mobile-nav" class="mobile-nav" aria-label="Mobile workspace" hidden>
+  <button id="mobile-studio" type="button"><b aria-hidden="true">⌂</b>Studio</button>
+  <button id="mobile-journal" type="button"><b aria-hidden="true">✎</b>Journal</button>
+  <button id="mobile-capture" type="button" aria-label="Quick Capture" class="mobile-plus">＋</button>
+  <button id="mobile-cabinet" type="button"><b aria-hidden="true">▧</b>Library</button>
+  <button id="mobile-search" type="button"><b aria-hidden="true">⌕</b>Search</button>
+</nav>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="connection-dialog">
   <form id="connection-form" action="/" method="post">

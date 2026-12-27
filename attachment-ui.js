@@ -1,7 +1,7 @@
 import {MAX_ATTACHMENT,fileType,validName,previewKind,formatSize,attachmentLink} from './attachments.js';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
-export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,notify}){
+export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,notify,onUpload}){
   const dialog=$('attachments-dialog'),form=$('attachment-form'),preview=$('attachment-preview'),list=$('attachment-list');
   let files=[],draft=null,localURL=null,busy=false,partial=false,noteTitle=null;
   const status=message=>$('attachment-status').textContent=message;
@@ -118,7 +118,7 @@ export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,not
     if(!validName(name)||fileType(name)!==draft.type){error('Use a valid name with the original file extension.');return}
     error(null);setBusy(true);status('Uploading to Google Drive…');$('attachment-upload').textContent='Uploading…';
     let saved;
-    try{saved=await getStore().uploadAttachment(name,draft.file);clearDraft();files=[saved,...files.filter(f=>f.id!==saved.id)];$('attachment-search').value='';render();status('Uploaded '+saved.name+' to 10 Attachments.');}
+    try{saved=await getStore().uploadAttachment(name,draft.file);onUpload?.(saved);clearDraft();files=[saved,...files.filter(f=>f.id!==saved.id)];$('attachment-search').value='';render();status('Uploaded '+saved.name+' to 10 Attachments.');}
     catch(e){error(e.message+' The selected file is retained.');status('Upload not confirmed.')}
     finally{setBusy(false);$('attachment-upload').textContent='Upload'}
     if(saved&&noteTitle){close(true);await attachFile(saved)}
