@@ -1,0 +1,136 @@
+const API = 'https://www.googleapis.com/drive/v3/files';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+export const FOLDER = 'application/vnd.google-apps.folder';
+const FIELDS = 'id,name,mimeType,parents,modifiedTime,version,trashed,capabilities(canEdit,canDownload),size';
+export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
+export const isNote = f => f.mimeType !== FOLDER && !f.mimeType.startsWith('application/vnd.google-apps.') && /\.md$/i.test(f.name);
+const url = (base, params) => base + '?' + new URLSearchParams(params);
+export function parseFolder(value) {
+  const v = value.trim();
+  if (/^[A-Za-z0-9_-]{10,}$/.test(v)) return v;
+  const u = new URL(v);
+  if (u.protocol !== 'https:' || u.hostname !== 'drive.google.com') throw Error('Enter a Google Drive folder link or ID.');
+  const id = u.pathname.match(/\/folders\/([\w-]+)/)?.[1];
+  if (!id) throw Error('Could not identify the folder ID.');
+  return id;
+}
+export class Drive {
+  constructor(token, expires, root) {
+    this.token = token; this.expires = Date.now()+expires*1000; this.root = root; this.files = new Map();
+  }
+  async req(uri, opts={}, format='json') {
+    if (!this.token || Date.now() > this.expires-5000) throw Error('Your Google session has expired. Copy any unsaved text, then reconnect in settings.');
+    const res = await fetch(uri,{...opts,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{...opts.headers,Authorization:'Bearer '+this.token}});
+    if (!res.ok) {
+      let message = '';
+      try { message = (await res.json()).error?.message || ''; } catch {}
+      if (res.status === 401) throw Error('Google authorization expired. Copy any unsaved text and reconnect in settings.');
+      if (res.status === 412) throw Error('This note changed during save. Keep your draft and resolve the conflict before retrying.');
+      throw Error('Google Drive ('+res.status+'): '+(message || 'Request failed.'));
+    }
+    return {value:format==='text' ? await res.text() : await res.json(),etag:res.headers.get('etag')};
+  }
+  async metadata(id) {
+    return this.req(url(API+'/'+encodeURIComponent(id),{fields:FIELDS}));
+  }
+  async index() {
+    const {value:root} = await this.metadata(this.root);
+    if (root.mimeType!==FOLDER || root.trashed) throw Error('The selected ID is not an available folder.');
+    const entries = new Map([[root.id,root]]);
+    const queue = [root.id];
+    for (let i=0;i<queue.length;i++) {
+      const id=queue[i]; let pageToken;
+      do {
+        const params={q:"'"+id+"' in parents and trashed = false",fields:'nextPageToken,files('+FIELDS+')',pageSize:'1000',orderBy:'name_natural'};
+        if (pageToken) params.pageToken=pageToken;
+        const {value:r}=await this.req(url(API,params));
+        for (const f of r.files||[]) {
+          if (f.name.startsWith('.') || entries.has(f.id)) continue;
+          if (f.mimeType===FOLDER) queue.push(f.id);
+          if (f.mimeType===FOLDER || isNote(f)) entries.set(f.id,f);
+        }
+        pageToken=r.nextPageToken;
+      } while(pageToken);
+    }
+    this.files=entries;
+    return entries;
+  }
+  async verifyInVault(id) {
+    // Re-check parent chain, not just the previous index. Do not follow shortcuts.
+    const seen=new Set(); let p=id, first;
+    while (p!==this.root) {
+      if (seen.has(p) || seen.size>100) throw Error('Unable to verify note location.');
+      seen.add(p);
+      const result=await this.metadata(p), f=result.value;
+      first ||= result;
+      if (f.trashed || f.name.startsWith('.') || f.parents?.length!==1) throw Error('The file is no longer available in the selected vault.');
+      p=f.parents[0];
+    }
+    if (!first) first=await this.metadata(this.root);
+    if (first.value.trashed) throw Error('The selected folder is unavailable.');
+    return first;
+  }
+  async read(id) {
+    if (!isNote(this.files.get(id)||{mimeType:FOLDER,name:''})) throw Error('Select a Markdown note in the vault.');
+    const before=await this.verifyInVault(id);
+    if (!isNote(before.value)) throw Error('This file is no longer a Markdown note.');
+    if (Number(before.value.size||0)>5_000_000) throw Error('This note is too large for this version of the editor.');
+    const {value:body}=await this.req(url(API+'/'+encodeURIComponent(id),{alt:'media'}),{},'text');
+    const after=await this.verifyInVault(id);
+    if (before.value.version!==after.value.version) throw Error('The note changed while opening. Try again.');
+    return {file:after.value,body,etag:after.etag};
+  }
+  async save(note,body) {
+    if (!this.files.has(note.file.id)) throw Error('Note is not indexed in the vault.');
+    const {value:now,etag}=await this.verifyInVault(note.file.id);
+    if (!isNote(now) || now.capabilities?.canEdit===false) throw Error('This note cannot be edited.');
+    if (!note.file.version || now.version!==note.file.version) throw Error('The note changed in Google Drive. Your draft is intact; copy it before reloading the latest version.');
+    if (new Blob([body]).size>5_000_000) throw Error('Note exceeds the 5 MB editor limit.');
+    const headers={'Content-Type':now.mimeType || 'text/markdown'};
+    // If Drive exposes an ETag, request a conditional write as an additional safeguard.
+    if (etag) headers['If-Match']=etag;
+    const {value:updated,etag:newEtag}=await this.req(url(UPLOAD+'/'+encodeURIComponent(now.id),{uploadType:'media',fields:FIELDS}),{method:'PATCH',body,headers});
+    this.files.set(updated.id,updated);
+    return {file:updated,body,etag:newEtag};
+  }
+  async create(parent,name,folder) {
+    if (!this.files.has(parent)) throw Error('Select a vault folder.');
+    const {value:p}=await this.verifyInVault(parent);
+    if (p.mimeType!==FOLDER || p.capabilities?.canEdit===false) throw Error('Cannot create in that folder.');
+    // Check the server as well as the index to reduce duplicate names.
+    const safe=name.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+    const {value:dupes}=await this.req(url(API,{q:"'"+parent+"' in parents and trashed = false and name = '"+safe+"'",fields:'files(id,name)',pageSize:'100'}));
+    if (dupes.files?.length) throw Error('A file with this name already exists in this folder.');
+    const meta={name,parents:[parent],mimeType:folder?FOLDER:'text/markdown'};
+    let result;
+    if(folder) result=await this.req(url(API,{fields:FIELDS}),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(meta)});
+    else {
+      const boundary='commonplace_'+crypto.randomUUID();
+      const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+boundary+'\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n# '+name.replace(/\.md$/i,'')+'\n\r\n--'+boundary+'--\r\n';
+      result=await this.req(url(UPLOAD,{uploadType:'multipart',fields:FIELDS}),{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
+    }
+    this.files.set(result.value.id,result.value);
+    return result.value;
+  }
+  disconnect() { const t=this.token;this.token='';this.files.clear();return t; }
+}
+
+export class DemoDrive {
+  constructor() {
+    this.root='sample';this.files=new Map();
+    this.data=new Map();
+    const add=(id,name,parent,body)=>{ const f={id,name,parents:parent?[parent]:[],mimeType:body===undefined?FOLDER:'text/markdown',version:'1',capabilities:{canEdit:true}};this.files.set(id,f);if(body!==undefined)this.data.set(id,body);};
+    add('sample','Sample vault');
+    ['Inbox','Memories','Ideas','Tasks','Projects','Media'].forEach((n,i)=>add('folder'+i,n,'sample'));
+    add('books','Books','folder5');add('music','Music','folder5');add('movies','Movies','folder5');
+    add('welcome','Start Here.md','sample','---\ntype: guide\ntags: [welcome]\n---\n# Start here\n\nThis is an example vault. Nothing here belongs to your Google Drive account.\n\n## Explore\n- [[A reading list]]\n- [[Weekend ideas]]\n- [[Things to do]]\n\n## Try a change\n- [ ] Check off this sample task\n- [ ] Open Edit and write something\n\nChanges in this sample vault disappear when you leave or reload.');
+    add('reading','A reading list.md','books','---\ntype: collection\nstatus: active\n---\n# A reading list\n\nMake a note for each book you want to remember.\n\n- Author\n- Reading status\n- Favorite passages and reflections\n');
+    add('ideas','Weekend ideas.md','folder2','# Weekend ideas\n\n- Visit an exhibition\n- Try a new recipe\n- Make space for a new project\n\nSee also [[Things to do]].');
+    add('todo','Things to do.md','folder3','# Things to do\n\n- [ ] Review your inbox\n- [ ] Add a new book\n- [x] Explore the sample vault');
+  }
+  async index(){return this.files}
+  async read(id){const f=this.files.get(id);if(!isNote(f))throw Error('Not a note');return {file:{...f},body:this.data.get(id)}}
+  async save(note,body){const f=this.files.get(note.file.id);if(note.file.version!==f.version)throw Error('This note changed.');const updated={...f,version:String(Number(f.version)+1)};this.files.set(f.id,updated);this.data.set(f.id,body);return {file:{...updated},body}}
+  async create(parent,name,folder){if([...this.files.values()].some(f=>f.parents.includes(parent)&&f.name===name))throw Error('Name already exists.');const id=crypto.randomUUID(),f={id,name,parents:[parent],version:'1',mimeType:folder?FOLDER:'text/markdown',capabilities:{canEdit:true}};this.files.set(id,f);if(!folder)this.data.set(id,'# '+name.replace(/\.md$/i,'')+'\n');return f;}
+  disconnect(){this.files.clear();this.data.clear()}
+}

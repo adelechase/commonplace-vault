@@ -1,2 +1,66 @@
-# commonplace-vault
-Personal knowledge management web app
+# Commonplace — v0.1
+
+A mobile-first, static Progressive Web App for browsing and editing an existing Obsidian vault kept in Google Drive. The vault remains an ordinary folder of Markdown files; Commonplace is an additional interface, not a replacement filesystem.
+
+## What works in the first version
+
+- Browse the selected vault and its folders, with title/path search.
+- Open plain Markdown files, edit them and explicitly save to Drive.
+- Preview headings, lists, basic emphasis, code, blockquotes, external links, Obsidian wiki links, simple task checkboxes and raw frontmatter.
+- Create notes and folders.
+- Explore a sample vault in memory without authenticating.
+- Install an app shell on a compatible browser over HTTPS.
+
+The app intentionally does not delete, move, rename, upload attachments, or automate external services yet. It does not read native Google Docs or follow Drive shortcuts. Preview is a subset of Markdown/Obsidian syntax, not a complete Obsidian renderer. Search is by title and path, not full text.
+
+## Run locally
+
+From this folder:
+
+```sh
+python3 -m http.server 8080
+```
+
+Open http://localhost:8080 and choose **Explore sample vault**. The sample data is illustrative, not personal. Reloading or leaving the app discards sample changes.
+
+Tests:
+```sh
+node --test tests/drive.test.mjs
+```
+
+The browser smoke test in `tests/smoke.py` requires Python Playwright and working Chromium. Run it after installing a supported browser. In the build workspace, JavaScript syntax checks and five mocked-provider tests passed; the browser test could not launch because the installed Chromium executable is missing. Real OAuth and Drive requests have not been tested. No Google Cloud project or live web deployment has been created.
+
+## Set up a private personal deployment
+
+1. Choose an HTTPS static host. GitHub Pages is an option. Publish the contents of this folder (the source only), not your vault. If using a public repository, do not commit your vault ID, tokens, secrets, or contents. The client ID itself is not a secret.
+2. In the [Google Cloud console](https://console.cloud.google.com/), create a project for this app and enable the Google Drive API.
+3. Configure Google Auth Platform branding, audience and scope. For an individual test, use the external testing configuration and add your own Google account as a test user. Do not publish the OAuth app broadly without resolving Google's restricted-scope requirements. Google may warn about an unverified test application.
+4. Under OAuth clients, create a **Web application** client and register the exact hosting origin, e.g. `https://your-account.github.io` (origin only, not the repository subpath). For local testing also register `http://localhost:8080` and, if required by the configuration, `http://localhost`. Do not distribute a client secret; this browser-based token flow does not use one.
+5. Optionally put the public OAuth client ID into `config.js`, or paste it into the connection dialog. If you change the published shell, increment the service-worker cache version in `sw.js`.
+6. Open the deployed app, paste the link to the Obsidian folder in your Drive, and choose **Authorize Google Drive**. Inspect the permission screen before consenting.
+7. Use a non-sensitive test note first. Create it in the app, confirm it shows in Obsidian on Mac, change it on Mac, wait for Google Drive for Desktop, and refresh in the web app. Do not use your real personal records until two-way sync is checked.
+8. On Android, use your browser's Install app or Add to Home screen option. App shell assets can be stored offline; actual notes are requested on demand, not stored in a persistent app-side vault.
+
+### Privacy and important limitations
+
+- The browser gets a short-lived OAuth access token directly from Google Identity Services. No custom server gets that token or Markdown. Tokens, folder IDs, note text and metadata are not written to localStorage, IndexedDB or the app service-worker cache; they are held in page memory. Browser/OS behavior outside the app (e.g. screenshots, clipboard, crash recovery or independent caching) cannot be guaranteed. API requests use no-store.
+- The app requests **full Drive access** (`https://www.googleapis.com/auth/drive`) because the existing Obsidian files are created outside the application and the user wants to browse and edit them all. Google's narrower `drive.file` scope is per-file and does not automatically grant access to every existing child of a selected folder. The app limits its own requests to the chosen folder, ignores hidden configuration, and rechecks a file's parent chain before reading or saving. This is an application-level restriction, not an OAuth permission boundary. For stronger isolation, a separate Google account dedicated to the vault can be considered before authorizing. For wider distribution, reassess auth architecture and verification before deployment.
+- Static hosting may make the application source publicly viewable, but a Google authentication session is required for real vault data. Keep the app host and its code under your control.
+- The editor compares the file version before saving, and sends If-Match when Drive exposes an ETag. This reduces accidental stale writes, but version comparison is not a guaranteed atomic compare-and-swap if ETags are unavailable or disregarded by Drive. Avoid editing the same note in both places at once; maintain backups. There is no automatic conflict merge or guaranteed offline draft recovery. Copy unsaved text before reconnecting or refreshing the page. A reconnect prompts if there are dirty edits.
+- No AI calls, analytics, trackers, or background note transfers are implemented. External Markdown links open only when clicked. Markdown HTML is displayed as text rather than executed. Google sign-in loads Google's official script when requested.
+- Service worker caches only a fixed public app shell, not API results. Compatibility of Google OAuth popups with an installed standalone app is not yet verified; use the normal browser if necessary.
+- The first launch after a reload may need an OAuth authorization action. The app has no persistent refresh token.
+
+## Next
+
+1. Verify Google Drive sign-in and read/edit roundtrip in a deployed HTTPS origin.
+2. Build the final vault taxonomy and templates in Drive.
+3. Add media cards, backlinks, attachment capture, full-text search and improved property handling.
+4. Build a separate, authenticated automation layer for Bee, ChatGPT/Claude, Goodreads and Spotify. Do not put service credentials in the vault or the client bundle.
+
+## Docs
+
+- Google Identity Services token model: https://developers.google.com/identity/oauth2/web/guides/use-token-model
+- Google Drive scopes: https://developers.google.com/workspace/drive/api/guides/api-specific-auth
+- Drive uploads: https://developers.google.com/workspace/drive/api/guides/manage-uploads
+- Obsidian vault file storage: https://obsidian.md/help/How%20Obsidian%20stores%20data

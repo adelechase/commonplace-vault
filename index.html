@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f4ef">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self'; connect-src 'self' https://www.googleapis.com https://accounts.google.com; frame-src https://accounts.google.com; img-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>Commonplace — Your vault</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<link rel="stylesheet" href="./styles.css">
+<script defer src="./config.js"></script>
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <button class="iconbtn mobile-only" id="browse-toggle" aria-label="Browse notes" aria-expanded="false">☰</button>
+  <a href="./" class="brand" aria-label="Commonplace home"><span class="brandmark">C</span><span>Commonplace</span></a>
+  <span class="connection" id="connection">Not connected</span>
+  <button class="iconbtn" id="refresh" aria-label="Refresh vault" title="Refresh vault" disabled>↻</button>
+  <button class="iconbtn" id="settings" aria-label="Connection settings" title="Connection settings">⚙</button>
+</header>
+<div class="shell">
+<aside id="sidebar" aria-label="Vault navigation">
+  <div class="side-heading"><span class="eyebrow">YOUR VAULT</span><div class="side-actions"><button class="iconbtn" id="new-folder" title="New folder" aria-label="New folder" disabled>＋▱</button><button class="iconbtn" id="new-note" title="New note" aria-label="New note" disabled>＋</button></div></div>
+  <div class="search"><label class="sr" for="search">Search notes by title</label><span aria-hidden="true">⌕</span><input id="search" placeholder="Find a note…" type="search" autocomplete="off" disabled></div>
+  <div id="folder-nav"></div>
+  <div id="file-list" class="file-list" aria-label="Files"></div>
+  <div class="side-footer"><span class="status-dot"></span><span id="vault-summary">Connect a vault to begin</span></div>
+</aside>
+<main id="main" tabindex="-1">
+  <section id="welcome" class="welcome">
+    <div class="welcome-card">
+      <div class="brandmark large">C</div>
+      <p class="eyebrow">YOUR PERSONAL KNOWLEDGE BASE</p>
+      <h1>A place for everything you want to keep.</h1>
+      <p class="intro">Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.</p>
+      <div class="welcome-actions"><button id="connect-welcome" class="primary">Connect Google Drive</button><button id="demo" class="secondary">Explore sample vault</button></div>
+      <p class="fineprint">The app requests notes on demand and keeps its access token and note contents in memory, not in a permanent local vault.</p>
+    </div>
+  </section>
+  <section id="editor" hidden>
+    <div class="note-top">
+      <div id="breadcrumbs" class="breadcrumbs"></div>
+      <div class="note-heading"><h1 id="note-title"></h1><button id="save" class="primary" disabled>Save note</button></div>
+      <div class="editor-toolbar">
+        <div class="tabs" role="group" aria-label="Editor mode"><button id="read-tab" aria-pressed="true">Read</button><button id="edit-tab" aria-pressed="false">Edit</button></div>
+        <span id="save-state" class="muted"></span>
+      </div>
+    </div>
+    <article id="preview" class="preview"></article>
+    <textarea id="source" spellcheck="true" aria-label="Markdown note" hidden></textarea>
+  </section>
+</main>
+</div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="connection-dialog">
+  <form id="connection-form">
+    <div class="dialog-heading"><h2>Connect your vault</h2><button type="button" class="iconbtn close-dialog" aria-label="Close">×</button></div>
+    <p>Authenticate with Google, then browse only the vault folder you specify.</p>
+    <label for="client-id">Google OAuth web client ID</label>
+    <input id="client-id" placeholder="…apps.googleusercontent.com" required autocomplete="off">
+    <label for="folder-id">Google Drive vault folder link or ID</label>
+    <input id="folder-id" placeholder="https://drive.google.com/drive/folders/…" required autocomplete="off">
+    <div class="notice">For existing files created outside this app, Google requires a broad Drive permission. The app restricts its own operations to the selected vault and does not upload data to another server. Consider a dedicated Google account if you need stronger account-level isolation.</div>
+    <p id="auth-message" class="muted" role="status"></p>
+    <div class="dialog-actions"><button type="button" id="disconnect" class="secondary" hidden>Disconnect</button><button type="submit" id="connect" class="primary">Authorize Google Drive</button></div>
+  </form>
+</dialog>
+<dialog id="create-dialog">
+  <form id="create-form">
+    <div class="dialog-heading"><h2 id="create-heading">New note</h2><button type="button" class="iconbtn close-dialog" aria-label="Close">×</button></div>
+    <label for="create-name">Name</label><input id="create-name" required maxlength="180" autocomplete="off">
+    <p class="muted" id="create-location"></p>
+    <div class="dialog-actions"><button type="submit" id="create-submit" class="primary">Create</button></div>
+  </form>
+</dialog>
+</body></html>
