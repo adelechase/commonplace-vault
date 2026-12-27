@@ -16,6 +16,7 @@ A mobile-first, static Progressive Web App for browsing and editing an existing 
 - Open plain Markdown files, edit them and explicitly save to Drive.
 - Preview headings, lists, basic emphasis, code, blockquotes, external links, Obsidian wiki links, simple task checkboxes and raw frontmatter.
 - Create notes and folders.
+- Today (persistent-auth branch): live dashboard of structured open tasks, overdue and upcoming deadlines (14 days), recent captures and active projects; reads the selected vault on demand, does not modify notes or create reminders. Restricted records, templates and system notes are excluded; dashboard indicates partial scans/errors, with a Load more option.
 - Quick Capture (persistent-auth branch): save an idea, task or memory directly to the corresponding existing vault folder, with template-compatible properties, optional tags, privacy and dates. A complete Markdown note is uploaded in one create request; editing an existing note still uses the version-conflict check. In sample mode captures are memory-only.
 - Explore a sample vault in memory without authenticating.
 - Install an app shell on a compatible browser over HTTPS.

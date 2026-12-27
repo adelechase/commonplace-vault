@@ -2,6 +2,7 @@ import {DemoDrive,FOLDER,isNote} from './drive.js';
 import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js';
 import {renderMarkdown} from './markdown.js';
 import {buildCapture,captureFolder,TYPES} from './capture.js';
+import {candidates,summarize,dashboard,renderToday,dateString} from './today.js';
 
 const $=id=>document.getElementById(id);
 const state={store:null,entries:new Map(),folder:null,note:null,saving:false,loading:false,mode:'read',demo:false,serial:0};
@@ -13,8 +14,11 @@ function toast(s,error=false){$('toast').textContent=s;$('toast').classList.togg
 function busy(flag){state.loading=flag;controls()}
 function controls(){
   const active=!!state.store;
-  for(const id of ['new-folder','new-note','refresh','search','capture','capture-welcome']) $(id).disabled=!active||state.loading||state.saving;
+  for(const id of ['new-folder','new-note','refresh','search','capture','capture-welcome','today-nav','today-welcome','today-capture']) $(id).disabled=!active||state.loading||state.saving;
   $('capture-welcome').hidden=!active;
+  $('today-welcome').hidden=!active;
+  $('today-nav').setAttribute('aria-pressed',String(!$('today-view').hidden));
+  $('today-more').disabled=state.loading||state.saving;
   $('settings').disabled=state.loading||state.saving;
   $('connect-welcome').disabled=state.loading||state.saving;
   $('demo').disabled=state.loading||state.saving;
@@ -86,6 +90,7 @@ function drawPreview(){
 }
 function followLink(dest){
   const goal=dest.split('#')[0].replace(/\.md$/i,'').toLowerCase();
+  if(goal==='today'&&state.store){showToday();return}
   const match=[...state.entries.values()].filter(f=>isNote(f)&&(f.name.replace(/\.md$/i,'').toLowerCase()===goal||path(f.id).replaceAll(' / ','/').replace(/\.md$/i,'').toLowerCase()===goal));
   if(match.length===1)openNote(match[0].id);else if(match.length>1){$('search').value=goal;nav();openSidebar();toast('Multiple matching notes. Choose one from the results.')}else toast('Linked note does not exist in this vault.',true)
 }
@@ -103,12 +108,13 @@ async function openNote(id,force=false){
     state.folder=note.file.parents?.[0]||state.store.root;
     $('breadcrumbs').textContent=state.entries.get(state.store.root).name+' / '+(path(state.folder)?path(state.folder)+' / ':'')+note.file.name;
     $('note-title').textContent=note.file.name.replace(/\.md$/i,'');
-    $('welcome').hidden=true;$('editor').hidden=false;
+    $('welcome').hidden=true;$('today-view').hidden=true;$('editor').hidden=false;
     showMode('read');nav();closeSidebar();$('main').focus({preventScroll:true});
   }catch(e){toast(e.message,true)}finally{busy(false)}
 }
 async function refresh(){
   if(!state.store||state.loading||state.saving)return;
+  if(!$('today-view').hidden){await showToday();return}
   busy(true);
   try{state.entries=await state.store.index();if(!state.entries.has(state.folder))state.folder=state.store.root;nav();toast(dirty()?'Vault refreshed. Unsaved note left untouched.':'Vault refreshed.');}
   catch(e){toast(e.message,true)}finally{busy(false)}
@@ -119,7 +125,7 @@ async function activate(store,demo){
   state.store?.disconnect();
   state.store=store;sessionLost=false;state.entries=list;state.demo=demo;state.folder=store.root;state.note=null;source.value='';$('search').value='';
   $('connection').textContent=demo?'Sample vault':'Drive connected';
-  $('welcome').hidden=false;$('editor').hidden=true;
+  $('welcome').hidden=false;$('today-view').hidden=true;$('editor').hidden=true;
   $('welcome').querySelector('.eyebrow').textContent=demo?'SAMPLE DATA':'GOOGLE DRIVE CONNECTED';
   $('welcome').querySelector('h1').textContent=demo?'Explore your sample vault.':'Your vault is ready.';
   $('welcome').querySelector('.intro').textContent='Select a note from the vault browser, or create a new one.';
@@ -149,15 +155,16 @@ $('disconnect').onclick=async()=>{
   busy(true);
   try{if(!state.demo)await signOut();state.store?.disconnect();}
   catch(e){toast(e.message,true);busy(false);return}
-  sessionLost=false;state.store=null;state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('welcome').hidden=false;$('welcome').querySelector('.eyebrow').textContent='YOUR PERSONAL KNOWLEDGE BASE';$('welcome').querySelector('h1').textContent='A place for everything you want to keep.';$('welcome').querySelector('.intro').textContent='Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
+  sessionLost=false;state.store=null;state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;$('welcome').hidden=false;$('welcome').querySelector('.eyebrow').textContent='YOUR PERSONAL KNOWLEDGE BASE';$('welcome').querySelector('h1').textContent='A place for everything you want to keep.';$('welcome').querySelector('.intro').textContent='Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
 };
 async function restoreSession(){
   busy(true);
   try{
     const status=await sessionStatus();
-    if(status.connected){await activate(new SessionDrive(status.root,lostSession),false);openSidebar()}
+    if(status.connected){await activate(new SessionDrive(status.root,lostSession),false)}
   }catch(e){$('connection').textContent='Connection unavailable';toast(e.message,true)}
   finally{busy(false)}
+  if(state.store&&!state.demo)await showToday(true);
   const code=new URLSearchParams(location.search).get('auth');
   if(code){
     history.replaceState(null,'',location.pathname);
@@ -244,6 +251,66 @@ $('capture-form').onsubmit=async e=>{
   // Preserve any existing editor draft, otherwise open the new note.
   if(file&&!dirty()){state.note=null;await openNote(file.id)}
 };
+// Dashboard reads the authenticated vault on demand. Keep only the derived summaries in memory.
+let todayState=null;
+const SCAN_BATCH=40;
+function renderDashboard(){
+  if(!todayState)return;
+  const {files,cursor,records,errors,excluded}=todayState;
+  const current=dateString();
+  renderToday($('today-content'),dashboard(records,current),current,id=>openNote(id));
+  const remaining=files.length-cursor;
+  const message=['Checked '+cursor+' of '+files.length+' candidate notes'];
+  if(errors)message.push(errors+' could not be read');
+  if(excluded)message.push(excluded+' restricted '+(excluded===1?'note excluded':'notes excluded'));
+  if(remaining>0)message.push('Results are partial; load more to include older records');
+  $('today-status').textContent=message.join(' · ')+'.';
+  $('today-more').hidden=remaining<=0||sessionLost;
+}
+async function scanToday(){
+  if(!todayState||state.loading||state.saving)return;
+  const scan=todayState;busy(true);
+  const end=Math.min(scan.files.length,scan.cursor+SCAN_BATCH);
+  try{
+    while(scan.cursor<end&&!sessionLost){
+      const group=scan.files.slice(scan.cursor,Math.min(end,scan.cursor+4));
+      const results=await Promise.allSettled(group.map(f=>state.store.read(f.id)));
+      for(const result of results){
+        if(result.status==='fulfilled'){
+          const resultNote=summarize(result.value);
+          if(resultNote.kind==='record')scan.records.push(resultNote.record);
+          else if(resultNote.kind==='restricted')scan.excluded++;
+        } else scan.errors++;
+      }
+      scan.cursor+=group.length;
+      $('today-status').textContent='Checking vault notes… '+scan.cursor+' / '+scan.files.length;
+    }
+    renderDashboard();
+    if(sessionLost)$('today-status').textContent+=' Sign in again to continue.';
+  }catch(e){$('today-status').textContent='Unable to finish loading Today. Refresh the vault to retry.';toast(e.message,true)}
+  finally{busy(false)}
+}
+async function showToday(reuseIndex=false){
+  if(!state.store||state.loading||state.saving)return;
+  if(!allowDiscard())return;
+  state.note=null;source.value='';$('editor').hidden=true;$('welcome').hidden=true;$('today-view').hidden=false;
+  $('today-date').textContent=new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+  $('today-status').textContent='Loading your vault…';$('today-content').replaceChildren();$('today-more').hidden=true;
+  todayState=null;closeSidebar();$('main').focus({preventScroll:true});
+  busy(true);
+  try{
+    if(!reuseIndex)state.entries=await state.store.index();
+    if(!state.entries.has(state.folder))state.folder=state.store.root;
+    nav();
+    todayState={files:candidates(state.entries,state.store.root,state.demo),cursor:0,records:[],errors:0,excluded:0};
+  }catch(e){$('today-status').textContent='Could not load the vault. Refresh to try again.';toast(e.message,true)}
+  finally{busy(false)}
+  if(todayState)await scanToday();
+}
+$('today-nav').onclick=()=>showToday();$('today-welcome').onclick=()=>showToday();
+$('today-more').onclick=scanToday;
+$('today-capture').onclick=captureDialog;
+
 document.querySelectorAll('.close-dialog').forEach(b=>b.onclick=()=>b.closest('dialog').id==='capture-dialog'?captureClose():b.closest('dialog').close());
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&state.note){e.preventDefault();$('save').click()}});
 controls();

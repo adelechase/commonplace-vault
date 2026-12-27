@@ -17,6 +17,7 @@
 <header class="topbar">
   <button class="iconbtn mobile-only" id="browse-toggle" aria-label="Browse notes" aria-expanded="false">☰</button>
   <a href="./" class="brand" aria-label="Commonplace home"><span class="brandmark">C</span><span>Commonplace</span></a>
+  <button id="today-nav" type="button" class="secondary today-nav" aria-pressed="false" disabled>Today</button>
   <span class="connection" id="connection">Not connected</span>
   <button id="capture" type="button" class="primary capture-top" title="Quick Capture" aria-label="Quick Capture" disabled><span aria-hidden="true">＋</span><span class="capture-label">Capture</span></button>
   <button class="iconbtn" id="refresh" aria-label="Refresh vault" title="Refresh vault" disabled>↻</button>
@@ -37,8 +38,20 @@
       <p class="eyebrow">YOUR PERSONAL KNOWLEDGE BASE</p>
       <h1>A place for everything you want to keep.</h1>
       <p class="intro">Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.</p>
-      <div class="welcome-actions"><button id="capture-welcome" class="primary" hidden>Quick Capture</button><button id="connect-welcome" class="primary">Connect Google Drive</button><button id="demo" class="secondary">Explore sample vault</button></div>
+      <div class="welcome-actions"><button id="today-welcome" class="secondary" hidden>Today</button><button id="capture-welcome" class="primary" hidden>Quick Capture</button><button id="connect-welcome" class="primary">Connect Google Drive</button><button id="demo" class="secondary">Explore sample vault</button></div>
       <p class="fineprint">Stay signed in on this device. Your notes remain in Google Drive and are loaded on demand; no permanent vault is downloaded.</p>
+    </div>
+  </section>
+  <section id="today-view" hidden aria-labelledby="today-heading">
+    <header class="today-heading">
+      <div><p class="eyebrow" id="today-date"></p><h1 id="today-heading">Today</h1><p class="today-subtitle">Your tasks, projects and recent captures, in one place.</p></div>
+      <button type="button" class="primary" id="today-capture">＋ Capture</button>
+    </header>
+    <p id="today-status" class="today-status" role="status" aria-live="polite"></p>
+    <div id="today-content"></div>
+    <div class="today-footer">
+      <button type="button" class="secondary" id="today-more" hidden>Load more notes</button>
+      <p class="muted">Based on structured task, project, idea and memory notes in your vault. System and restricted notes are excluded. A due date here does not create a calendar reminder.</p>
     </div>
   </section>
   <section id="editor" hidden>
