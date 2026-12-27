@@ -1,6 +1,7 @@
 import {DemoDrive,FOLDER,isNote} from './drive.js';
 import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js';
 import {renderMarkdown} from './markdown.js';
+import {createRichEditor} from './rich-editor.js';
 import {buildCapture,captureFolder,TYPES} from './capture.js';
 import {candidates,summarize,dashboard,renderToday,dateString} from './today.js';
 import {createAttachmentUI} from './attachment-ui.js';
@@ -12,7 +13,21 @@ const state={store:null,entries:new Map(),folder:null,note:null,saving:false,loa
 const source=$('source');
 const dirty=()=>!!state.note && source.value!==state.note.body;
 const allowDiscard=()=>!dirty() || confirm('Discard unsaved changes to this note?');
-const attachmentUI=createAttachmentUI({getStore:()=>state.store,canInsert:()=>!!state.note&&!source.readOnly,insertLink:link=>{if(!state.note||source.readOnly)return;source.value=source.value.trimEnd()+'\n\n'+link+'\n';showMode('edit');controls();source.focus()},attachFile:attachToCurrentNote,notify:toast,onUpload:savedAttachment});
+const rich=createRichEditor({onChange:text=>{source.value=text;controls()},onAtom:previewEditorAttachment});
+function previewEditorAttachment(node,raw){
+  const store=state.store;if(!store?.attachments||!raw)return;
+  const dest=raw.replace(/^!\[\[/,'').replace(/\]\]$/,'').split('|')[0];
+  if(previewKind(dest)!=='image')return;
+  ensureMedia().then(()=>{
+    if(!node.isConnected||state.store!==store||sessionLost)return;
+    const wanted=dest.toLowerCase(),matches=mediaList.filter(f=>dest.includes('/')?f.path.toLowerCase()===wanted:f.name.toLowerCase()===wanted);
+    if(matches.length!==1)return;
+    const img=document.createElement('img');img.src=store.attachmentURL(matches[0].id);img.loading='lazy';img.alt=matches[0].name;img.className='cp-atom-image';img.onerror=()=>img.remove();node.append(img);
+  });
+}
+function focusEditor(){if(state.mode==='markdown')source.focus();else if(state.mode==='edit')rich.focus()}
+
+const attachmentUI=createAttachmentUI({getStore:()=>state.store,canInsert:()=>!!state.note&&!source.readOnly,insertLink:link=>{if(!state.note||source.readOnly)return;source.value=source.value.trimEnd()+'\n\n'+link+'\n';showMode('edit');controls();focusEditor()},attachFile:attachToCurrentNote,notify:toast,onUpload:savedAttachment});
 $('attachments-nav').onclick=()=>attachmentUI.open();
 $('note-attach').onclick=()=>{if(state.note&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''))};
 window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()){e.preventDefault();e.returnValue=''}});
@@ -40,6 +55,7 @@ function controls(){
   $('save').disabled=!dirty()||state.saving||state.loading||state.note?.file.capabilities?.canEdit===false;
   $('save').textContent=state.saving?'Saving…':'Save note';
   source.readOnly=state.saving||state.loading||state.note?.file.capabilities?.canEdit===false;
+  rich.setReadOnly(source.readOnly||!state.note);
   $('save-state').textContent=dirty()?'Unsaved changes':state.note?(state.demo?'Sample · memory only':'Saved in Drive'):'';
   $('disconnect').hidden=!active;
   $('connect').hidden=active&&!state.demo&&!sessionLost;
@@ -48,6 +64,7 @@ function controls(){
   window.onbeforeunload=(dirty()||captureDirty()||attachmentUI.dirty())?e=>{e.preventDefault();e.returnValue=''}:null;
 }
 function setView(id){
+  if(id!=='editor')rich.clear();
   for(const v of views)$(v).hidden=v!==id;
   const selected=id==='editor'?'journal-view':id;
   for(const [v,nav] of [['studio-view','studio-nav'],['today-view','today-nav'],['cabinet-view','cabinet-nav'],['journal-view','journal-nav'],['studio-view','mobile-studio'],['cabinet-view','mobile-cabinet'],['journal-view','mobile-journal']]){
@@ -216,8 +233,8 @@ function loadFolder(id){
   folderPending.set(id,work);
 }
 function showMode(mode){
-  state.mode=mode;$('read-tab').setAttribute('aria-pressed',String(mode==='read'));$('edit-tab').setAttribute('aria-pressed',String(mode==='edit'));source.hidden=mode!=='edit';$('preview').hidden=mode!=='read';
-  if(mode==='read')drawPreview();
+  state.mode=mode;$('read-tab').setAttribute('aria-pressed',String(mode==='read'));$('edit-tab').setAttribute('aria-pressed',String(mode==='edit'));$('markdown-tab').setAttribute('aria-pressed',String(mode==='markdown'));source.hidden=mode!=='markdown';$('rich-edit-view').hidden=mode!=='edit';$('preview').hidden=mode!=='read';
+  if(mode==='read'){rich.clear();drawPreview()}else if(mode==='markdown'){rich.clear()}else if(mode==='edit'){rich.load(source.value);rich.setReadOnly(source.readOnly||!state.note)}
 }
 function attachmentReference(dest){return !!fileType(dest)&&(/^10 Attachments\//i.test(dest)||!dest.includes('/'))}
 function drawPreview(){
@@ -250,7 +267,7 @@ function drawPreview(){
   renderMarkdown($('preview'),source.value,followLink,(idx,checked)=>{
     if(state.saving||state.loading||source.readOnly){drawPreview();return;}
     // Replace just the selected line's marker; preserve line endings.
-    const rows=source.value.split('\n');rows[idx]=rows[idx].replace(/^(\s*[-*] \[)[ xX](\])/,(_,a,b)=>a+(checked?'x':' ')+b);source.value=rows.join('\n');controls();
+    const rows=source.value.split('\n');rows[idx]=rows[idx].replace(/^(\s*(?:[-*+]|\d+[.)])\s+\[)[ xX](\])/,(_,a,b)=>a+(checked?'x':' ')+b);source.value=rows.join('\n');controls();
   },embed);
   // The note title is already visible in the editor header. Avoid repeating an
   // identical leading Markdown heading in Read mode; preserve the source.
@@ -363,7 +380,7 @@ async function restoreSession(){
 $('demo').onclick=async()=>{if(!allowDiscard())return;busy(true);try{await activate(new DemoDrive(),true)}finally{busy(false)}await openNote('welcome')};
 $('browse-toggle').onclick=()=>{if($('sidebar').classList.contains('open'))closeSidebar();else openSidebar()};
 $('search').oninput=nav;$('refresh').onclick=refresh;
-$('read-tab').onclick=()=>showMode('read');$('edit-tab').onclick=()=>{showMode('edit');source.focus()};source.oninput=controls;
+$('read-tab').onclick=()=>showMode('read');$('edit-tab').onclick=()=>{showMode('edit');focusEditor()};$('markdown-tab').onclick=()=>{showMode('markdown');focusEditor()};source.oninput=controls;
 $('save').onclick=()=>saveNote();
 async function saveNote(){
   if(!dirty())return true;
@@ -384,7 +401,7 @@ $('create-form').onsubmit=async e=>{
   let f;
   try{f=await state.store.create(state.folder,name,createFolder);recordLocal(f);$('create-dialog').close();nav();toast(createFolder?'Folder created.':'Note created.')}
   catch(e){toast(e.message,true)}finally{$('create-submit').disabled=false;busy(false)}
-  if(f){if(createFolder)goFolder(f.id);else {state.note=null;await openNote(f.id);showMode('edit');source.focus()}}
+  if(f){if(createFolder)goFolder(f.id);else {state.note=null;await openNote(f.id);showMode('edit');focusEditor()}}
 };
 function captureDirty(){
   return $('capture-dialog').open&&['capture-title','capture-details','capture-tags','capture-date'].some(id=>$(id).value.trim());

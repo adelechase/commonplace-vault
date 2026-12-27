@@ -6,7 +6,7 @@ from threading import Thread
 from playwright.sync_api import sync_playwright
 import os
 root=Path(__file__).resolve().parents[1]
-server=ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=root))
+server=ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=root/'dist'))
 Thread(target=server.serve_forever,daemon=True).start()
 url=f'http://127.0.0.1:{server.server_port}/'
 with sync_playwright() as p:
@@ -23,7 +23,7 @@ with sync_playwright() as p:
     assert page.locator('#save').is_disabled()
     page.get_by_role('button',name='Weekend ideas',exact=True).click()
     page.locator('#note-title').get_by_text('Weekend ideas',exact=True).wait_for()
-    page.locator('#edit-tab').click()
+    page.locator('#markdown-tab').click()
     page.locator('#source').fill('# New text\n\n<script>alert(1)</script>\n\n[[Things to do]]')
     page.locator('#save').click()
     page.locator('#read-tab').click()
@@ -33,7 +33,7 @@ with sync_playwright() as p:
     page.locator('#create-name').fill('New sample note')
     page.locator('#create-submit').click()
     page.locator('#note-title').get_by_text('New sample note',exact=True).wait_for()
-    assert page.locator('#source').is_visible()
+    assert page.locator('#rich-editor').is_visible()
     page.locator('#search').fill('A reading list')
     page.locator('#file-list button').first.click()
     page.locator('#note-title').get_by_text('A reading list',exact=True).wait_for()

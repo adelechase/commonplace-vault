@@ -100,11 +100,51 @@
       <div id="breadcrumbs" class="breadcrumbs"></div>
       <div class="note-heading"><h1 id="note-title"></h1><button id="save" class="primary" disabled>Save note</button></div>
       <div class="editor-toolbar">
-        <div class="tabs" role="group" aria-label="Editor mode"><button id="read-tab" aria-pressed="true">Read</button><button id="edit-tab" aria-pressed="false">Edit</button></div>
+        <div class="tabs" role="group" aria-label="Editor mode"><button id="read-tab" aria-pressed="true">Read</button><button id="edit-tab" aria-pressed="false">Edit</button><button id="markdown-tab" aria-pressed="false">Markdown</button></div>
         <div class="note-toolbar-actions"><button type="button" id="note-attach" class="secondary" disabled>＋ Attach media</button><span id="save-state" class="muted"></span></div>
       </div>
     </div>
     <article id="preview" class="preview"></article>
+    <section id="rich-edit-view" hidden aria-label="Visual editor">
+      <details id="rich-properties" class="property-list" hidden><summary>Properties (edit in Markdown mode)</summary><pre id="rich-properties-source"></pre></details>
+      <div id="rich-toolbar" class="rich-toolbar" role="toolbar" aria-label="Formatting">
+        <div class="rich-tools-group">
+          <button type="button" id="rich-heading" data-command="heading" title="Cycle headings H1–H6" aria-label="Cycle heading level">H</button><span id="rich-heading-level" class="rich-level">Body</span>
+          <button type="button" data-command="paragraph" title="Paragraph" aria-label="Paragraph">¶</button>
+        </div>
+        <div class="rich-tools-group">
+          <button type="button" data-command="bold" title="Bold (Ctrl/⌘ B)" aria-label="Bold"><b>B</b></button>
+          <button type="button" data-command="italic" title="Italic (Ctrl/⌘ I)" aria-label="Italic"><i>I</i></button>
+          <button type="button" data-command="underline" title="Underline (Ctrl/⌘ U)" aria-label="Underline"><u>U</u></button>
+          <button type="button" data-command="strikeThrough" title="Strikethrough" aria-label="Strikethrough"><s>S</s></button>
+          <button type="button" data-command="highlight" title="Highlight selected text" aria-label="Highlight"><mark>Aa</mark></button>
+          <button type="button" data-command="inlineCode" title="Inline code" aria-label="Inline code">&lt;/&gt;</button>
+        </div>
+        <div class="rich-tools-group">
+          <button type="button" data-command="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list">•≡</button>
+          <button type="button" data-command="insertOrderedList" title="Numbered list" aria-label="Numbered list">1≡</button>
+          <button type="button" data-command="checklist" title="Checklist" aria-label="Checklist">☑</button>
+          <button type="button" data-command="indent" title="Indent list" aria-label="Indent list">⇥</button>
+          <button type="button" data-command="outdent" title="Outdent list" aria-label="Outdent list">⇤</button>
+          <button type="button" data-command="blockquote" title="Blockquote" aria-label="Blockquote">❝</button>
+        </div>
+        <div class="rich-tools-group">
+          <button type="button" data-command="link" title="Web link (Ctrl/⌘ K)" aria-label="Web link">↗</button>
+          <button type="button" data-command="wiki" title="Obsidian note link" aria-label="Obsidian note link">[[ ]]</button>
+          <button type="button" data-command="codeBlock" title="Code block" aria-label="Code block">{ }</button>
+          <button type="button" data-command="insertHorizontalRule" title="Horizontal divider" aria-label="Horizontal divider">─</button>
+          <button type="button" data-command="table" title="Insert table" aria-label="Insert table">▦</button>
+          <button type="button" data-command="tableRow" title="Add table row" aria-label="Add table row">↡+</button>
+          <button type="button" data-command="tableColumn" title="Add table column" aria-label="Add table column">↠+</button>
+        </div>
+        <div class="rich-tools-group">
+          <button type="button" data-command="undo" title="Undo (Ctrl/⌘ Z)" aria-label="Undo">↶</button>
+          <button type="button" data-command="redo" title="Redo" aria-label="Redo">↷</button>
+        </div>
+      </div>
+      <p id="rich-hint" class="muted rich-hint" role="status"></p>
+      <div id="rich-editor" class="rich-editor preview" role="textbox" aria-label="Visual note editor" aria-multiline="true" contenteditable="false" spellcheck="true"></div>
+    </section>
     <textarea id="source" spellcheck="true" aria-label="Markdown note" hidden></textarea></div>
   </section>
 </main>

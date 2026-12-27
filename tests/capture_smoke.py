@@ -70,7 +70,7 @@ with sync_playwright() as p:
         assert 'Context in my own words' in requests[-1]['initialBody']
         assert page.locator('#preview').get_by_text('Context in my own words',exact=True).count()==1
         # Capture a memory without discarding a different unsaved editor draft.
-        page.locator('#edit-tab').click()
+        page.locator('#markdown-tab').click()
         page.locator('#source').fill('Unsaved draft must stay')
         page.get_by_role('button',name='Quick Capture',exact=True).first.click()
         page.locator('#capture-type').select_option('memory')

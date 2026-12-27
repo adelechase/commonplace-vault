@@ -80,7 +80,7 @@ with sync_playwright() as p:
         page.screenshot(path=str(root.parent/f'today-{width}.png'),full_page=True)
         page.locator('#today-content').get_by_role('button',name='Display idea',exact=False).click()
         expect(page.locator('#note-title')).to_have_text('Display idea')
-        page.locator('#edit-tab').click();page.locator('#source').fill('Unsaved edit')
+        page.locator('#markdown-tab').click();page.locator('#source').fill('Unsaved edit')
         page.once('dialog',lambda d:d.dismiss());page.locator('#studio-nav' if width>=500 else '#mobile-studio').click()
         expect(page.locator('#source')).to_have_value('Unsaved edit')
         count=len(batch_calls)

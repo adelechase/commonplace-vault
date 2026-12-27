@@ -67,7 +67,7 @@ with sync_playwright() as p:
         expect(page.locator('#preview .note-attachment img')).to_be_visible()
         if width>=500:expect(page.locator('#editor-siblings')).to_contain_text('Pattern references')
         page.screenshot(path=str(root.parent/f'studio-journal-{width}.png'),full_page=True)
-        page.locator('#edit-tab').click();page.locator('#source').fill('A new draft');page.once('dialog',lambda d:d.dismiss())
+        page.locator('#markdown-tab').click();page.locator('#source').fill('A new draft');page.once('dialog',lambda d:d.dismiss())
         page.locator('#cabinet-nav' if width>=500 else '#mobile-cabinet').click();expect(page.locator('#source')).to_have_value('A new draft')
         page.locator('#save').click();expect(page.locator('#save-state')).to_have_text('Saved in Drive')
         assert not errors,errors

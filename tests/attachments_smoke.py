@@ -63,7 +63,7 @@ with sync_playwright() as p:
         if width<500:page.locator('#browse-toggle').click()
         page.locator('#file-list').get_by_role('button',name='Note').click()
         expect(page.locator('#note-title')).to_have_text('Note')
-        page.locator('#edit-tab').click();page.locator('#source').fill('My unsaved draft')
+        page.locator('#markdown-tab').click();page.locator('#source').fill('My unsaved draft')
         page.locator('#attachments-nav').click();page.locator('#attachments-dialog').get_by_role('button',name='New cover.png').click()
         page.get_by_role('button',name='Insert link in note').click()
         expect(page.locator('#source')).to_have_value('My unsaved draft\n\n[[10 Attachments/New cover.png]]\n')

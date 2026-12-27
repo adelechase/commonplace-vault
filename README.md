@@ -17,7 +17,7 @@ The combined creative studio layout uses a Workbench home, visual Cabinet librar
 ## What works in the first version
 
 - Browse the selected vault and its folders, with title/path search.
-- Open plain Markdown files, edit them and explicitly save to Drive.
+- Open and edit notes in Read, visual Edit (WYSIWYG), and raw Markdown modes; explicitly save to Drive. The local visual editor supports headings, bold, italic, underline, strike, highlights, inline/fenced code, quotes, lists/checklists, links, dividers, tables and undo/redo. The H control cycles the six standard Markdown headings H1–H6 and back to H1. YAML frontmatter and protected advanced Markdown blocks remain intact; edit them in Markdown mode. Wikilinks and local embeds round-trip. Pasted text is treated as plain text and remote images do not auto-load.
 - Preview headings, lists, basic emphasis, code, blockquotes, external links, Obsidian wiki links, simple task checkboxes and raw frontmatter.
 - Create notes and folders.
 - Today (persistent-auth branch): live dashboard of structured open tasks, overdue and upcoming deadlines (14 days), recent captures and active projects; reads the selected vault on demand, does not modify notes or create reminders. Startup loads root navigation first, indexes the remaining vault in the background, and loads Today progressively without disabling note/capture controls. Dashboard summaries are reused during the same page session only when Drive versions match; no persisted note or summary cache. Restricted records, templates and system notes are excluded; dashboard indicates partial scans/errors, with a Load more option.
@@ -33,7 +33,9 @@ The app intentionally does not delete, move, rename, or automate external servic
 From this folder:
 
 ```sh
-python3 -m http.server 8080
+npm install
+npm run build
+python3 -m http.server 8080 --directory dist
 ```
 
 Open http://localhost:8080 and choose **Explore sample vault**. The sample data is illustrative, not personal. Reloading or leaving the app discards sample changes.
