@@ -30,6 +30,21 @@ function itemBtn(cls,symbol,title,current,fn){
 }
 const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'});
 const children=id=>[...state.entries.values()].filter(f=>f.parents?.includes(id)).sort(byName);
+function foldersInDisplayOrder(id){
+  const dirs=children(id).filter(f=>f.mimeType===FOLDER);
+  const parent=state.entries.get(id);
+  if(!parent?.parents?.includes(state.store.root))return dirs;
+  const move=(names,after)=>{
+    const selected=names.map(name=>dirs.find(f=>f.name===name)).filter(Boolean);
+    const remaining=dirs.filter(f=>!selected.includes(f));
+    const anchorIndex=remaining.findIndex(f=>f.name===after);
+    remaining.splice(anchorIndex<0?remaining.length:anchorIndex+1,0,...selected);
+    return remaining;
+  };
+  if(parent.name==='07 Media')return move(['Manga','Anime']);
+  if(parent.name==='11 Imports')return move(['Instagram','Google Photos'],'Spotify');
+  return dirs;
+}
 function nav(){
   const tree=$('folder-nav'),files=$('file-list');tree.replaceChildren();files.replaceChildren();if(!state.store)return;
   const root=state.entries.get(state.store.root);
@@ -37,7 +52,7 @@ function nav(){
   const up=state.entries.get(state.folder)?.parents?.[0];
   const rootB=itemBtn('tree-btn','⌂',root.name,state.folder===root.id,()=>goFolder(root.id));tree.append(rootB);
   if(up&&state.folder!==root.id){tree.append(itemBtn('tree-btn','↑','Up one level',false,()=>goFolder(up)))}
-  const dirs=children(state.folder).filter(f=>f.mimeType===FOLDER);
+  const dirs=foldersInDisplayOrder(state.folder);
   for(const d of dirs)tree.append(itemBtn('tree-btn','▱',d.name,false,()=>goFolder(d.id)));
   const q=$('search').value.trim().toLowerCase();
   const notes=(q?[...state.entries.values()].filter(f=>isNote(f)&&path(f.id).toLowerCase().includes(q)):children(state.folder).filter(isNote)).sort(byName);
