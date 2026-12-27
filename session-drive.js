@@ -23,7 +23,9 @@ export const signOut=()=>request('logout',{});
 export class SessionDrive {
   constructor(root,onUnauthorized){this.root=root;this.onUnauthorized=onUnauthorized;}
   async call(path,body){return request(path,body,this.onUnauthorized)}
-  async index(){const {files}=await this.call('index',{});return new Map(files.map(f=>[f.id,f]));}
+  async index(shallow=false){const {files}=await this.call('index',shallow?{shallow:true}:{});return new Map(files.map(f=>[f.id,f]));}
+  async folder(id){const {files}=await this.call('folder',{id});return files}
+  async today(ids){const {results}=await this.call('today',{ids});return results}
   read(id){return this.call('read',{id})}
   save(note,body){return this.call('save',{id:note.file.id,version:note.file.version,body})}
   create(parent,name,folder,initialBody){return this.call('create',{parent,name,folder,initialBody})}

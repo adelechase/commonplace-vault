@@ -1,4 +1,5 @@
 import {Drive,DRIVE_SCOPE,FOLDER,isNote} from '../drive.js';
+import {summarize} from '../today.js';
 import {MAX_ATTACHMENT,validName,fileType,validSignature,attachmentType,previewKind} from '../attachments.js';
 
 const SESSION='__Host-commonplace_session', FLOW='__Host-commonplace_oauth';
@@ -154,13 +155,22 @@ async function jsonBody(req){
 async function vaultOperation(req,env,s,action){
   const body=await jsonBody(req);
   return withDrive(env,s,async drive=>{
-    if(action==='index')return {files:[...(await drive.index()).values()]};
+    if(action==='index')return {files:[...(await drive.index(body.shallow===true)).values()]};
+    if(action==='folder'){
+      if(!goodId(body.id))fail(400,'Invalid folder.');
+      return {files:await drive.listFolder(body.id)};
+    }
+    if(action==='today'){
+      if(!Array.isArray(body.ids)||body.ids.length<1||body.ids.length>6||!body.ids.every(goodId)||new Set(body.ids).size!==body.ids.length)fail(400,'Select up to six distinct notes.');
+      const results=await drive.readBatch(body.ids);
+      return {results:results.map((r,i)=>r.status==='fulfilled'?{id:body.ids[i],version:r.value.file.version,summary:summarize(r.value)}:{id:body.ids[i],error:true})};
+    }
     if(action==='read'||action==='save'){
       if(!goodId(body.id))fail(400,'Invalid note.');
-      const {value:file}=await drive.verifyInVault(body.id);
+      const verified=await drive.verifyInVault(body.id),file=verified.value;
       if(!isNote(file))fail(400,'Select a Markdown file in the vault.');
       drive.files.set(file.id,file);
-      if(action==='read')return drive.read(file.id);
+      if(action==='read')return drive.read(file.id,verified);
       if(typeof body.version!=='string'||typeof body.body!=='string')fail(400,'Invalid note version or body.');
       return drive.save({file:{id:file.id,version:body.version}},body.body);
     }
@@ -201,7 +211,7 @@ async function mediaResponse(req,env,s,url){
   headers.append('Set-Cookie',await touch(env,s));
   return new Response(response.body,{status:response.status,headers});
 }
-const POST_PATHS=new Set(['/auth/start','/api/index','/api/read','/api/save','/api/create','/api/logout','/api/attachments','/api/attachment-upload']);
+const POST_PATHS=new Set(['/auth/start','/api/index','/api/folder','/api/today','/api/read','/api/save','/api/create','/api/logout','/api/attachments','/api/attachment-upload']);
 export default {async fetch(req,env){
   const url=new URL(req.url), path=url.pathname;
   if(!path.startsWith('/api/')&&!path.startsWith('/auth/'))return env.ASSETS.fetch(req);

@@ -16,6 +16,8 @@ $('attachments-nav').onclick=()=>attachmentUI.open();
 $('note-attach').onclick=()=>{if(state.note&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''))};
 window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()){e.preventDefault();e.returnValue=''}});
 let toastTimer, sessionLost=false;
+let indexReady=false,indexPromise=null,folderReady=new Set(),folderPending=new Map(),localRevision=0,localChanges=new Map();
+const summaryCache=new Map();
 function toast(s,error=false){$('toast').textContent=s;$('toast').classList.toggle('error',error);$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,error?8500:4200)}
 function busy(flag){state.loading=flag;controls()}
 function controls(){
@@ -26,7 +28,7 @@ function controls(){
   $('capture-welcome').hidden=!active;
   $('today-welcome').hidden=!active;
   $('today-nav').setAttribute('aria-pressed',String(!$('today-view').hidden));
-  $('today-more').disabled=state.loading||state.saving;
+  $('today-more').disabled=state.loading||state.saving||!!todayState?.running;
   $('settings').disabled=state.loading||state.saving;
   $('connect-welcome').disabled=state.loading||state.saving;
   $('demo').disabled=state.loading||state.saving;
@@ -81,10 +83,49 @@ function nav(){
     if(q){const small=document.createElement('span');small.className='smallpath';small.textContent=path(f.parents?.[0])||root.name;b.lastChild.append(small)}
     files.append(b);
   }
-  if(!notes.length){const p=document.createElement('p');p.className='file-empty';p.textContent=q?'No matching note titles or paths.':'No notes in this folder.';files.append(p)}
-  $('vault-summary').textContent=[...state.entries.values()].filter(isNote).length+' notes · '+(path(state.folder)||root.name);
+  if(!notes.length){const p=document.createElement('p');p.className='file-empty';p.textContent=!indexReady&&(q||!folderReady.has(state.folder))?(q?'Searching indexed notes; the index is still loading.':'Loading folder contents…'):q?'No matching note titles or paths.':'No notes in this folder.';files.append(p)}
+  $('vault-summary').textContent=[...state.entries.values()].filter(isNote).length+' notes'+(!indexReady?' indexed so far':'')+' · '+(path(state.folder)||root.name);
 }
-function goFolder(id){if(state.loading||state.saving)return;state.folder=id;$('search').value='';nav()}
+function goFolder(id){
+  if(state.loading||state.saving)return;state.folder=id;$('search').value='';nav();
+  if(!indexReady&&!folderReady.has(id))loadFolder(id);
+}
+function recordLocal(file){state.entries.set(file.id,file);localChanges.set(file.id,{file,revision:++localRevision});summaryCache.delete(file.id)}
+function resetIndex(ready=false){
+  indexReady=ready;indexPromise=null;folderReady=new Set();folderPending=new Map();localRevision=0;localChanges=new Map();summaryCache.clear();
+}
+function ensureIndex(force=false){
+  if(!state.store)return Promise.reject(Error('Connect your vault first.'));
+  if(indexPromise)return indexPromise;
+  if(indexReady&&!force)return Promise.resolve(state.entries);
+  const store=state.store,revision=localRevision;
+  const work=(async()=>{
+    const list=await store.index();
+    if(state.store!==store||sessionLost)throw Error('Vault connection changed.');
+    for(const {file,revision:r} of localChanges.values())if(r>revision)list.set(file.id,file);
+    state.entries=list;
+    indexReady=true;
+    for(const [id,change] of localChanges)if(change.revision<=revision)localChanges.delete(id);
+    for(const id of summaryCache.keys())if(!list.has(id))summaryCache.delete(id);
+    if(!list.has(state.folder))state.folder=store.root;
+    nav();
+    return list;
+  })();
+  indexPromise=work;
+  work.finally(()=>{if(indexPromise===work)indexPromise=null}).catch(()=>{});
+  return work;
+}
+function loadFolder(id){
+  const store=state.store;if(!store?.folder||folderPending.has(id)||indexReady)return;
+  const revision=localRevision;
+  const work=store.folder(id).then(files=>{
+    if(state.store!==store||sessionLost||indexReady)return;
+    for(const file of files)if(!(localChanges.get(file.id)?.revision>revision))state.entries.set(file.id,file);
+    folderReady.add(id);nav();
+  }).catch(e=>{if(state.store===store&&!indexReady&&state.folder===id)toast('Folder could not load. Refresh to retry.',true)})
+    .finally(()=>{if(folderPending.get(id)===work)folderPending.delete(id)});
+  folderPending.set(id,work);
+}
 function showMode(mode){
   state.mode=mode;$('read-tab').setAttribute('aria-pressed',String(mode==='read'));$('edit-tab').setAttribute('aria-pressed',String(mode==='edit'));source.hidden=mode!=='edit';$('preview').hidden=mode!=='read';
   if(mode==='read')drawPreview();
@@ -136,7 +177,7 @@ function followLink(dest){
   const goal=dest.split('#')[0].replace(/\.md$/i,'').toLowerCase();
   if(goal==='today'&&state.store){showToday();return}
   const match=[...state.entries.values()].filter(f=>isNote(f)&&(f.name.replace(/\.md$/i,'').toLowerCase()===goal||path(f.id).replaceAll(' / ','/').replace(/\.md$/i,'').toLowerCase()===goal));
-  if(match.length===1)openNote(match[0].id);else if(match.length>1){$('search').value=goal;nav();openSidebar();toast('Multiple matching notes. Choose one from the results.')}else toast('Linked note does not exist in this vault.',true)
+  if(match.length===1)openNote(match[0].id);else if(match.length>1){$('search').value=goal;nav();openSidebar();toast('Multiple matching notes. Choose one from the results.')}else if(!indexReady){const current=state.note?.file.id,store=state.store;toast('Finishing the vault index…');ensureIndex().then(()=>{if(store===state.store&&state.note?.file.id===current)followLink(dest)}).catch(()=>toast('Could not finish indexing the vault.',true))}else toast('Linked note does not exist in this vault.',true)
 }
 function openSidebar(){$('sidebar').classList.add('open');$('browse-toggle').setAttribute('aria-expanded','true')}
 function closeSidebar(){$('sidebar').classList.remove('open');$('browse-toggle').setAttribute('aria-expanded','false')}
@@ -148,7 +189,7 @@ async function openNote(id,force=false){
   busy(true);
   try{
     const note=await state.store.read(id);if(ticket!==state.serial)return;
-    state.note=note;source.value=note.body;
+    state.note=note;source.value=note.body;state.entries.set(note.file.id,note.file);
     state.folder=note.file.parents?.[0]||state.store.root;
     $('breadcrumbs').textContent=state.entries.get(state.store.root).name+' / '+(path(state.folder)?path(state.folder)+' / ':'')+note.file.name;
     $('note-title').textContent=note.file.name.replace(/\.md$/i,'');
@@ -160,14 +201,14 @@ async function refresh(){
   if(!state.store||state.loading||state.saving)return;
   if(!$('today-view').hidden){await showToday();return}
   busy(true);
-  try{state.entries=await state.store.index();if(!state.entries.has(state.folder))state.folder=state.store.root;nav();toast(dirty()?'Vault refreshed. Unsaved note left untouched.':'Vault refreshed.');}
+  try{await ensureIndex(true);toast(dirty()?'Vault refreshed. Unsaved note left untouched.':'Vault refreshed.');}
   catch(e){toast(e.message,true)}finally{busy(false)}
   if(state.note&&!dirty()&&state.entries.has(state.note.file.id))await openNote(state.note.file.id,true);
 }
 async function activate(store,demo){
-  const list=await store.index(); // Do not clear previous session until new vault verified.
+  const list=await store.index(!demo); // Only root and direct children on the critical path.
   state.store?.disconnect();
-  state.store=store;sessionLost=false;state.entries=list;state.demo=demo;state.folder=store.root;state.note=null;source.value='';$('search').value='';
+  state.store=store;sessionLost=false;resetIndex(demo);folderReady.add(store.root);state.entries=list;state.demo=demo;state.folder=store.root;state.note=null;source.value='';$('search').value='';
   $('connection').textContent=demo?'Sample vault':'Drive connected';
   $('welcome').hidden=false;$('today-view').hidden=true;$('editor').hidden=true;
   $('welcome').querySelector('.eyebrow').textContent=demo?'SAMPLE DATA':'GOOGLE DRIVE CONNECTED';
@@ -176,7 +217,7 @@ async function activate(store,demo){
   nav();controls();
 }
 function lostSession(){
-  sessionLost=true;
+  sessionLost=true;summaryCache.clear();
   $('connection').textContent='Sign-in needed';
   $('connect-welcome').hidden=false;
   $('auth-message').textContent='Google needs you to sign in again. Copy any unsaved note text before continuing.';
@@ -199,7 +240,7 @@ $('disconnect').onclick=async()=>{
   busy(true);
   try{if(!state.demo)await signOut();state.store?.disconnect();}
   catch(e){toast(e.message,true);busy(false);return}
-  attachmentUI.close(true);sessionLost=false;state.store=null;state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;$('welcome').hidden=false;$('welcome').querySelector('.eyebrow').textContent='YOUR PERSONAL KNOWLEDGE BASE';$('welcome').querySelector('h1').textContent='A place for everything you want to keep.';$('welcome').querySelector('.intro').textContent='Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
+  attachmentUI.close(true);sessionLost=false;state.store=null;resetIndex();state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;$('welcome').hidden=false;$('welcome').querySelector('.eyebrow').textContent='YOUR PERSONAL KNOWLEDGE BASE';$('welcome').querySelector('h1').textContent='A place for everything you want to keep.';$('welcome').querySelector('.intro').textContent='Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
 };
 async function restoreSession(){
   busy(true);
@@ -208,7 +249,7 @@ async function restoreSession(){
     if(status.connected){await activate(new SessionDrive(status.root,lostSession),false)}
   }catch(e){$('connection').textContent='Connection unavailable';toast(e.message,true)}
   finally{busy(false)}
-  if(state.store&&!state.demo)await showToday(true);
+  if(state.store&&!state.demo)showToday(true);
   const code=new URLSearchParams(location.search).get('auth');
   if(code){
     history.replaceState(null,'',location.pathname);
@@ -225,7 +266,7 @@ async function saveNote(){
   if(!dirty())return true;
   if(state.saving||state.loading||source.readOnly)return false;
   state.saving=true;controls();const body=source.value;
-  try{state.note=await state.store.save(state.note,body);state.entries.set(state.note.file.id,state.note.file);toast(state.demo?'Saved in sample memory.':'Saved to Google Drive.');return true;}
+  try{state.note=await state.store.save(state.note,body);recordLocal(state.note.file);toast(state.demo?'Saved in sample memory.':'Saved to Google Drive.');return true;}
   catch(e){toast(e.message,true);return false}finally{state.saving=false;controls()}
 }
 let createFolder=false;
@@ -238,7 +279,7 @@ $('create-form').onsubmit=async e=>{
   if(!createFolder&&!allowDiscard())return;
   $('create-submit').disabled=true;busy(true);
   let f;
-  try{f=await state.store.create(state.folder,name,createFolder);state.entries.set(f.id,f);$('create-dialog').close();nav();toast(createFolder?'Folder created.':'Note created.')}
+  try{f=await state.store.create(state.folder,name,createFolder);recordLocal(f);$('create-dialog').close();nav();toast(createFolder?'Folder created.':'Note created.')}
   catch(e){toast(e.message,true)}finally{$('create-submit').disabled=false;busy(false)}
   if(f){if(createFolder)goFolder(f.id);else {state.note=null;await openNote(f.id);showMode('edit');source.focus()}}
 };
@@ -289,7 +330,7 @@ $('capture-form').onsubmit=async e=>{
   try{
     // Send metadata and complete note in one Drive create, not create then edit.
     file=await state.store.create(folder.id,note.name,false,note.body);
-    state.entries.set(file.id,file);$('capture-dialog').close();$('capture-form').reset();
+    recordLocal(file);$('capture-dialog').close();$('capture-form').reset();
     nav();toast(state.demo?'Capture saved in sample memory.':'Capture saved to '+folder.name+'.');
   }catch(error){
     err.textContent=error.message+' Your capture has not been cleared. If the connection failed, check the destination folder before retrying.';err.hidden=false;
@@ -297,61 +338,65 @@ $('capture-form').onsubmit=async e=>{
   // Preserve any existing editor draft, otherwise open the new note.
   if(file&&!dirty()){state.note=null;await openNote(file.id)}
 };
-// Dashboard reads the authenticated vault on demand. Keep only the derived summaries in memory.
+// Today is read-only and non-blocking. Keep derived summaries, never note
+// bodies, in this page's memory; re-use them only with a matching fresh version.
 let todayState=null;
 const SCAN_BATCH=40;
 function renderDashboard(){
-  if(!todayState)return;
-  const {files,cursor,records,errors,excluded}=todayState;
+  if(!todayState||!todayState.files)return;
+  const {files,cursor,records,errors,excluded,running}=todayState;
   const current=dateString();
   renderToday($('today-content'),dashboard(records,current),current,id=>openNote(id));
   const remaining=files.length-cursor;
-  const message=['Checked '+cursor+' of '+files.length+' candidate notes'];
+  const message=[(running?'Checking ':'Checked ')+cursor+' of '+files.length+' candidate notes'];
   if(errors)message.push(errors+' could not be read');
   if(excluded)message.push(excluded+' restricted '+(excluded===1?'note excluded':'notes excluded'));
-  if(remaining>0)message.push('Results are partial; load more to include older records');
+  if(remaining>0)message.push(running?'Results are partial while loading':'Results are partial; load more to include older records');
   $('today-status').textContent=message.join(' · ')+'.';
-  $('today-more').hidden=remaining<=0||sessionLost;
+  $('today-more').hidden=remaining<=0||sessionLost||running;
+  controls();
 }
 async function scanToday(){
-  if(!todayState||state.loading||state.saving)return;
-  const scan=todayState;busy(true);
-  const end=Math.min(scan.files.length,scan.cursor+SCAN_BATCH);
+  const scan=todayState;
+  if(!scan?.files||scan.running||sessionLost)return;
+  scan.running=true;controls();
+  const store=state.store,end=Math.min(scan.files.length,scan.cursor+SCAN_BATCH);
   try{
-    while(scan.cursor<end&&!sessionLost){
-      const group=scan.files.slice(scan.cursor,Math.min(end,scan.cursor+4));
-      const results=await Promise.allSettled(group.map(f=>state.store.read(f.id)));
-      for(const result of results){
-        if(result.status==='fulfilled'){
-          const resultNote=summarize(result.value);
-          if(resultNote.kind==='record')scan.records.push(resultNote.record);
-          else if(resultNote.kind==='restricted')scan.excluded++;
-        } else scan.errors++;
+    while(scan.cursor<end&&todayState===scan&&state.store===store&&!sessionLost){
+      const group=scan.files.slice(scan.cursor,Math.min(end,scan.cursor+6)),summaries=new Map(),missing=[];
+      for(const f of group){const hit=summaryCache.get(f.id);if(f.version&&hit?.version===f.version)summaries.set(f.id,hit.summary);else missing.push(f)}
+      if(missing.length){
+        let results;
+        if(store.today)try{results=await store.today(missing.map(f=>f.id))}catch(e){if(sessionLost)throw e;results=missing.map(f=>({id:f.id,error:true}))}
+        else results=await Promise.all(missing.map(async f=>{try{const n=await store.read(f.id);return {id:f.id,version:n.file.version,summary:summarize(n)}}catch{return {id:f.id,error:true}}}));
+        if(todayState!==scan||state.store!==store||sessionLost)return;
+        for(const r of results){if(r.summary&&!r.error){summaries.set(r.id,r.summary);if(r.version)summaryCache.set(r.id,{version:r.version,summary:r.summary})}}
       }
+      for(const f of group){const summary=summaries.get(f.id);if(!summary)scan.errors++;else if(summary.kind==='record')scan.records.push(summary.record);else if(summary.kind==='restricted')scan.excluded++}
       scan.cursor+=group.length;
-      $('today-status').textContent='Checking vault notes… '+scan.cursor+' / '+scan.files.length;
+      renderDashboard(); // show useful results before the remaining groups finish
     }
-    renderDashboard();
-    if(sessionLost)$('today-status').textContent+=' Sign in again to continue.';
-  }catch(e){$('today-status').textContent='Unable to finish loading Today. Refresh the vault to retry.';toast(e.message,true)}
-  finally{busy(false)}
+  }catch(e){if(todayState===scan){$('today-status').textContent='Unable to finish loading Today. Refresh to try again.';if(!sessionLost)toast(e.message,true)}}
+  finally{
+    scan.running=false;
+    if(todayState===scan&&state.store===store){renderDashboard();if(sessionLost)$('today-status').textContent+=' Sign in again to continue.'}
+  }
 }
 async function showToday(reuseIndex=false){
   if(!state.store||state.loading||state.saving)return;
   if(!allowDiscard())return;
+  const store=state.store,scan={files:null,cursor:0,records:[],errors:0,excluded:0,running:false};
+  todayState=scan;
   state.note=null;source.value='';$('editor').hidden=true;$('welcome').hidden=true;$('today-view').hidden=false;
   $('today-date').textContent=new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'});
-  $('today-status').textContent='Loading your vault…';$('today-content').replaceChildren();$('today-more').hidden=true;
-  todayState=null;closeSidebar();$('main').focus({preventScroll:true});
-  busy(true);
+  $('today-status').textContent='Indexing the vault in the background. You can browse or capture now.';$('today-content').replaceChildren();$('today-more').hidden=true;
+  closeSidebar();$('main').focus({preventScroll:true});controls();
   try{
-    if(!reuseIndex)state.entries=await state.store.index();
-    if(!state.entries.has(state.folder))state.folder=state.store.root;
-    nav();
-    todayState={files:candidates(state.entries,state.store.root,state.demo),cursor:0,records:[],errors:0,excluded:0};
-  }catch(e){$('today-status').textContent='Could not load the vault. Refresh to try again.';toast(e.message,true)}
-  finally{busy(false)}
-  if(todayState)await scanToday();
+    await ensureIndex(!reuseIndex);
+    if(todayState!==scan||state.store!==store||sessionLost)return;
+    scan.files=candidates(state.entries,store.root,state.demo);
+    await scanToday();
+  }catch(e){if(todayState===scan&&state.store===store)$('today-status').textContent='Could not finish loading the vault. Refresh to try again.'}
 }
 $('today-nav').onclick=()=>showToday();$('today-welcome').onclick=()=>showToday();
 $('today-more').onclick=scanToday;

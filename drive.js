@@ -34,7 +34,7 @@ export class Drive {
   async metadata(id) {
     return this.req(url(API+'/'+encodeURIComponent(id),{fields:FIELDS}));
   }
-  async index() {
+  async index(shallow=false) {
     const {value:root} = await this.metadata(this.root);
     if (root.mimeType!==FOLDER || root.trashed) throw Error('The selected ID is not an available folder.');
     const entries = new Map([[root.id,root]]);
@@ -52,17 +52,20 @@ export class Drive {
         }
         pageToken=r.nextPageToken;
       } while(pageToken);
+      if(shallow)break;
     }
     this.files=entries;
     return entries;
   }
-  async verifyInVault(id,stopAt=this.root) {
+  async verifyInVault(id,stopAt=this.root,parentCache=null) {
     // Re-check parent chain, not just the previous index. Do not follow shortcuts.
     const seen=new Set(); let p=id, first;
     while (p!==stopAt) {
       if (seen.has(p) || seen.size>100) throw Error('Unable to verify note location.');
       seen.add(p);
-      const result=await this.metadata(p), f=result.value;
+      let result;
+      if(parentCache&&p!==id){if(!parentCache.has(p))parentCache.set(p,this.metadata(p));result=await parentCache.get(p)}else result=await this.metadata(p);
+      const f=result.value;
       first ||= result;
       if (f.trashed || f.name.startsWith('.') || f.parents?.length!==1) throw Error('The file is no longer available in the selected vault.');
       p=f.parents[0];
@@ -70,6 +73,44 @@ export class Drive {
     if (!first) first=await this.metadata(stopAt);
     if (first.value.trashed) throw Error('The selected folder is unavailable.');
     return first;
+  }
+  async listFolder(id){
+    const {value:folder}=await this.verifyInVault(id);
+    if(folder.mimeType!==FOLDER)throw Error('Select a vault folder.');
+    const files=[folder];let pageToken;
+    do{
+      const params={q:"'"+id+"' in parents and trashed = false",fields:'nextPageToken,files('+FIELDS+')',pageSize:'1000',orderBy:'name_natural'};
+      if(pageToken)params.pageToken=pageToken;
+      const {value:r}=await this.req(url(API,params));
+      for(const f of r.files||[])if(!f.name.startsWith('.')&&(f.mimeType===FOLDER||isNote(f)))files.push(f);
+      pageToken=r.nextPageToken;
+    }while(pageToken);
+    return files;
+  }
+  // All reads still have an independent file metadata check and verified
+  // ancestry before and after content. Share only parent lookups within each
+  // stage and request; never share pre-read metadata with the post-read stage.
+  async readBatch(ids){
+    const beforeParents=new Map(),afterParents=new Map();
+    const checked=await Promise.allSettled(ids.map(async id=>{
+      const before=await this.verifyInVault(id,this.root,beforeParents);
+      if(!isNote(before.value)||Number(before.value.size||0)>5_000_000)throw Error('Select a supported Markdown note.');
+      return before;
+    }));
+    for(const r of checked)if(r.status==='rejected'&&r.reason?.status===401)throw r.reason;
+    const bodies=await Promise.allSettled(checked.map(async (r,i)=>{
+      if(r.status==='rejected')throw r.reason;
+      return (await this.req(url(API+'/'+encodeURIComponent(ids[i]),{alt:'media'}),{},'text')).value;
+    }));
+    for(const r of bodies)if(r.status==='rejected'&&r.reason?.status===401)throw r.reason;
+    const result=await Promise.allSettled(bodies.map(async (r,i)=>{
+      if(r.status==='rejected')throw r.reason;
+      const after=await this.verifyInVault(ids[i],this.root,afterParents);
+      if(!isNote(after.value)||checked[i].value.value.version!==after.value.version)throw Error('The note changed while opening. Try again.');
+      return {file:after.value,body:r.value,etag:after.etag};
+    }));
+    for(const r of result)if(r.status==='rejected'&&r.reason?.status===401)throw r.reason;
+    return result;
   }
   async attachmentFolder(){
     const {value:r}=await this.req(url(API,{q:"'"+this.root+"' in parents and trashed = false and name = '"+ATTACHMENT_FOLDER+"' and mimeType = '"+FOLDER+"'",fields:'files('+FIELDS+')',pageSize:'100'}));
@@ -119,9 +160,9 @@ export class Drive {
     const {value:response}=await this.req(url(API+'/'+encodeURIComponent(id),{alt:'media'}),{headers:range?{Range:range}:{}},'response');
     return {file,response};
   }
-  async read(id) {
-    if (!isNote(this.files.get(id)||{mimeType:FOLDER,name:''})) throw Error('Select a Markdown note in the vault.');
-    const before=await this.verifyInVault(id);
+  async read(id,verifiedBefore=null) {
+    if (!verifiedBefore&&!isNote(this.files.get(id)||{mimeType:FOLDER,name:''})) throw Error('Select a Markdown note in the vault.');
+    const before=verifiedBefore||await this.verifyInVault(id);
     if (!isNote(before.value)) throw Error('This file is no longer a Markdown note.');
     if (Number(before.value.size||0)>5_000_000) throw Error('This note is too large for this version of the editor.');
     const {value:body}=await this.req(url(API+'/'+encodeURIComponent(id),{alt:'media'}),{},'text');

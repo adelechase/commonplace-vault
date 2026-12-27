@@ -23,6 +23,7 @@ def api(route):
     data=req.post_data_json if req.method=='POST' else {}
     if action=='session': result={'connected':True,'root':'root'}
     elif action=='index': result={'files':entries}
+    elif action=='today':result={'results':[{'id':id,'version':notes[id]['file']['version'],'summary':{'kind':'ignored'}} for id in data['ids']]}
     elif action=='create':
         requests.append(data)
         if fail_next:

@@ -71,3 +71,29 @@ test('demo edits, creation and reset use memory only',async()=>{
  const newNote=await d.create(d.root,'New.md',false);assert.ok(list.has(newNote.id));d.disconnect();assert.equal(list.size,0);
  const fresh=new DemoDrive();assert.match((await fresh.read('welcome')).body,/example vault/);
 });
+test('shallow index and lazy folder listing stop at requested level',async t=>{
+ const m=mock(t),d=new Drive('fake',3600,root.id);
+ await d.index(true);assert.deepEqual([...d.files.keys()],[root.id,note.id,folder.id]);
+ assert.equal(m.apiCalls.length,2);
+ const files=await d.listFolder(folder.id);assert.deepEqual(files,[folder]);
+ await assert.rejects(d.listFolder('outside'),/no longer available/);
+});
+test('batched reads share parent checks only within each stage and reject moved files',async t=>{
+ const a={...note,id:'one-note',parents:[folder.id]},b={...note,id:'two-note',parents:[folder.id]};
+ let parentReads=0,fileReads=0,mediaReads=0,moved=false,moveDuringRead=false;
+ const j=x=>new Response(JSON.stringify(x),{headers:{'Content-Type':'application/json'}});
+ t.mock.method(globalThis,'fetch',async input=>{
+   const u=new URL(input),id=u.pathname.split('/').at(-1);
+   if(id===folder.id){parentReads++;return j({...folder,parents:moved?['outside']:[root.id]})}
+   if(id==='outside')return j({id:'outside',name:'Other folder',mimeType:FOLDER,parents:[]});
+   if(id===a.id||id===b.id){
+     if(u.searchParams.get('alt')==='media'){mediaReads++;if(moveDuringRead)moved=true;return new Response('# Note')}
+     fileReads++;return j(id===a.id?a:b);
+   }
+   throw Error('Unexpected request '+u);
+ });
+ const d=new Drive('fake',3600,root.id);
+ let results=await d.readBatch([a.id,b.id]);
+ assert(results.every(r=>r.status==='fulfilled'));assert.equal(parentReads,2);assert.equal(fileReads,4);assert.equal(mediaReads,2);
+ moveDuringRead=true;results=await d.readBatch([a.id,b.id]);assert(results.every(r=>r.status==='rejected'));assert.equal(parentReads,4);
+});
