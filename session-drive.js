@@ -27,5 +27,12 @@ export class SessionDrive {
   read(id){return this.call('read',{id})}
   save(note,body){return this.call('save',{id:note.file.id,version:note.file.version,body})}
   create(parent,name,folder,initialBody){return this.call('create',{parent,name,folder,initialBody})}
+  async attachments(){return this.call('attachments',{})}
+  async uploadAttachment(name,file){
+    let res,data;
+    try{res=await fetch('/api/attachment-upload',{method:'POST',cache:'no-store',credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/octet-stream','X-Commonplace-Filename':encodeURIComponent(name)},body:file});data=await res.json()}catch{throw Error('Upload could not be confirmed. Check the attachment library before retrying.')}
+    if(!res.ok){if(res.status===401)this.onUnauthorized?.();throw Error(data.error||'Upload failed.')}return data;
+  }
+  attachmentURL(id,download=false){return '/api/attachment-content?id='+encodeURIComponent(id)+(download?'&download=1':'')}
   disconnect(){/* Session remains until explicit server-side sign out. */}
 }

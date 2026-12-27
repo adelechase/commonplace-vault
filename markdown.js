@@ -1,7 +1,7 @@
 // Render a deliberately limited, safe Markdown subset using DOM nodes, never raw HTML.
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 function inline(node,text,onLink) {
-  const pattern=/\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|\*([^*]+)\*/g;
+  const pattern=/!?\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|\*([^*]+)\*/g;
   let last=0;
   for(const m of text.matchAll(pattern)){
     node.append(document.createTextNode(text.slice(last,m.index)));

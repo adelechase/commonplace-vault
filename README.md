@@ -18,10 +18,11 @@ A mobile-first, static Progressive Web App for browsing and editing an existing 
 - Create notes and folders.
 - Today (persistent-auth branch): live dashboard of structured open tasks, overdue and upcoming deadlines (14 days), recent captures and active projects; reads the selected vault on demand, does not modify notes or create reminders. Restricted records, templates and system notes are excluded; dashboard indicates partial scans/errors, with a Load more option.
 - Quick Capture (persistent-auth branch): save an idea, task or memory directly to the corresponding existing vault folder, with template-compatible properties, optional tags, privacy and dates. A complete Markdown note is uploaded in one create request; editing an existing note still uses the version-conflict check. In sample mode captures are memory-only.
+- Attachments (persistent-auth branch): take a photo or choose a supported photo/PDF/EPUB/video/audio file up to 25 MiB, upload into the existing 10 Attachments folder, browse and search supported files (including subfolders), preview images and compatible audio/video, open PDFs or download originals, and copy or insert Obsidian links. EPUB and HEIC/HEIF use a compatible external reader; no built-in EPUB reader yet. No AI processing, sharing or external services.
 - Explore a sample vault in memory without authenticating.
 - Install an app shell on a compatible browser over HTTPS.
 
-The app intentionally does not delete, move, rename, upload attachments, or automate external services yet. It does not read native Google Docs or follow Drive shortcuts. Preview is a subset of Markdown/Obsidian syntax, not a complete Obsidian renderer. Search is by title and path, not full text.
+The app intentionally does not delete, move, rename, or automate external services yet. It does not read native Google Docs or follow Drive shortcuts. Preview is a subset of Markdown/Obsidian syntax, not a complete Obsidian renderer. Search is by title and path, not full text.
 
 ## Run locally
 
@@ -65,8 +66,9 @@ The browser smoke test in `tests/smoke.py` requires Python Playwright and workin
 
 1. Verify Google Drive sign-in and read/edit roundtrip in a deployed HTTPS origin.
 2. Build the final vault taxonomy and templates in Drive.
-3. Add media cards, backlinks, attachment capture, full-text search and improved property handling.
-4. Build a separate, authenticated automation layer for Bee, ChatGPT/Claude, Goodreads and Spotify. Do not put service credentials in the vault or the client bundle.
+3. Prioritize multimedia capture and viewing (photos, PDFs, videos, EPUBs, audio), including Brave Android camera/file picking, then improve readers and larger/resumable uploads.
+4. Add opt-in AI-assisted identification from book covers and movie posters with user review before saving. Plan book integration around StoryGraph instead of Goodreads; verify supported integration methods before implementing. Keep media private and do not transfer images to an AI provider without the user authorizing the specific workflow.
+5. Add searchable collections, backlinks, full-text search and improved property handling; separately assess Bee and Spotify integrations. Do not put service credentials in the vault or client bundle.
 
 ## Docs
 

@@ -1,4 +1,5 @@
 import {Drive,DRIVE_SCOPE,FOLDER,isNote} from '../drive.js';
+import {MAX_ATTACHMENT,validName,fileType,validSignature,attachmentType,previewKind} from '../attachments.js';
 
 const SESSION='__Host-commonplace_session', FLOW='__Host-commonplace_oauth';
 const AGE=400*86400, FLOW_AGE=600, DAY=86400;
@@ -174,7 +175,33 @@ async function vaultOperation(req,env,s,action){
     fail(404,'Not found.');
   });
 }
-const POST_PATHS=new Set(['/auth/start','/api/index','/api/read','/api/save','/api/create','/api/logout']);
+async function uploadAttachment(req,env,s){
+  let name;
+  try{name=decodeURIComponent(req.headers.get('X-Commonplace-Filename')||'')}catch{fail(400,'Invalid filename.')}
+  if(!validName(name))fail(400,'Use a supported media filename without slashes, brackets or # characters.');
+  if(req.headers.get('Content-Type')!=='application/octet-stream')fail(415,'Expected a media file.');
+  if(Number(req.headers.get('Content-Length')||0)>MAX_ATTACHMENT)fail(413,'Files must be 25 MB or smaller.');
+  const reader=req.body?.getReader();if(!reader)fail(400,'Choose a file.');
+  const parts=[];let size=0;
+  for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_ATTACHMENT){await reader.cancel();fail(413,'Files must be 25 MB or smaller.')}parts.push(value)}
+  const blob=new Blob(parts);
+  if(!size||!validSignature(fileType(name),new Uint8Array(await blob.slice(0,32).arrayBuffer())))fail(415,'The file content does not match the selected media format.');
+  return withDrive(env,s,drive=>drive.uploadAttachment(name,blob));
+}
+async function mediaResponse(req,env,s,url){
+  const id=url.searchParams.get('id'),range=req.headers.get('Range');
+  if(!goodId(id))fail(400,'Invalid attachment.');
+  if(range&&!/^bytes=(?:[0-9]+-[0-9]*|-[0-9]+)$/.test(range))fail(416,'Only a single byte range is supported.');
+  const {file,response}=await withDrive(env,s,drive=>drive.downloadAttachment(id,range));
+  const type=attachmentType(file);
+  const inline=url.searchParams.get('download')!=='1'&&previewKind(file.name)!=='download';
+  const name=encodeURIComponent(file.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+  const headers=secureHeaders({'Content-Type':inline?type:'application/octet-stream','Content-Disposition':(inline?'inline':'attachment')+"; filename*=UTF-8''"+name,'Cross-Origin-Resource-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; sandbox; frame-ancestors 'none'"});
+  for(const h of ['Content-Range','Content-Length','Accept-Ranges']){const v=response.headers.get(h);if(v)headers.set(h,v)}
+  headers.append('Set-Cookie',await touch(env,s));
+  return new Response(response.body,{status:response.status,headers});
+}
+const POST_PATHS=new Set(['/auth/start','/api/index','/api/read','/api/save','/api/create','/api/logout','/api/attachments','/api/attachment-upload']);
 export default {async fetch(req,env){
   const url=new URL(req.url), path=url.pathname;
   if(!path.startsWith('/api/')&&!path.startsWith('/auth/'))return env.ASSETS.fetch(req);
@@ -196,9 +223,13 @@ export default {async fetch(req,env){
       try{const s=await session(req,env);await fresh(env,s);return json({connected:true,root:env.VAULT_ID},200,[await touch(env,s)])}
       catch(e){if(e.status===401)return json({connected:false},200,[clear(SESSION)]);throw e}
     }
+    if(path==='/api/attachment-content'){
+      if(req.method!=='GET')fail(405,'Method not allowed.');
+      return await mediaResponse(req,env,await session(req,env),url);
+    }
     if(!POST_PATHS.has(path)||!path.startsWith('/api/'))return json({error:'Not found.'},404);
     const s=await session(req,env);
-    const result=await vaultOperation(req,env,s,path.slice(5));
+    const result=path==='/api/attachments'?await withDrive(env,s,drive=>drive.listAttachments()):path==='/api/attachment-upload'?await uploadAttachment(req,env,s):await vaultOperation(req,env,s,path.slice(5));
     return json(result,200,[await touch(env,s)]);
   }catch(e){
     // Do not log exceptions: OAuth requests may contain sensitive data.

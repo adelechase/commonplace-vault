@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f6f4ef">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'none'; img-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'none'; img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com">
 <title>Commonplace — Your vault</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon-192.png">
@@ -20,6 +20,7 @@
   <button id="today-nav" type="button" class="secondary today-nav" aria-pressed="false" disabled>Today</button>
   <span class="connection" id="connection">Not connected</span>
   <button id="capture" type="button" class="primary capture-top" title="Quick Capture" aria-label="Quick Capture" disabled><span aria-hidden="true">＋</span><span class="capture-label">Capture</span></button>
+  <button id="attachments-nav" type="button" class="iconbtn attachments-nav" aria-label="Attachments" title="Attachments" disabled>▧</button>
   <button class="iconbtn" id="refresh" aria-label="Refresh vault" title="Refresh vault" disabled>↻</button>
   <button class="iconbtn" id="settings" aria-label="Connection settings" title="Connection settings">⚙</button>
 </header>
@@ -106,5 +107,26 @@
     <p id="capture-error" class="capture-error" role="alert" hidden></p>
     <div class="dialog-actions"><button type="button" id="capture-cancel" class="secondary">Cancel</button><button type="submit" id="capture-submit" class="primary">Save capture</button></div>
   </form>
+</dialog>
+<dialog id="attachments-dialog" aria-labelledby="attachments-heading">
+  <div class="dialog-heading"><h2 id="attachments-heading">Attachments</h2><button type="button" id="attachments-close" class="iconbtn" aria-label="Close attachments">×</button></div>
+  <p>Photos, documents, video and audio stored in your vault's <strong>10 Attachments</strong> folder.</p>
+  <div class="attachment-choices">
+    <label class="primary file-picker">Take photo<input type="file" id="attachment-camera" accept="image/*" capture="environment" aria-label="Take photo"></label>
+    <label class="secondary file-picker">Choose file<input type="file" id="attachment-file" accept=".jpg,.jpeg,.png,.gif,.webp,.avif,.heic,.heif,.pdf,.epub,.mp4,.mov,.m4v,.webm,.mp3,.m4a,.wav,.ogg" aria-label="Choose file"></label>
+    <button type="button" id="attachments-refresh" class="secondary">Refresh</button>
+  </div>
+  <p class="muted">Up to 25 MB per upload. Files stay in your Google Drive. No AI processing yet.</p>
+  <form id="attachment-form" hidden>
+    <img id="attachment-local-preview" alt="Selected photo preview" hidden>
+    <label for="attachment-name">Filename</label><input id="attachment-name" maxlength="180" required>
+    <p id="attachment-size" class="muted"></p>
+    <div class="dialog-actions"><button type="button" class="secondary" id="attachment-cancel">Cancel file</button><button type="submit" class="primary" id="attachment-upload">Upload</button></div>
+  </form>
+  <p id="attachment-status" role="status" aria-live="polite"></p>
+  <p id="attachment-error" role="alert" hidden></p>
+  <section id="attachment-preview" hidden aria-label="Selected attachment"></section>
+  <label for="attachment-search">Search attachments</label><input type="search" id="attachment-search" placeholder="Find a file…" autocomplete="off">
+  <div id="attachment-list" aria-label="Available attachments"></div>
 </dialog>
 </body></html>

@@ -3,18 +3,23 @@ import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive
 import {renderMarkdown} from './markdown.js';
 import {buildCapture,captureFolder,TYPES} from './capture.js';
 import {candidates,summarize,dashboard,renderToday,dateString} from './today.js';
+import {createAttachmentUI} from './attachment-ui.js';
 
 const $=id=>document.getElementById(id);
 const state={store:null,entries:new Map(),folder:null,note:null,saving:false,loading:false,mode:'read',demo:false,serial:0};
 const source=$('source');
 const dirty=()=>!!state.note && source.value!==state.note.body;
 const allowDiscard=()=>!dirty() || confirm('Discard unsaved changes to this note?');
+const attachmentUI=createAttachmentUI({getStore:()=>state.store,canInsert:()=>!!state.note&&!source.readOnly,insertLink:link=>{if(!state.note||source.readOnly)return;source.value=source.value.trimEnd()+'\n\n'+link+'\n';showMode('edit');controls();source.focus()},notify:toast});
+$('attachments-nav').onclick=()=>attachmentUI.open();
+window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()){e.preventDefault();e.returnValue=''}});
 let toastTimer, sessionLost=false;
 function toast(s,error=false){$('toast').textContent=s;$('toast').classList.toggle('error',error);$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,error?8500:4200)}
 function busy(flag){state.loading=flag;controls()}
 function controls(){
   const active=!!state.store;
   for(const id of ['new-folder','new-note','refresh','search','capture','capture-welcome','today-nav','today-welcome','today-capture']) $(id).disabled=!active||state.loading||state.saving;
+  $('attachments-nav').disabled=!active||state.demo||state.loading||state.saving||sessionLost;
   $('capture-welcome').hidden=!active;
   $('today-welcome').hidden=!active;
   $('today-nav').setAttribute('aria-pressed',String(!$('today-view').hidden));
@@ -30,7 +35,7 @@ function controls(){
   $('connect').hidden=active&&!state.demo&&!sessionLost;
   $('connect-welcome').hidden=active&&!state.demo&&!sessionLost;
   $('demo').hidden=active;
-  window.onbeforeunload=(dirty()||captureDirty())?e=>{e.preventDefault();e.returnValue=''}:null;
+  window.onbeforeunload=(dirty()||captureDirty()||attachmentUI.dirty())?e=>{e.preventDefault();e.returnValue=''}:null;
 }
 function path(id){
   const names=[];const seen=new Set();
@@ -89,6 +94,7 @@ function drawPreview(){
   });
 }
 function followLink(dest){
+  if(/^10 Attachments\//i.test(dest)&&state.store?.attachments){attachmentUI.open(dest);return}
   const goal=dest.split('#')[0].replace(/\.md$/i,'').toLowerCase();
   if(goal==='today'&&state.store){showToday();return}
   const match=[...state.entries.values()].filter(f=>isNote(f)&&(f.name.replace(/\.md$/i,'').toLowerCase()===goal||path(f.id).replaceAll(' / ','/').replace(/\.md$/i,'').toLowerCase()===goal));
@@ -155,7 +161,7 @@ $('disconnect').onclick=async()=>{
   busy(true);
   try{if(!state.demo)await signOut();state.store?.disconnect();}
   catch(e){toast(e.message,true);busy(false);return}
-  sessionLost=false;state.store=null;state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;$('welcome').hidden=false;$('welcome').querySelector('.eyebrow').textContent='YOUR PERSONAL KNOWLEDGE BASE';$('welcome').querySelector('h1').textContent='A place for everything you want to keep.';$('welcome').querySelector('.intro').textContent='Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
+  attachmentUI.close(true);sessionLost=false;state.store=null;state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;$('welcome').hidden=false;$('welcome').querySelector('.eyebrow').textContent='YOUR PERSONAL KNOWLEDGE BASE';$('welcome').querySelector('h1').textContent='A place for everything you want to keep.';$('welcome').querySelector('.intro').textContent='Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
 };
 async function restoreSession(){
   busy(true);

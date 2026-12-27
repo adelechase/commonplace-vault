@@ -1,3 +1,4 @@
+import {ATTACHMENT_FOLDER,attachmentType,fileType} from './attachments.js';
 const API = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 export const FOLDER = 'application/vnd.google-apps.folder';
@@ -28,7 +29,7 @@ export class Drive {
       if (res.status === 412) throw Error('This note changed during save. Keep your draft and resolve the conflict before retrying.');
       throw Error('Google Drive ('+res.status+'): '+(message || 'Request failed.'));
     }
-    return {value:format==='text' ? await res.text() : await res.json(),etag:res.headers.get('etag')};
+    return {value:format==='response' ? res : format==='text' ? await res.text() : await res.json(),etag:res.headers.get('etag')};
   }
   async metadata(id) {
     return this.req(url(API+'/'+encodeURIComponent(id),{fields:FIELDS}));
@@ -55,10 +56,10 @@ export class Drive {
     this.files=entries;
     return entries;
   }
-  async verifyInVault(id) {
+  async verifyInVault(id,stopAt=this.root) {
     // Re-check parent chain, not just the previous index. Do not follow shortcuts.
     const seen=new Set(); let p=id, first;
-    while (p!==this.root) {
+    while (p!==stopAt) {
       if (seen.has(p) || seen.size>100) throw Error('Unable to verify note location.');
       seen.add(p);
       const result=await this.metadata(p), f=result.value;
@@ -66,9 +67,57 @@ export class Drive {
       if (f.trashed || f.name.startsWith('.') || f.parents?.length!==1) throw Error('The file is no longer available in the selected vault.');
       p=f.parents[0];
     }
-    if (!first) first=await this.metadata(this.root);
+    if (!first) first=await this.metadata(stopAt);
     if (first.value.trashed) throw Error('The selected folder is unavailable.');
     return first;
+  }
+  async attachmentFolder(){
+    const {value:r}=await this.req(url(API,{q:"'"+this.root+"' in parents and trashed = false and name = '"+ATTACHMENT_FOLDER+"' and mimeType = '"+FOLDER+"'",fields:'files('+FIELDS+')',pageSize:'100'}));
+    if(r.files?.length!==1)throw Error('Cannot find a unique 10 Attachments folder in the vault.');
+    const {value:f}=await this.verifyInVault(r.files[0].id);
+    if(f.mimeType!==FOLDER||f.name!==ATTACHMENT_FOLDER||f.parents?.[0]!==this.root)throw Error('The selected attachment folder is unavailable.');
+    return f;
+  }
+  async listAttachments(){
+    const root=await this.attachmentFolder(),paths=new Map([[root.id,root.name]]),queue=[root.id],files=[];
+    let partial=false;
+    for(let i=0;i<queue.length;){
+      const batch=queue.slice(i,i+15);i+=batch.length;let pageToken;
+      do{
+        const params={q:"("+batch.map(id=>"'"+id+"' in parents").join(" or ")+") and trashed = false",fields:'nextPageToken,files('+FIELDS+')',pageSize:'1000',orderBy:'name_natural'};
+        if(pageToken)params.pageToken=pageToken;
+        const {value:r}=await this.req(url(API,params));
+        for(const f of r.files||[]){
+          const parent=paths.get(f.parents?.[0]);if(!parent||f.parents?.length!==1||f.name.startsWith('.')||paths.has(f.id))continue;
+          const path=parent+'/'+f.name;
+          if(f.mimeType===FOLDER){paths.set(f.id,path);queue.push(f.id);}
+          else if(attachmentType(f))files.push({...f,path});
+          if(files.length>=2000||queue.length>=200){partial=true;break}
+        }
+        pageToken=r.nextPageToken;
+      }while(pageToken&&!partial);
+      if(partial)break;
+    }
+    files.sort((a,b)=>(b.modifiedTime||'').localeCompare(a.modifiedTime||'')||a.name.localeCompare(b.name));
+    return {files,partial};
+  }
+  async uploadAttachment(name,bytes){
+    const folder=await this.attachmentFolder();
+    if(folder.capabilities?.canEdit===false)throw Error('Cannot upload to 10 Attachments.');
+    const safe=name.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+    const {value:dupes}=await this.req(url(API,{q:"'"+folder.id+"' in parents and trashed = false and name = '"+safe+"'",fields:'files(id,name)',pageSize:'100'}));
+    if(dupes.files?.length)throw Error('A file with this name already exists. Choose a different name or check the library before retrying.');
+    const type=fileType(name),boundary='commonplace_'+crypto.randomUUID();
+    const meta={name,parents:[folder.id],mimeType:type};
+    const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+boundary+'\r\nContent-Type: '+type+'\r\n\r\n',bytes,'\r\n--'+boundary+'--\r\n']);
+    const {value:file}=await this.req(url(UPLOAD,{uploadType:'multipart',fields:FIELDS}),{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
+    return {...file,path:folder.name+'/'+file.name};
+  }
+  async downloadAttachment(id,range){
+    const folder=await this.attachmentFolder(),{value:file}=await this.verifyInVault(id,folder.id);
+    if(!attachmentType(file)||file.capabilities?.canDownload===false)throw Error('Select a supported attachment in the vault.');
+    const {value:response}=await this.req(url(API+'/'+encodeURIComponent(id),{alt:'media'}),{headers:range?{Range:range}:{}},'response');
+    return {file,response};
   }
   async read(id) {
     if (!isNote(this.files.get(id)||{mimeType:FOLDER,name:''})) throw Error('Select a Markdown note in the vault.');

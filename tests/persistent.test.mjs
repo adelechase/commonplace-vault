@@ -4,13 +4,18 @@ import {DatabaseSync} from 'node:sqlite';
 import worker from '../backend/worker.js';
 
 const origin='https://commonplace.example.test', root='vaultRoot1234567890', note='noteFile1234567890', outside='outsideFile1234567890';
+const attachments='attachFolder123456789', media='photoFile1234567890', nonattachment='otherPhoto1234567890', nested='nestedFolder1234567890';
+const folderFile={id:attachments,name:'10 Attachments',mimeType:'application/vnd.google-apps.folder',parents:[root],capabilities:{canEdit:true}};
+const nestedFile={id:nested,name:'Photos',mimeType:'application/vnd.google-apps.folder',parents:[attachments]};
+const png=Uint8Array.from([137,80,78,71,13,10,26,10,0,0,0,0]);
+const mediaFile={id:media,name:'Cover.png',mimeType:'image/png',parents:[nested],size:String(png.length),capabilities:{canDownload:true}};
 const owner='owner@example.test', scope='https://www.googleapis.com/auth/drive';
 const db=new DatabaseSync(':memory:');
 function bind(sql,params=[]){return {bind(...args){return bind(sql,args)},async run(){const r=db.prepare(sql).run(...params);return {meta:{changes:Number(r.changes)}}},async first(){return db.prepare(sql).get(...params)||null}}}
 const env={APP_ORIGIN:origin,SESSION_KEY:'9a'.repeat(32),GOOGLE_CLIENT_ID:'example.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'test-client-secret',OWNER_EMAIL:owner,VAULT_ID:root,DB:{prepare:sql=>bind(sql)},ASSETS:{fetch:()=>new Response('public shell')}};
 let now=Date.now(), refreshed=0, revoked=false, text='Original', version='1', verifierSeen='';
 const originalNow=Date.now,originalFetch=globalThis.fetch;
-let createdBody='', createdMeta=null, createCount=0;
+let createdBody='', createdMeta=null, createCount=0, uploaded=null;
 const rootFile={id:root,name:'Vault',mimeType:'application/vnd.google-apps.folder',capabilities:{canEdit:true},version:'1',trashed:false};
 const noteFile=()=>({id:note,name:'Note.md',mimeType:'text/markdown',parents:[root],version,capabilities:{canEdit:true},trashed:false,size:text.length.toString()});
 const j=(obj,status=200)=>new Response(JSON.stringify(obj),{status,headers:{'Content-Type':'application/json'}});
@@ -30,11 +35,35 @@ globalThis.fetch=async(input,opts={})=>{
   assert.equal(url.hostname,'www.googleapis.com');
   const id=url.pathname.split('/').at(-1);
   if(id===root)return j(rootFile);
+  if(id===attachments)return j(folderFile);
+  if(id===nested)return j(nestedFile);
+  if(id===nonattachment)return j({...mediaFile,id:nonattachment,parents:[root]});
+  if(id===media){
+    if(url.searchParams.get('alt')==='media'){
+      assert.equal(opts.headers.Authorization.startsWith('Bearer '),true);
+      if(opts.headers.Range){assert.equal(opts.headers.Range,'bytes=0-3');return new Response(png.slice(0,4),{status:206,headers:{'Content-Range':'bytes 0-3/'+png.length,'Content-Length':'4'}})}
+      return new Response(png);
+    }return j(mediaFile);
+  }
+  if(id==='files'&&url.searchParams.get('q')?.includes("name = '10 Attachments'"))return j({files:[folderFile]});
+  if(id==='files'&&url.searchParams.get('q')?.includes("'"+attachments+"' in parents")){
+    if(url.searchParams.get('q').includes('name = '))return j({files:uploaded?[uploaded]:[]});
+    return j({files:[nestedFile,...(uploaded?[uploaded]:[])]});
+  }
+  if(id==='files'&&url.searchParams.get('q')?.includes("'"+nested+"' in parents"))return j({files:[mediaFile]});
   if(id===outside)return j({id:outside,name:'Private outside.md',mimeType:'text/markdown',parents:['outsideRoot123456789'],version:'1'});
   if(id==='outsideRoot123456789')return j({id,parents:[],mimeType:'application/vnd.google-apps.folder'});
   if(id==='files'&&opts.method==='POST'){
     assert.equal(url.searchParams.get('uploadType'),'multipart');
     const boundary=opts.headers['Content-Type'].split('boundary=')[1];
+    if(opts.body instanceof Blob){
+      const content=new Uint8Array(await opts.body.arrayBuffer()),str=new TextDecoder().decode(content);
+      const part=str.split('--'+boundary)[1];
+      const meta=JSON.parse(part.split('\r\n\r\n')[1].trim());
+      assert.deepEqual(meta.parents,[attachments]);assert.equal(meta.mimeType,'image/png');assert.equal(meta.name,'New cover.png');
+      assert(content.some((n,i)=>png.every((v,j)=>content[i+j]===v)));
+      uploaded={...meta,id:'uploadedPhoto1234567',size:String(png.length)};return j(uploaded);
+    }
     const parts=opts.body.split('--'+boundary);
     createdMeta=JSON.parse(parts[1].split('\r\n\r\n')[1].trim());
     createdBody=parts[2].slice(parts[2].indexOf('\r\n\r\n')+4,-2);
@@ -97,6 +126,28 @@ test('OAuth, refresh, private sessions, vault isolation, save conflict, and logo
     assert.equal((await request('/api/create',{method:'POST',body:{...create,folder:true},cookie:first})).status,400);
     assert.equal((await request('/api/create',{method:'POST',body:create,requestOrigin:'https://evil.test',cookie:first})).status,403);
     assert.equal(createCount,1);
+    assert.equal((await request('/api/attachments',{method:'POST',body:{}})).status,401);
+    let listing=await request('/api/attachments',{method:'POST',cookie:first,body:{}});
+    assert.equal(listing.status,200);
+    assert.deepEqual((await listing.json()).files.map(f=>f.path),['10 Attachments/Photos/Cover.png']);
+    assert.equal((await request('/api/attachment-content?id='+media)).status,401);
+    assert.equal((await request('/api/attachment-content?id='+media,{cookie:first,site:'cross-site'})).status,403);
+    assert((await request('/api/attachment-content?id='+nonattachment,{cookie:first})).status>=400);
+    const downloaded=await request('/api/attachment-content?id='+media,{cookie:first});
+    assert.equal(downloaded.status,200);assert.equal(downloaded.headers.get('Cache-Control'),'no-store');assert.equal(downloaded.headers.get('Cross-Origin-Resource-Policy'),'same-origin');
+    assert.equal(downloaded.headers.get('Content-Type'),'image/png');assert.deepEqual(new Uint8Array(await downloaded.arrayBuffer()),png);
+    const range=await worker.fetch(new Request(origin+'/api/attachment-content?id='+media,{headers:{Cookie:first,Range:'bytes=0-3','Sec-Fetch-Site':'same-origin'}}),env);
+    assert.equal(range.status,206);assert.equal(range.headers.get('Content-Range'),'bytes 0-3/'+png.length);
+    const attachmentDownload=await request('/api/attachment-content?id='+media+'&download=1',{cookie:first});
+    assert.match(attachmentDownload.headers.get('Content-Disposition'),/^attachment/);
+    const upload=(name,body=png,requestOrigin=origin)=>worker.fetch(new Request(origin+'/api/attachment-upload',{method:'POST',headers:{Origin:requestOrigin,Cookie:first,'X-Commonplace-Filename':encodeURIComponent(name),'Content-Type':'application/octet-stream'},body}),env);
+    assert.equal((await upload('evil.html')).status,400);
+    assert.equal((await upload('Fake.png',new TextEncoder().encode('<html>'))).status,415);
+    assert.equal((await upload('New cover.png',png,'https://evil.test')).status,403);
+    const up=await upload('New cover.png');assert.equal(up.status,200);assert.equal((await up.json()).path,'10 Attachments/New cover.png');
+    assert((await upload('New cover.png')).status>=400);
+    listing=await request('/api/attachments',{method:'POST',cookie:first,body:{}});
+    assert.equal((await listing.json()).files.length,2);
     const save=await request('/api/save',{method:'POST',body:{id:note,version:'1',body:'Updated'},cookie:first});assert.equal(save.status,200);assert.equal(text,'Updated');
     assert((await request('/api/save',{method:'POST',body:{id:note,version:'1',body:'Stale'},cookie:first})).status>=400);assert.equal(text,'Updated');
     assert.equal((await request('/api/logout',{method:'POST',body:{},cookie:first,requestOrigin:'https://evil.test'})).status,403);
