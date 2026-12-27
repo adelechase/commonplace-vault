@@ -65,6 +65,17 @@ with sync_playwright() as p:
         expect(page.locator('#preview .cp-task-check')).to_be_visible()
         assert page.locator('#preview script').count()==0
         page.locator('#edit-tab').click();expect(page.locator('#rich-editor')).to_be_visible()
+        # All toolbar groups scroll together; the first group must not overlay the rest.
+        if width<500:
+            toolbar=page.locator('#rich-toolbar')
+            first_group=toolbar.locator('.rich-tools-group').first
+            assert first_group.evaluate("el=>getComputedStyle(el).position")!='sticky'
+            before=first_group.evaluate('el=>el.getBoundingClientRect().left')
+            toolbar.evaluate('el=>el.scrollLeft=el.scrollWidth')
+            assert toolbar.evaluate('el=>el.scrollLeft')>0
+            assert first_group.evaluate('el=>el.getBoundingClientRect().right')<toolbar.evaluate('el=>el.getBoundingClientRect().left')
+            assert first_group.evaluate('el=>el.getBoundingClientRect().left')<before
+            toolbar.evaluate('el=>el.scrollLeft=0')
         # Opening the visual editor must not alter the original bytes.
         assert page.locator('#source').input_value()==initial
         select(page,'Cycle me')

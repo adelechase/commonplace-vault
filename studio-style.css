@@ -249,6 +249,5 @@ main{background:var(--bg);padding:0 32px 42px}
   .rich-toolbar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-color:#52675a transparent;scrollbar-width:thin;padding:5px 0}
   .rich-toolbar button{min-width:40px;min-height:40px}
   .rich-toolbar .rich-tools-group{flex-shrink:0}
-  .rich-toolbar .rich-tools-group:first-child{position:sticky;left:0;background:#202b24;z-index:1}
 }
 .cp-raw-inline{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace}
