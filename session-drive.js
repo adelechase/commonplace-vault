@@ -26,6 +26,6 @@ export class SessionDrive {
   async index(){const {files}=await this.call('index',{});return new Map(files.map(f=>[f.id,f]));}
   read(id){return this.call('read',{id})}
   save(note,body){return this.call('save',{id:note.file.id,version:note.file.version,body})}
-  create(parent,name,folder){return this.call('create',{parent,name,folder})}
+  create(parent,name,folder,initialBody){return this.call('create',{parent,name,folder,initialBody})}
   disconnect(){/* Session remains until explicit server-side sign out. */}
 }

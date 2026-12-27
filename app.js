@@ -1,6 +1,7 @@
 import {DemoDrive,FOLDER,isNote} from './drive.js';
 import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js';
 import {renderMarkdown} from './markdown.js';
+import {buildCapture,captureFolder,TYPES} from './capture.js';
 
 const $=id=>document.getElementById(id);
 const state={store:null,entries:new Map(),folder:null,note:null,saving:false,loading:false,mode:'read',demo:false,serial:0};
@@ -12,7 +13,8 @@ function toast(s,error=false){$('toast').textContent=s;$('toast').classList.togg
 function busy(flag){state.loading=flag;controls()}
 function controls(){
   const active=!!state.store;
-  for(const id of ['new-folder','new-note','refresh','search']) $(id).disabled=!active||state.loading||state.saving;
+  for(const id of ['new-folder','new-note','refresh','search','capture','capture-welcome']) $(id).disabled=!active||state.loading||state.saving;
+  $('capture-welcome').hidden=!active;
   $('settings').disabled=state.loading||state.saving;
   $('connect-welcome').disabled=state.loading||state.saving;
   $('demo').disabled=state.loading||state.saving;
@@ -24,7 +26,7 @@ function controls(){
   $('connect').hidden=active&&!state.demo&&!sessionLost;
   $('connect-welcome').hidden=active&&!state.demo&&!sessionLost;
   $('demo').hidden=active;
-  window.onbeforeunload=dirty()?e=>{e.preventDefault();e.returnValue=''}:null;
+  window.onbeforeunload=(dirty()||captureDirty())?e=>{e.preventDefault();e.returnValue=''}:null;
 }
 function path(id){
   const names=[];const seen=new Set();
@@ -187,7 +189,62 @@ $('create-form').onsubmit=async e=>{
   catch(e){toast(e.message,true)}finally{$('create-submit').disabled=false;busy(false)}
   if(f){if(createFolder)goFolder(f.id);else {state.note=null;await openNote(f.id);showMode('edit');source.focus()}}
 };
-document.querySelectorAll('.close-dialog').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+function captureDirty(){
+  return $('capture-dialog').open&&['capture-title','capture-details','capture-tags','capture-date'].some(id=>$(id).value.trim());
+}
+function captureClose(){
+  if(state.saving||state.loading)return;
+  if(captureDirty()&&!confirm('Discard this unsaved capture?'))return;
+  $('capture-dialog').close();$('capture-form').reset();controls();
+}
+function captureTypeChanged(){
+  const type=$('capture-type').value,config=TYPES[type];
+  $('capture-title').required=type==='task';
+  $('capture-title-hint').textContent=type==='task'?'(required)':'(optional)';
+  $('capture-details-label').textContent=type==='task'?'Context or details (optional)':type==='memory'?'What happened?':"What's the idea?";
+  $('capture-date-field').hidden=type==='idea';
+  $('capture-date-label').textContent=type==='task'?'Due date (optional)':'Date it happened (optional)';
+  $('capture-date').value='';
+  const folder=captureFolder(state.entries,state.store.root,type,state.demo);
+  $('capture-location').textContent=folder?'Saves to '+folder.name:'Cannot find a unique writable '+(state.demo?config.sample:config.folder)+' folder. Refresh your vault.';
+  $('capture-submit').disabled=!folder;
+  $('capture-error').hidden=true;
+}
+let captureDraftTime=null;
+function captureDialog(){
+  if(!state.store||state.loading||state.saving)return;
+  captureDraftTime=new Date();$('capture-form').reset();$('capture-options')?.removeAttribute('open');
+  $('capture-error').hidden=true;captureTypeChanged();$('capture-dialog').showModal();
+  $('capture-title').focus();controls();
+}
+$('capture').onclick=captureDialog;$('capture-welcome').onclick=captureDialog;
+$('capture-type').onchange=captureTypeChanged;
+$('capture-form').oninput=controls;
+$('capture-cancel').onclick=captureClose;
+$('capture-dialog').addEventListener('cancel',e=>{e.preventDefault();captureClose()});
+$('capture-form').onsubmit=async e=>{
+  e.preventDefault();if(state.loading||state.saving)return;
+  const type=$('capture-type').value,folder=captureFolder(state.entries,state.store.root,type,state.demo);
+  const err=$('capture-error');err.hidden=true;
+  if(!folder){err.textContent='The destination folder is unavailable. Refresh the vault and try again.';err.hidden=false;return}
+  const draft={type,title:$('capture-title').value,details:$('capture-details').value,date:$('capture-date').value,tags:$('capture-tags').value,privacy:$('capture-privacy').value};
+  let note;
+  try{note=buildCapture(draft,captureDraftTime??new Date())}catch(error){err.textContent=error.message;err.hidden=false;return}
+  state.saving=true;controls();const fields=[...$('capture-form').querySelectorAll('input,textarea,select,button')];fields.forEach(f=>f.disabled=true);
+  $('capture-submit').textContent='Saving…';
+  let file;
+  try{
+    // Send metadata and complete note in one Drive create, not create then edit.
+    file=await state.store.create(folder.id,note.name,false,note.body);
+    state.entries.set(file.id,file);$('capture-dialog').close();$('capture-form').reset();
+    nav();toast(state.demo?'Capture saved in sample memory.':'Capture saved to '+folder.name+'.');
+  }catch(error){
+    err.textContent=error.message+' Your capture has not been cleared. If the connection failed, check the destination folder before retrying.';err.hidden=false;
+  }finally{state.saving=false;fields.forEach(f=>f.disabled=false);$('capture-submit').textContent='Save capture';controls()}
+  // Preserve any existing editor draft, otherwise open the new note.
+  if(file&&!dirty()){state.note=null;await openNote(file.id)}
+};
+document.querySelectorAll('.close-dialog').forEach(b=>b.onclick=()=>b.closest('dialog').id==='capture-dialog'?captureClose():b.closest('dialog').close());
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&state.note){e.preventDefault();$('save').click()}});
 controls();
 restoreSession();

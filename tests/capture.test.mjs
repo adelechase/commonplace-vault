@@ -1,0 +1,45 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {buildCapture,captureFolder,localDate} from '../capture.js';
+import {DemoDrive,FOLDER} from '../drive.js';
+const now=new Date(2026,11,27,15,10,12);
+test('capture matches vault properties and keeps user text',()=>{
+  const idea=buildCapture({type:'idea',title:'A: test / idea',details:'One thought\nSecond line',tags:'#art, art, ideas',privacy:'restricted'},now);
+  assert.equal(idea.name,'A- test - idea — 2026-12-27 151012.md');
+  assert.match(idea.body,/type: "idea"\nschema_version: 1\ntitle: "A: test \/ idea"/);
+  assert.match(idea.body,/created: "2026-12-27"\nupdated: "2026-12-27"/);
+  assert.match(idea.body,/status: "captured"/);
+  assert.match(idea.body,/privacy: "restricted"\ntags: \["art","ideas"\]/);
+  assert.match(idea.body,/## Idea\n\nOne thought\nSecond line/);
+  assert.match(idea.body,/related_project: \n/);
+  const task=buildCapture({type:'task',title:'Submit grant',date:'2027-01-15'},now);
+  assert.match(task.body,/status: "inbox"/);
+  assert.match(task.body,/due: "2027-01-15"/);
+  assert.match(task.body,/calendar_sync: "not-requested"/);
+  assert.match(task.body,/- \[ \] Submit grant/);
+  const memory=buildCapture({type:'memory',details:'A good evening\nDetails.',date:'2026-12-26'},now);
+  assert.match(memory.body,/title: "A good evening"/);
+  assert.match(memory.body,/occurred_on: "2026-12-26"\npeople: \[\]\nplaces: \[\]/);
+  assert.match(memory.body,/## What happened\n\nA good evening/);
+  assert.equal(localDate(now),'2026-12-27');
+});
+test('invalid types, dates, empty input, and filenames are safe',()=>{
+  for(const type of ['unknown','constructor','__proto__'])assert.throws(()=>buildCapture({type,title:'Test',details:'Hi'}),/Choose/);
+  assert.throws(()=>buildCapture({type:'task',title:''}),/title/);
+  assert.throws(()=>buildCapture({type:'idea',title:'T',details:''}),/words/);
+  assert.throws(()=>buildCapture({type:'memory',details:'Hi',date:'2026-02-30'}),/date/);
+  const o=buildCapture({type:'task',title:'.. / "unsafe" ?'},now);
+  assert(!/^[.]|[\\/:*?"<>|]/.test(o.name));
+});
+test('folder resolves only unique direct-root writable folders',async()=>{
+  const d=new DemoDrive(),entries=await d.index();
+  const target=captureFolder(entries,d.root,'task',true);assert.equal(target.name,'Tasks');
+  assert.equal(captureFolder(entries,d.root,'task'),null);
+  const id='another';entries.set(id,{id,name:'Tasks',mimeType:FOLDER,parents:[d.root]});
+  assert.equal(captureFolder(entries,d.root,'task',true),null);
+  entries.delete(id);const t=buildCapture({type:'task',title:'Demo capture'},now);
+  const f=await d.create(target.id,t.name,false,t.body);
+  assert.equal((await d.read(f.id)).body,t.body);
+  await assert.rejects(d.create(target.id,t.name,false,t.body),/exists/);
+  assert.equal(captureFolder(entries,d.root,'constructor',true),null);
+});

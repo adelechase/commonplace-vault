@@ -16,3 +16,18 @@ dialog{width:min(92vw,490px);border:1px solid var(--line);border-radius:18px;pad
 #toast{position:fixed;right:18px;bottom:18px;max-width:min(440px,calc(100vw - 36px));background:var(--accent-dark);color:white;padding:13px 17px;border-radius:10px;z-index:20;box-shadow:var(--shadow);font-size:14px}#toast.error{background:#8a3f36}.mobile-only{display:none}
 @media(max-width:740px){.topbar{padding:0 11px;gap:7px;height:60px}.brand{font-size:16px;gap:6px}.brandmark{width:29px;height:29px;font-size:19px}.connection{font-size:11px;padding:5px 8px;max-width:26vw}.iconbtn{min-width:36px}.mobile-only{display:grid}.shell{display:block;min-height:calc(100dvh - 60px)}aside{position:fixed;top:60px;left:0;width:min(88vw,340px);height:calc(100dvh - 60px);box-shadow:12px 0 40px #0002;display:none}aside.open{display:flex}main{padding:0 20px 28px;min-height:calc(100dvh - 60px)}#editor{padding-top:25px}.welcome{min-height:calc(100dvh - 95px);padding:22px 5px}.note-heading{align-items:flex-start}.note-heading h1{font-size:30px}.note-heading button{font-size:12px;padding:8px 12px}.preview{padding-top:12px}}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1c2420;--paper:#222a26;--ink:#ebeee7;--muted:#a9b5ad;--line:#39473f;--accent:#72ba98;--accent-dark:#c8edd8;--soft:#334a3d;--shadow:0 12px 36px #0004}.primary,.brandmark{color:#14271f}.primary:hover:not(:disabled){background:#9bd5b5}.tree-btn:hover,.file-btn:hover{background:var(--soft)}#toast{background:#355f4b}}
+/* Quick Capture uses the same visual system as the note editor. */
+.capture-top{display:flex;align-items:center;gap:5px;flex:none;white-space:nowrap;padding:6px 11px;min-height:40px}
+.capture-top span:first-child{font-size:20px;line-height:1}
+#capture-dialog{width:min(94vw,510px);max-height:calc(100dvh - 30px);overflow:auto}
+#capture-dialog select,#capture-dialog textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit}
+#capture-dialog textarea{resize:vertical;min-height:100px;line-height:1.5}
+#capture-dialog select:focus-visible{outline:2px solid #60977f;outline-offset:3px}
+.capture-options{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+.capture-options summary{color:var(--muted);font-size:13px;cursor:pointer;font-weight:650}
+#capture-dialog .capture-error{color:var(--ink);background:#f1d7d2;border-radius:8px;padding:10px;color:#6c2923}
+@media(max-width:740px){.capture-top{padding:5px;min-width:38px;justify-content:center}.topbar .brand span:last-child{display:none}.topbar .connection{margin-left:auto;max-width:30vw}.topbar .capture-top{min-height:40px}#capture-dialog{padding:18px}#capture-dialog input,#capture-dialog textarea,#capture-dialog select{font-size:16px}}
+
+@media(max-width:380px){.topbar .capture-label{display:none}}
+#capture-dialog .dialog-actions{position:sticky;bottom:-24px;background:var(--paper);padding:10px 0;border-top:1px solid var(--line)}
+@media(max-width:740px){#capture-dialog .dialog-actions{bottom:-18px}}

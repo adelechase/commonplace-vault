@@ -18,6 +18,7 @@
   <button class="iconbtn mobile-only" id="browse-toggle" aria-label="Browse notes" aria-expanded="false">☰</button>
   <a href="./" class="brand" aria-label="Commonplace home"><span class="brandmark">C</span><span>Commonplace</span></a>
   <span class="connection" id="connection">Not connected</span>
+  <button id="capture" type="button" class="primary capture-top" title="Quick Capture" aria-label="Quick Capture" disabled><span aria-hidden="true">＋</span><span class="capture-label">Capture</span></button>
   <button class="iconbtn" id="refresh" aria-label="Refresh vault" title="Refresh vault" disabled>↻</button>
   <button class="iconbtn" id="settings" aria-label="Connection settings" title="Connection settings">⚙</button>
 </header>
@@ -36,7 +37,7 @@
       <p class="eyebrow">YOUR PERSONAL KNOWLEDGE BASE</p>
       <h1>A place for everything you want to keep.</h1>
       <p class="intro">Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.</p>
-      <div class="welcome-actions"><button id="connect-welcome" class="primary">Connect Google Drive</button><button id="demo" class="secondary">Explore sample vault</button></div>
+      <div class="welcome-actions"><button id="capture-welcome" class="primary" hidden>Quick Capture</button><button id="connect-welcome" class="primary">Connect Google Drive</button><button id="demo" class="secondary">Explore sample vault</button></div>
       <p class="fineprint">Stay signed in on this device. Your notes remain in Google Drive and are loaded on demand; no permanent vault is downloaded.</p>
     </div>
   </section>
@@ -70,6 +71,27 @@
     <label for="create-name">Name</label><input id="create-name" required maxlength="180" autocomplete="off">
     <p class="muted" id="create-location"></p>
     <div class="dialog-actions"><button type="submit" id="create-submit" class="primary">Create</button></div>
+  </form>
+</dialog>
+<dialog id="capture-dialog" aria-labelledby="capture-heading">
+  <form id="capture-form">
+    <div class="dialog-heading"><h2 id="capture-heading">Quick Capture</h2><button type="button" class="iconbtn close-dialog" aria-label="Close">×</button></div>
+    <p>Save a thought, task or memory directly to your vault.</p>
+    <label for="capture-type">Type</label>
+    <select id="capture-type"><option value="idea">Idea</option><option value="task">Task</option><option value="memory">Memory</option></select>
+    <label for="capture-title">Title <span class="muted" id="capture-title-hint">(optional)</span></label>
+    <input id="capture-title" maxlength="140" placeholder="A short, descriptive title" autocomplete="off">
+    <label for="capture-details" id="capture-details-label">What's the idea?</label>
+    <textarea id="capture-details" rows="5" maxlength="20000" placeholder="Capture it in your own words"></textarea>
+    <div id="capture-date-field" hidden><label id="capture-date-label" for="capture-date">Date (optional)</label><input id="capture-date" type="date"></div>
+    <details id="capture-options" class="capture-options"><summary>Optional tags and privacy</summary>
+      <label for="capture-tags">Tags (comma-separated)</label><input id="capture-tags" maxlength="300" placeholder="e.g. reading, project">
+      <label for="capture-privacy">Privacy</label><select id="capture-privacy"><option value="personal">Personal</option><option value="restricted">Restricted</option></select>
+      <p class="muted">Restricted marks a note for exclusion from future automated processing; it does not change Drive sharing.</p>
+    </details>
+    <p id="capture-location" class="muted" role="status"></p>
+    <p id="capture-error" class="capture-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button type="button" id="capture-cancel" class="secondary">Cancel</button><button type="submit" id="capture-submit" class="primary">Save capture</button></div>
   </form>
 </dialog>
 </body></html>

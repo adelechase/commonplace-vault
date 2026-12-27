@@ -165,10 +165,11 @@ async function vaultOperation(req,env,s,action){
     }
     if(action==='create'){
       if(!goodId(body.parent)||typeof body.name!=='string'||!body.name.trim()||body.name!==body.name.trim()||body.name.length>180||body.name.startsWith('.')||/[\\/\u0000-\u001f]/.test(body.name)||typeof body.folder!=='boolean'||(!body.folder&&!/\.md$/i.test(body.name)))fail(400,'Invalid name or folder.');
+      if(body.initialBody!==undefined&&(body.folder||typeof body.initialBody!=='string'||new Blob([body.initialBody]).size>5_000_000))fail(400,'Invalid initial note content.');
       const {value:p}=await drive.verifyInVault(body.parent);
       if(p.mimeType!==FOLDER)fail(400,'Select a vault folder.');
       drive.files.set(p.id,p);
-      return drive.create(p.id,body.name,body.folder);
+      return drive.create(p.id,body.name,body.folder,body.initialBody);
     }
     fail(404,'Not found.');
   });
@@ -202,7 +203,7 @@ export default {async fetch(req,env){
   }catch(e){
     // Do not log exceptions: OAuth requests may contain sensitive data.
     const status=e instanceof Problem?e.status:e.status===401?401:400;
-    const message=e instanceof Problem?e.message:e.status===401?'Google access expired. Please sign in again.':typeof e.message==='string'&&/^Google Drive \(|^This note |^The note |^Note |^Select |^Cannot |^Unable |^An item |^The file |^The selected |^There is |^This file /.test(e.message)?e.message:'The request could not be completed. Please retry.';
+    const message=e instanceof Problem?e.message:e.status===401?'Google access expired. Please sign in again.':typeof e.message==='string'&&/^Google Drive \(|^This note |^The note |^Note |^Select |^Cannot |^Unable |^An item |^A file |^Invalid initial note content|^The file |^The selected |^There is |^This file /.test(e.message)?e.message:'The request could not be completed. Please retry.';
     return json({error:message},status,status===401?[clear(SESSION)]:[]);
   }
 }};

@@ -93,7 +93,7 @@ export class Drive {
     this.files.set(updated.id,updated);
     return {file:updated,body,etag:newEtag};
   }
-  async create(parent,name,folder) {
+  async create(parent,name,folder,initialBody) {
     if (!this.files.has(parent)) throw Error('Select a vault folder.');
     const {value:p}=await this.verifyInVault(parent);
     if (p.mimeType!==FOLDER || p.capabilities?.canEdit===false) throw Error('Cannot create in that folder.');
@@ -101,12 +101,13 @@ export class Drive {
     const safe=name.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
     const {value:dupes}=await this.req(url(API,{q:"'"+parent+"' in parents and trashed = false and name = '"+safe+"'",fields:'files(id,name)',pageSize:'100'}));
     if (dupes.files?.length) throw Error('A file with this name already exists in this folder.');
+    if (initialBody!==undefined && (folder || typeof initialBody!=='string' || new Blob([initialBody]).size>5_000_000)) throw Error('Invalid initial note content.');
     const meta={name,parents:[parent],mimeType:folder?FOLDER:'text/markdown'};
     let result;
     if(folder) result=await this.req(url(API,{fields:FIELDS}),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(meta)});
     else {
       const boundary='commonplace_'+crypto.randomUUID();
-      const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+boundary+'\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n# '+name.replace(/\.md$/i,'')+'\n\r\n--'+boundary+'--\r\n';
+      const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+boundary+'\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n'+(initialBody??('# '+name.replace(/\.md$/i,'')+'\n'))+'\r\n--'+boundary+'--\r\n';
       result=await this.req(url(UPLOAD,{uploadType:'multipart',fields:FIELDS}),{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
     }
     this.files.set(result.value.id,result.value);
@@ -131,6 +132,6 @@ export class DemoDrive {
   async index(){return this.files}
   async read(id){const f=this.files.get(id);if(!isNote(f))throw Error('Not a note');return {file:{...f},body:this.data.get(id)}}
   async save(note,body){const f=this.files.get(note.file.id);if(note.file.version!==f.version)throw Error('This note changed.');const updated={...f,version:String(Number(f.version)+1)};this.files.set(f.id,updated);this.data.set(f.id,body);return {file:{...updated},body}}
-  async create(parent,name,folder){if([...this.files.values()].some(f=>f.parents.includes(parent)&&f.name===name))throw Error('Name already exists.');const id=crypto.randomUUID(),f={id,name,parents:[parent],version:'1',mimeType:folder?FOLDER:'text/markdown',capabilities:{canEdit:true}};this.files.set(id,f);if(!folder)this.data.set(id,'# '+name.replace(/\.md$/i,'')+'\n');return f;}
+  async create(parent,name,folder,initialBody){if([...this.files.values()].some(f=>f.parents.includes(parent)&&f.name===name))throw Error('Name already exists.');const id=crypto.randomUUID(),f={id,name,parents:[parent],version:'1',mimeType:folder?FOLDER:'text/markdown',capabilities:{canEdit:true}};this.files.set(id,f);if(!folder)this.data.set(id,initialBody??('# '+name.replace(/\.md$/i,'')+'\n'));return f;}
   disconnect(){this.files.clear();this.data.clear()}
 }
