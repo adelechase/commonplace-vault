@@ -25,9 +25,11 @@ with sync_playwright() as p:
         def add(id,title,parent,body):
             f={'id':id,'name':title+'.md','parents':[parent],'mimeType':'text/markdown','version':'1','modifiedTime':'2026-12-27T18:00:00Z','capabilities':{'canEdit':True}}
             entries.append(f);notes[id]={'file':f,'body':body}
-        add('project','Pierced vessels','projects','# Pierced vessels\n')
+        add('project','Pierced vessels','projects','# Pierced vessels\n\nRecord the changes in the pattern study.\n')
+        add('project2','Surface research','projects','# Surface research\n\nKeep references for the next series.')
         add('entry','Portfolio studies','journal','# Portfolio studies\n\n![[10 Attachments/Vessel.png]]\n\n## Notes & references\nA sample studio entry.')
-        add('entry2','Pattern references','journal','# Pattern references')
+        add('entry2','Pattern references','journal','# Pattern references\n\nA note about a reference.')
+        add('restricted','Restricted entry','journal','---\nprivacy: restricted\n---\nDO NOT SHOW THIS EXCERPT')
         add('research','Exhibition research','collections','# Exhibition research')
         media=[{'id':'vessel','name':'Vessel.png','path':'10 Attachments/Vessel.png','mimeType':'image/png','modifiedTime':'2026-12-27T19:00:00Z'},{'id':'bowl','name':'Lidded bowl.png','path':'10 Attachments/Lidded bowl.png','mimeType':'image/png','modifiedTime':'2026-12-27T18:00:00Z'},{'id':'pdf','name':'Call for entries.pdf','path':'10 Attachments/Call for entries.pdf','mimeType':'application/pdf','modifiedTime':'2026-12-27T17:00:00Z'}]
         def api(route):
@@ -36,7 +38,7 @@ with sync_playwright() as p:
             elif action=='index':result={'files':[f for f in entries if f['id']=='root' or 'root' in f.get('parents',[])] if data.get('shallow') else entries}
             elif action=='folder':result={'files':[f for f in entries if f['id']==data['id'] or data['id'] in f.get('parents',[])]}
             elif action=='read':result=notes[data['id']]
-            elif action=='today':result={'results':[{'id':id,'version':'1','summary':{'kind':'record','record':{'id':id,'type':'project','status':'active','title':'Pierced vessels','cover':'10 Attachments/Vessel.png','created':'','updated':'','due':'','scheduled':'','targetDate':'','occurredOn':'','completedOn':'','priority':'','modifiedTime':'2026-12-27T18:00:00Z'}} if id=='project' else {'kind':'ignored'}} for id in data['ids']]}
+            elif action=='today':result={'results':[{'id':id,'version':'1','summary':{'kind':'record','record':{'id':id,'type':'project','status':'active','title':notes[id]['file']['name'].removesuffix('.md'),'cover':'10 Attachments/Vessel.png' if id=='project' else '','created':'','updated':'','due':'','scheduled':'','targetDate':'','occurredOn':'','completedOn':'','priority':'','modifiedTime':'2026-12-27T18:00:00Z'}} if id in ['project','project2'] else {'kind':'ignored'}} for id in data['ids']]}
             elif action=='attachments':result={'files':media,'partial':False}
             elif action=='attachment-content':
                 id=req.url.split('id=')[1].split('&')[0];bytes_,mime=image(id);return route.fulfill(status=200,body=bytes_,content_type=mime)
@@ -50,18 +52,35 @@ with sync_playwright() as p:
         expect(page.locator('#studio-heading')).to_be_visible();expect(page.locator('#studio-projects')).to_contain_text('Pierced vessels')
         expect(page.locator('#studio-media img')).to_have_count(2);expect(page.locator('#studio-projects img')).to_have_count(1)
         page.wait_for_function("Array.from(document.querySelectorAll('#studio-media img')).every(i=>i.naturalWidth>0)")
+        expect(page.locator('#studio-projects')).to_contain_text('Record the changes in the pattern study.')
+        page.locator('#studio-project-index').get_by_role('button',name='Surface research',exact=False).click()
+        expect(page.locator('#studio-projects')).to_contain_text('Keep references for the next series.')
+        page.locator('#studio-project-index').get_by_role('button',name='Pierced vessels',exact=False).click()
+        expect(page.locator('#studio-projects img')).to_have_count(1)
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         page.screenshot(path=str(root.parent/f'studio-home-{width}.png'),full_page=True)
         page.locator('#cabinet-nav' if width>=500 else '#mobile-cabinet').click()
         expect(page.locator('#cabinet-heading')).to_be_visible()
-        expect(page.locator('#cabinet-grid .cabinet-item')).to_have_count(7)
+        expect(page.locator('#cabinet-grid .cabinet-item')).to_have_count(9)
         page.locator('#cabinet-filters button[data-filter=photo]').click();expect(page.locator('#cabinet-grid .cabinet-item')).to_have_count(2)
         page.locator('#cabinet-filters button[data-filter=all]').click()
+        page.locator('#cabinet-list-view').click()
+        expect(page.locator('#cabinet-grid .archive-file')).to_have_count(9)
+        expect(page.locator('#cabinet-size')).to_be_disabled()
+        page.locator('#cabinet-grid-view').click()
+        expect(page.locator('#cabinet-grid .contact-item')).to_have_count(2)
+        page.locator('#cabinet-size').fill('3')
+        expect(page.locator('#cabinet-grid')).to_have_attribute('data-size','3')
+        page.locator('#cabinet-size').fill('2')
         page.screenshot(path=str(root.parent/f'studio-cabinet-{width}.png'),full_page=True)
         page.locator('#cabinet-search').fill('call for entries');expect(page.locator('#cabinet-grid .cabinet-item')).to_have_count(1)
         page.locator('#cabinet-grid .cabinet-item').click();expect(page.locator('#attachment-preview')).to_contain_text('Call for entries.pdf');page.locator('#attachments-close').click()
         page.locator('#journal-nav' if width>=500 else '#mobile-journal').click()
         expect(page.locator('#journal-heading')).to_be_visible();expect(page.locator('#journal-entries')).to_contain_text('Portfolio studies')
+        expect(page.locator('#journal-entries')).to_contain_text('A sample studio entry.')
+        expect(page.locator('#journal-entries .notebook-excerpt img')).to_have_count(1)
+        assert 'DO NOT SHOW THIS EXCERPT' not in page.locator('#journal-entries').inner_text()
+        page.screenshot(path=str(root.parent/f'archive-notebook-{width}.png'),full_page=True)
         page.locator('#journal-entries').get_by_role('button',name='Portfolio studies',exact=False).click()
         expect(page.locator('#note-title')).to_have_text('Portfolio studies')
         expect(page.locator('#preview .note-attachment img')).to_be_visible()

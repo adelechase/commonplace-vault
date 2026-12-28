@@ -16,75 +16,84 @@
 </head>
 <body>
 <header class="topbar">
-  <button class="secondary mobile-only folders-toggle" id="browse-toggle" aria-label="Browse notes" aria-expanded="false">▱ Folders</button>
+  <button class="secondary mobile-only folders-toggle" id="browse-toggle" aria-label="Browse notes" aria-expanded="false"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7l2 3h9v10H3z"/></svg> Folders</button>
   <a href="./" id="brand-home" class="brand" aria-label="Commonplace home">commonplace<span>.</span></a>
   <button id="global-search" type="button" class="global-search" disabled>⌕ &nbsp; Search your vault</button>
   <span class="connection" id="connection">Not connected</span>
   <button id="capture" type="button" class="primary capture-top" title="Quick Capture" aria-label="Quick Capture" disabled><span aria-hidden="true">＋</span><span class="capture-label">Capture</span></button>
-  <button id="attachments-nav" type="button" class="iconbtn attachments-nav" aria-label="Attachments" title="Attachments" disabled>▧</button>
-  <button class="iconbtn" id="refresh" aria-label="Refresh vault" title="Refresh vault" disabled>↻</button>
-  <button class="iconbtn" id="settings" aria-label="Connection settings" title="Connection settings">⚙</button>
+  <button id="attachments-nav" type="button" class="iconbtn attachments-nav" aria-label="Attachments" title="Attachments" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="7" height="7"/><rect x="13" y="5" width="7" height="7"/><path d="M4 15h7v5H4zm9 0h7v5h-7z"/></svg></button>
+  <button class="iconbtn" id="refresh" aria-label="Refresh vault" title="Refresh vault" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/></svg></button>
+  <button class="iconbtn" id="settings" aria-label="Connection settings" title="Connection settings"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2m10-10 2-2"/></svg></button>
 </header>
 <div class="shell">
 <aside id="sidebar" aria-label="Vault navigation">
   <nav class="workspace-nav" aria-label="Workspace">
-    <span class="eyebrow">Workspace</span>
-    <button id="studio-nav" class="workspace-link" type="button" disabled><span aria-hidden="true">⌂</span> Studio</button>
-    <button id="today-nav" class="workspace-link today-nav" type="button" aria-pressed="false" disabled><span aria-hidden="true">▥</span> Today</button>
-    <button id="journal-nav" class="workspace-link" type="button" disabled><span aria-hidden="true">✎</span> Journal</button>
-    <button id="cabinet-nav" class="workspace-link" type="button" disabled><span aria-hidden="true">▧</span> Library</button>
+
+    <button id="studio-nav" class="workspace-link" type="button" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v10H6v-9M10 20v-6h4v6"/></svg> Studio</button>
+    <button id="today-nav" class="workspace-link today-nav" type="button" aria-pressed="false" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M8 3v4m8-4v4M8 14h3m3 0h2m-8 3h3"/></svg> Today</button>
+    <button id="journal-nav" class="workspace-link" type="button" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5zM9 4v16M12 8h4m-4 4h4"/></svg> Journal</button>
+    <button id="cabinet-nav" class="workspace-link" type="button" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="7" height="7"/><rect x="13" y="5" width="7" height="7"/><path d="M4 15h7v5H4zm9 0h7v5h-7z"/></svg> Library</button>
   </nav>
   <div class="side-heading"><span class="eyebrow">Folders</span><div class="side-actions"><button class="iconbtn" id="new-folder" title="New folder" aria-label="New folder" disabled>＋▱</button><button class="iconbtn" id="new-note" title="New note" aria-label="New note" disabled>＋</button></div></div>
   <div class="search"><label class="sr" for="search">Search notes by title</label><span aria-hidden="true">⌕</span><input id="search" placeholder="Find a note…" type="search" autocomplete="off" disabled></div>
   <div id="folder-nav"></div>
   <div id="file-list" class="file-list" aria-label="Files"></div>
-  <div class="side-footer"><span class="status-dot"></span><span id="vault-summary">Connect a vault to begin</span><button id="mobile-refresh" aria-label="Refresh vault" class="iconbtn mobile-only">↻</button><button id="mobile-settings" aria-label="Connection settings" class="iconbtn mobile-only">⚙</button></div>
+  <div class="side-footer"><span class="status-dot"></span><span id="vault-summary">Connect a vault to begin</span><button id="mobile-refresh" aria-label="Refresh vault" class="iconbtn mobile-only"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/></svg></button><button id="mobile-settings" aria-label="Connection settings" class="iconbtn mobile-only"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2m10-10 2-2"/></svg></button></div>
 </aside>
 <main id="main" tabindex="-1">
   <section id="welcome" class="welcome">
     <div class="welcome-card">
       <div class="brandmark large">C</div>
-      <p class="eyebrow">YOUR PERSONAL KNOWLEDGE BASE</p>
-      <h1>A place for everything you want to keep.</h1>
-      <p class="intro">Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.</p>
+      <p class="eyebrow">COMMONPLACE</p>
+      <h1>Open your vault</h1>
+      <p class="intro">Connect Google Drive to browse and edit your Obsidian vault.</p>
       <div class="welcome-actions"><button id="today-welcome" class="secondary" hidden>Today</button><button id="capture-welcome" class="primary" hidden>Quick Capture</button><button id="connect-welcome" class="primary">Connect Google Drive</button><button id="demo" class="secondary">Explore sample vault</button></div>
       <p class="fineprint">Stay signed in on this device. Your notes remain in Google Drive and are loaded on demand; no permanent vault is downloaded.</p>
     </div>
   </section>
   <section id="studio-view" class="creative-view" hidden aria-labelledby="studio-heading">
-    <header class="creative-heading"><div><p class="eyebrow">Commonplace / Home</p><h1 id="studio-heading">Your studio</h1><p class="muted" id="studio-date"></p></div><button type="button" class="secondary" id="studio-capture">＋ Capture</button></header>
+    <header class="archive-heading"><h1 id="studio-heading">Studio</h1><time class="archive-date" id="studio-date"></time><button type="button" class="secondary" id="studio-capture">New capture</button></header>
     <p id="studio-status" class="muted studio-status" role="status" aria-live="polite"></p>
-    <div class="studio-layout">
-      <div class="studio-left">
-        <div class="creative-section-head"><h2>On the workbench</h2><button type="button" class="text-action" id="studio-projects-link">Projects ↗</button></div>
-        <div id="studio-projects" class="project-grid"></div>
-        <div class="creative-section-head"><h2>Recently collected</h2><span class="section-actions"><button type="button" class="text-action" id="studio-upload">＋ Add</button><button type="button" class="text-action" id="studio-library-link">Library ↗</button></span></div>
-        <div id="studio-media" class="studio-media"></div>
-        <div class="creative-section-head"><h2>Recently captured</h2><button type="button" class="text-action" id="studio-all-notes">All notes ↗</button></div>
+    <div class="studio-workspace">
+      <section class="studio-work" aria-label="Current project">
+        <div id="studio-projects" class="project-stage"></div>
+      </section>
+      <section class="studio-index" aria-label="Project index">
+        <div class="archive-section-heading"><h2>Projects</h2><button type="button" class="text-action" id="studio-projects-link">Browse</button></div>
+        <div id="studio-project-index"></div>
+      </section>
+    </div>
+    <section class="studio-contact-sheet" aria-label="Recent photographs">
+      <div class="archive-section-heading"><h2>Recent photographs</h2><span class="section-actions"><button type="button" class="text-action" id="studio-upload">Add media</button><button type="button" class="text-action" id="studio-library-link">Library</button></span></div>
+      <div id="studio-media" class="studio-media"></div>
+    </section>
+    <div class="studio-ledger">
+      <section>
+        <div class="archive-section-heading"><h2>Recent notes</h2><button type="button" class="text-action" id="studio-all-notes">All notes</button></div>
         <div id="studio-recent"></div>
-      </div>
-      <aside class="studio-today" aria-label="Today overview">
-        <div class="creative-section-head"><h2>Today</h2><button type="button" class="text-action" id="studio-today-link">View all ↗</button></div>
-        <div id="studio-tasks"></div>
-        <p class="eyebrow studio-coming">Coming up</p><div id="studio-deadlines"></div>
-      </aside>
+      </section>
+      <section class="studio-agenda" aria-label="Today overview">
+        <div class="archive-section-heading"><h2>Today</h2><button type="button" class="text-action" id="studio-today-link">Open agenda</button></div>
+        <div id="studio-tasks"></div><div id="studio-deadlines"></div>
+      </section>
     </div>
   </section>
   <section id="cabinet-view" class="creative-view" hidden aria-labelledby="cabinet-heading">
-    <header class="creative-heading"><div><p class="eyebrow">Library / All saved</p><h1 id="cabinet-heading">Collected things</h1><p class="muted">Your notes, photographs, documents and more.</p></div><button id="cabinet-upload" type="button" class="primary">＋ Upload</button></header>
-    <div class="cabinet-tools"><label class="cabinet-search"><span aria-hidden="true">⌕</span><input id="cabinet-search" type="search" placeholder="Search your collection…" aria-label="Search your collection"></label><select id="cabinet-sort" aria-label="Sort library"><option value="recent">Recently modified</option><option value="name">Title A–Z</option></select></div>
+    <header class="archive-heading"><h1 id="cabinet-heading">Library</h1><button id="cabinet-upload" type="button" class="primary">Add media</button></header>
+    <div class="cabinet-tools"><label class="cabinet-search"><span aria-hidden="true">⌕</span><input id="cabinet-search" type="search" placeholder="Find files" aria-label="Search your collection"></label><select id="cabinet-sort" aria-label="Sort library"><option value="recent">Recent</option><option value="name">Title A–Z</option></select></div>
     <div class="cabinet-filters" id="cabinet-filters" role="group" aria-label="Filter library">
       <button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="photo" aria-pressed="false">Photos</button><button type="button" data-filter="note" aria-pressed="false">Notes</button><button type="button" data-filter="pdf" aria-pressed="false">PDFs</button><button type="button" data-filter="video" aria-pressed="false">Video</button><button type="button" data-filter="audio" aria-pressed="false">Audio</button><button type="button" data-filter="ebook" aria-pressed="false">Ebooks</button>
     </div>
-    <p id="cabinet-status" class="muted" role="status"></p><div id="cabinet-grid" class="cabinet-grid"></div><button id="cabinet-more" type="button" class="secondary" hidden>Load more</button>
+    <div class="cabinet-display-tools"><p id="cabinet-status" class="muted" role="status"></p><div class="view-choices" role="group" aria-label="Library layout"><button id="cabinet-grid-view" type="button" aria-pressed="true">Gallery</button><button id="cabinet-list-view" type="button" aria-pressed="false">List</button></div><label class="thumbnail-control" for="cabinet-size">Size <input type="range" min="1" max="3" value="2" step="1" id="cabinet-size" aria-label="Thumbnail size"></label></div>
+    <div id="cabinet-grid" class="cabinet-grid" data-size="2"></div><button id="cabinet-more" type="button" class="secondary" hidden>Load more</button>
   </section>
   <section id="journal-view" class="creative-view" hidden aria-labelledby="journal-heading">
-    <header class="creative-heading"><div><p class="eyebrow">Notebook / Journal</p><h1 id="journal-heading">Studio journal</h1><p class="muted">A record of what you're making, collecting, and learning.</p></div><button id="journal-new" type="button" class="primary">＋ New entry</button></header>
-    <p id="journal-status" class="muted" role="status"></p><div id="journal-entries" class="journal-entries"></div>
+    <header class="archive-heading"><h1 id="journal-heading">Journal</h1><button id="journal-new" type="button" class="primary">New entry</button></header>
+    <p id="journal-status" class="muted" role="status"></p><div id="journal-entries" class="journal-entries"></div><button id="journal-more" class="secondary" type="button" hidden>Earlier entries</button>
   </section>
   <section id="today-view" hidden aria-labelledby="today-heading">
     <header class="today-heading">
-      <div><p class="eyebrow" id="today-date"></p><h1 id="today-heading">Today</h1><p class="today-subtitle">Your tasks, projects and recent captures, in one place.</p></div>
+      <div><p class="eyebrow" id="today-date"></p><h1 id="today-heading">Today</h1></div>
       <button type="button" class="primary" id="today-capture">＋ Capture</button>
     </header>
     <p id="today-status" class="today-status" role="status" aria-live="polite"></p>
@@ -150,11 +159,11 @@
 </main>
 </div>
 <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile workspace" hidden>
-  <button id="mobile-studio" type="button"><b aria-hidden="true">⌂</b>Studio</button>
-  <button id="mobile-journal" type="button"><b aria-hidden="true">✎</b>Journal</button>
+  <button id="mobile-studio" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v10H6v-9M10 20v-6h4v6"/></svg>Studio</button>
+  <button id="mobile-journal" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5zM9 4v16M12 8h4m-4 4h4"/></svg>Journal</button>
   <button id="mobile-capture" type="button" aria-label="Quick Capture" class="mobile-plus">＋</button>
-  <button id="mobile-cabinet" type="button"><b aria-hidden="true">▧</b>Library</button>
-  <button id="mobile-search" type="button"><b aria-hidden="true">⌕</b>Search</button>
+  <button id="mobile-cabinet" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="7" height="7"/><rect x="13" y="5" width="7" height="7"/><path d="M4 15h7v5H4zm9 0h7v5h-7z"/></svg>Library</button>
+  <button id="mobile-search" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>Search</button>
 </nav>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="connection-dialog">

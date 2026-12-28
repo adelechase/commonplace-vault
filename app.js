@@ -6,7 +6,7 @@ import {buildCapture,captureFolder,TYPES} from './capture.js';
 import {candidates,summarize,dashboard,renderToday,dateString} from './today.js';
 import {createAttachmentUI} from './attachment-ui.js';
 import {fileType,previewKind,attachmentLink} from './attachments.js';
-import {renderStudio,renderCabinet,renderJournal} from './studio.js';
+import {renderStudio,renderCabinet,renderJournal,noteExcerpt} from './studio.js';
 
 const $=id=>document.getElementById(id);
 const state={store:null,entries:new Map(),folder:null,note:null,saving:false,loading:false,mode:'read',demo:false,serial:0};
@@ -33,9 +33,46 @@ $('note-attach').onclick=()=>{if(state.note&&!source.readOnly)attachmentUI.open(
 window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()){e.preventDefault();e.returnValue=''}});
 let toastTimer, sessionLost=false;
 let indexReady=false,indexPromise=null,folderReady=new Set(),folderPending=new Map(),localRevision=0,localChanges=new Map();
-let mediaRevision=0,mediaList=[],mediaLoaded=false,mediaPartial=false,mediaPromise=null,mediaError='',cabinetFilter='all',cabinetLimit=18;
+let mediaRevision=0,mediaList=[],mediaLoaded=false,mediaPartial=false,mediaPromise=null,mediaError='',cabinetFilter='all',cabinetLimit=18,cabinetLayout='gallery',cabinetSize='2',journalLimit=12;
 const views=['welcome','studio-view','today-view','cabinet-view','journal-view','editor'];
 const summaryCache=new Map();
+// Excerpts are fetched only for visible project/journal entries, at most two at a time.
+// Keep short rendered excerpts in memory only; never persist note bodies or previews.
+const excerptCache=new Map(),excerptNodes=new WeakMap();
+let excerptQueue=[],excerptRunning=0,excerptGeneration=0;
+const excerptObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting){excerptObserver.unobserve(entry.target);const job=excerptNodes.get(entry.target);if(job)excerptQueue.push(job)}
+  pumpExcerpts();
+},{rootMargin:'80px'});
+function clearExcerpts(){excerptGeneration++;excerptObserver.disconnect();excerptQueue=[];excerptCache.clear()}
+function excerptVisible(node){return node.isConnected&&!node.closest('[hidden]')&&!sessionLost}
+function notePreview(id,node,apply){
+  const file=state.entries.get(id);if(!file||!state.store)return;
+  const version=file.version,hit=excerptCache.get(id);
+  if(version&&hit?.version===version){apply(hit.result);return}
+  excerptNodes.set(node,{id,node,apply,version,store:state.store,generation:excerptGeneration});
+  excerptObserver.observe(node);
+}
+function pumpExcerpts(){
+  while(excerptRunning<2&&excerptQueue.length){
+    const job=excerptQueue.shift();
+    if(job.generation!==excerptGeneration||job.store!==state.store||!excerptVisible(job.node))continue;
+    const hit=excerptCache.get(job.id);
+    if(job.version&&hit?.version===job.version){job.apply(hit.result);continue}
+    excerptRunning++;
+    job.store.read(job.id).then(note=>{
+      if(job.generation!==excerptGeneration||job.store!==state.store||sessionLost)return;
+      const current=state.entries.get(job.id);
+      if(!current||(current.version&&current.version!==note.file.version))return;
+      const result=noteExcerpt(note.body,note.file.name.replace(/\.md$/i,''));
+      if(note.file.version){
+        excerptCache.set(job.id,{version:note.file.version,result});
+        if(excerptCache.size>48)excerptCache.delete(excerptCache.keys().next().value);
+      }
+      if(excerptVisible(job.node))job.apply(result);
+    }).catch(()=>{}).finally(()=>{excerptRunning--;pumpExcerpts()});
+  }
+}
 function toast(s,error=false){$('toast').textContent=s;$('toast').classList.toggle('error',error);$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,error?8500:4200)}
 function busy(flag){state.loading=flag;controls()}
 function controls(){
@@ -85,8 +122,8 @@ function savedAttachment(f){
   mediaRevision++;mediaList=[f,...mediaList.filter(x=>x.id!==f.id)];renderCreative();
 }
 function resetCreative(){
-  mediaRevision=0;mediaList=[];mediaLoaded=false;mediaPartial=false;mediaPromise=null;mediaError='';cabinetFilter='all';cabinetLimit=18;
-  for(const id of ['studio-projects','studio-media','studio-recent','studio-tasks','studio-deadlines','cabinet-grid','journal-entries','editor-siblings']){$(id).replaceChildren();delete $(id).dataset.key;}
+  mediaRevision=0;mediaList=[];mediaLoaded=false;mediaPartial=false;mediaPromise=null;mediaError='';cabinetFilter='all';cabinetLimit=18;cabinetLayout='gallery';cabinetSize='2';journalLimit=12;clearExcerpts();delete $('studio-projects').dataset.selected;$('cabinet-grid-view').setAttribute('aria-pressed','true');$('cabinet-list-view').setAttribute('aria-pressed','false');$('cabinet-size').value='2';$('cabinet-size').disabled=false;
+  for(const id of ['studio-projects','studio-project-index','studio-media','studio-recent','studio-tasks','studio-deadlines','cabinet-grid','journal-entries','editor-siblings']){$(id).replaceChildren();delete $(id).dataset.key;}
 }
 async function ensureMedia(force=false){
   if(!state.store?.attachments){mediaLoaded=true;return}
@@ -116,18 +153,18 @@ function renderCreative(){
   const active=todayState?.records||[],data=dashboard(active,dateString());
   if(!$('studio-view').hidden){
     const collections=['05 Projects','09 Collections','07 Media','Projects','Media'].map(n=>namedRoot([n])).filter(Boolean).slice(0,4);
-    renderStudio({data,media:mediaList,mediaLoaded:mediaLoaded||!!mediaError,loading:!todayState?.files||todayState.running,indexReady,collections,onNote:id=>openNote(id),onFolder:openCollection,onMedia:openMedia,url:mediaURL,today:dateString(),onUpload:()=>state.store?.attachments?attachmentUI.open():toast('Attach files after connecting Drive.'),onCapture:captureDialog});
+    renderStudio({data,media:mediaList,mediaLoaded:mediaLoaded||!!mediaError,loading:!todayState?.files||todayState.running,indexReady,collections,onNote:id=>openNote(id),onFolder:openCollection,onMedia:openMedia,url:mediaURL,today:dateString(),onUpload:()=>state.store?.attachments?attachmentUI.open():toast('Attach files after connecting Drive.'),onCapture:captureDialog,preview:notePreview});
     if(mediaError&&!mediaList.length){$('studio-media').textContent='Attachments could not load. Refresh to try again.';delete $('studio-media').dataset.key}
   }
   if(!$('cabinet-view').hidden){
-    renderCabinet({notes:visibleNotes(),media:mediaList,filter:cabinetFilter,query:$('cabinet-search').value,sort:$('cabinet-sort').value,limit:cabinetLimit,ready:indexReady,mediaLoaded:mediaLoaded||!!mediaError,partial:mediaPartial,onNote:id=>openNote(id),onMedia:openMedia,url:mediaURL,path});
+    renderCabinet({notes:visibleNotes(),media:mediaList,filter:cabinetFilter,query:$('cabinet-search').value,sort:$('cabinet-sort').value,limit:cabinetLimit,ready:indexReady,mediaLoaded:mediaLoaded||!!mediaError,partial:mediaPartial,onNote:id=>openNote(id),onMedia:openMedia,url:mediaURL,path,layout:cabinetLayout,size:cabinetSize,preview:notePreview});
     if(mediaError)$('cabinet-status').textContent+=' · Attachments could not load. Refresh to retry.';
   }
   if(!$('journal-view').hidden){
     const root=journalRoot(),entries=root?visibleNotes().filter(f=>withinFolder(f.id,root.id)):[];
-    $('journal-status').textContent=root?root.name.replace(/^\d{2}\s+/,'')+' · '+entries.length+' '+(entries.length===1?'entry':'entries')+(!indexReady?' · Loading more…':''):'No Journal folder found. Use Folders to select a notebook.';
+    $('journal-status').textContent=root?root.name.replace(/^\d{2}\s+/,'')+' · '+entries.length+' '+(entries.length===1?'entry':'entries')+' · Last modified'+(!indexReady?' · Loading more…':''):'No Journal folder found. Use Folders to select a notebook.';
     $('journal-new').disabled=!root||state.loading||state.saving;
-    renderJournal($('journal-entries'),entries,id=>openNote(id),null,indexReady);
+    renderJournal($('journal-entries'),entries,id=>openNote(id),null,indexReady,{limit:journalLimit,preview:notePreview,media:mediaList,url:mediaURL});
   }
   if(!$('editor').hidden&&state.note){
     const currentFolder=state.note.file.parents?.[0],label=state.entries.get(currentFolder)?.name||'Notes';
@@ -143,7 +180,7 @@ function showCabinet(focus=false,filter='all'){
 }
 function showJournal(){
   if(!state.store||state.loading||state.saving||!allowDiscard())return;
-  state.note=null;source.value='';setView('journal-view');closeSidebar();
+  state.note=null;source.value='';journalLimit=12;setView('journal-view');closeSidebar();ensureMedia();
   const root=journalRoot();if(root)goFolder(root.id);
   ensureIndex().then(renderCreative).catch(()=>{$('journal-status').textContent='Index unavailable. Refresh to retry.'});renderCreative();
 }
@@ -196,7 +233,7 @@ function goFolder(id){
   if(state.loading||state.saving)return;state.folder=id;$('search').value='';nav();
   if(!indexReady&&!folderReady.has(id))loadFolder(id);
 }
-function recordLocal(file){state.entries.set(file.id,file);localChanges.set(file.id,{file,revision:++localRevision});summaryCache.delete(file.id);renderCreative()}
+function recordLocal(file){state.entries.set(file.id,file);localChanges.set(file.id,{file,revision:++localRevision});summaryCache.delete(file.id);excerptCache.delete(file.id);renderCreative()}
 function resetIndex(ready=false){
   indexReady=ready;indexPromise=null;folderReady=new Set();folderPending=new Map();localRevision=0;localChanges=new Map();summaryCache.clear();resetCreative();
 }
@@ -213,6 +250,7 @@ function ensureIndex(force=false){
     indexReady=true;
     for(const [id,change] of localChanges)if(change.revision<=revision)localChanges.delete(id);
     for(const id of summaryCache.keys())if(!list.has(id))summaryCache.delete(id);
+    for(const [id,hit] of excerptCache)if(list.get(id)?.version!==hit.version)excerptCache.delete(id);
     if(!list.has(state.folder))state.folder=store.root;
     nav();
     return list;
@@ -360,7 +398,7 @@ $('disconnect').onclick=async()=>{
   busy(true);
   try{if(!state.demo)await signOut();state.store?.disconnect();}
   catch(e){toast(e.message,true);busy(false);return}
-  attachmentUI.close(true);sessionLost=false;state.store=null;resetIndex();state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;setView('welcome');$('welcome').querySelector('.eyebrow').textContent='YOUR PERSONAL KNOWLEDGE BASE';$('welcome').querySelector('h1').textContent='A place for everything you want to keep.';$('welcome').querySelector('.intro').textContent='Read and edit your Obsidian notes on the go, without downloading a full copy of your vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
+  attachmentUI.close(true);sessionLost=false;state.store=null;resetIndex();state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;setView('welcome');$('welcome').querySelector('.eyebrow').textContent='COMMONPLACE';$('welcome').querySelector('h1').textContent='Open your vault';$('welcome').querySelector('.intro').textContent='Connect Google Drive to browse and edit your Obsidian vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
 };
 async function restoreSession(){
   busy(true);
@@ -533,6 +571,13 @@ $('cabinet-upload').onclick=()=>attachmentUI.open();
 $('cabinet-search').oninput=()=>{cabinetLimit=18;renderCreative()};
 $('cabinet-sort').onchange=()=>{cabinetLimit=18;renderCreative()};
 $('cabinet-more').onclick=()=>{cabinetLimit+=18;renderCreative()};
+function setCabinetLayout(layout){
+  cabinetLayout=layout;$('cabinet-grid-view').setAttribute('aria-pressed',String(layout==='gallery'));$('cabinet-list-view').setAttribute('aria-pressed',String(layout==='list'));$('cabinet-size').disabled=layout==='list';renderCreative();
+}
+$('cabinet-grid-view').onclick=()=>setCabinetLayout('gallery');
+$('cabinet-list-view').onclick=()=>setCabinetLayout('list');
+$('cabinet-size').oninput=()=>{cabinetSize=$('cabinet-size').value;renderCreative()};
+$('journal-more').onclick=()=>{journalLimit+=12;renderCreative()};
 for(const b of $('cabinet-filters').querySelectorAll('button'))b.onclick=()=>{cabinetFilter=b.dataset.filter;cabinetLimit=18;markFilter();renderCreative()};
 $('journal-new').onclick=()=>{const root=journalRoot();if(root){goFolder(root.id);createDialog(false)}};
 $('editor-new').onclick=()=>createDialog(false);
