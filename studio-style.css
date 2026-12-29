@@ -1311,10 +1311,14 @@ dialog h2{font-size:28px;line-height:1.15}
 .reading-filter input{flex:1 1 235px;min-width:0}
 .book-cover-placeholder{width:100%;min-height:120px;display:grid;place-items:center;border:1px dotted var(--journal-rule);color:var(--muted);font:normal 13px var(--serif);letter-spacing:.13em}
 .book-updated{font-size:12px}
-.book-public-metadata{margin:10px 0;line-height:1.5;font-size:.92rem}
-.book-provider-link{font-weight:600;margin-right:10px}
+.book-public-metadata{display:block;margin:8px 0;line-height:1.5;font-size:.92rem}
+.book-provider-heading{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap}
+.book-provider-counts{overflow-wrap:anywhere}
+.book-public-metadata .reading-provider-result{color:var(--muted);font-size:.85em;margin-top:4px}
+.book-provider-link{font-weight:600}
 .book-public-metadata .book-appeal{white-space:pre-wrap;margin:3px 0 6px}
-#book-metadata-dialog{width:min(95vw,650px);max-height:calc(100dvh - 24px);overflow:auto}
+#book-metadata-dialog{max-width:650px;margin:18px 0;padding:16px;border:1px dotted var(--journal-rule)}
+#book-metadata-dialog[hidden]{display:none}
 #book-metadata-dialog label{display:flex;flex-direction:column;gap:5px;margin:10px 0}
 #book-metadata-dialog textarea{font:inherit;width:100%;background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:10px}
 #book-metadata-dialog fieldset{min-width:0;margin:12px 0;border:1px dotted var(--journal-rule);padding:10px}

@@ -1,5 +1,5 @@
-import {createReadingLog} from './reading-log.js?v=39';
-import {bookStream,monthOf,searchStream} from './book-stream.js?v=39';
+import {createReadingLog} from './reading-log.js?v=40';
+import {bookStream,monthOf,searchStream} from './book-stream.js?v=40';
 // Dedicated archive, deliberately independent of attachments, notes and search.
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text)node.textContent=text;return node};
@@ -12,7 +12,8 @@ export function createMediaArchive({getStore,notify}){
   const active=()=>!!getStore()&&!$('media-archive-view').hidden;
   const call=(path,body)=>getStore().call('media-archive'+path,body);
   const status=s=>$('archive-status').textContent=s;
-  const readingLog=createReadingLog({call,active,notify,onChange:()=>render()});
+  const maintenance=typeof location!=='undefined'&&new URLSearchParams(location.search).get('provider-sync')==='1';
+  const readingLog=createReadingLog({call,active,notify,onChange:()=>render(),maintenance});
   let selectedMonth=monthOf(new Date().toISOString());
   const monthLabel=m=>new Intl.DateTimeFormat('en-US',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(m+'-01T12:00:00Z'));
   function btn(label,fn){let b=el('button','text-action',label);b.type='button';b.onclick=fn;return b}
@@ -54,34 +55,38 @@ export function createMediaArchive({getStore,notify}){
       if(f&&!d)info.append(el('p','muted',f.hasDetails?'Loading details…':'Saved · identifying automatically'));
       else if(d?.state==='review')info.append(el('p','muted','Could not identify confidently. Edit details or retry.'));
       else if(f?.kind==='movie')info.append(el('p','muted','Identified and saved'));
-      if(d?.state==='identified'&&f?.kind==='book'){
-        const providers=el('div','archive-providers');
+      const captureSync=d?.state==='identified'&&f?.kind==='book'&&!r?.queued&&(!r?.status||r.status==='to_read');
+      const providerBlocks={};
+      if(captureSync&&!r?.status)info.append(el('p','reading-summary-line',['storygraph','goodreads'].some(p=>d[p]==='read')?'Already read': ['storygraph','goodreads'].some(p=>d[p]==='added')?'Want to read':'Captured book'));
+      if(f?.kind!=='movie'&&(r||d?.state==='identified')){
         for(const [provider,label] of Object.entries(providerLabels)){
-          const row=el('div','archive-provider');row.dataset.provider=provider;
-          const control=el('label','archive-provider-status',label);
-          const select=el('select');select.setAttribute('aria-label',label+' sync status');select.dataset.provider=provider;
-          for(const [value,name] of Object.entries(readingStates)){const option=el('option','',name);option.value=value;select.append(option)}
-          select.value=readingStates[d[provider]]?d[provider]:'unverified';control.append(select);row.append(control);
-          const url=r?.metadata?.[provider]?.url||result?.[provider+'URL'];if(url){const a=el('a','text-action','Open in '+label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';row.append(a)}
-          select.onchange=()=>saveStatus(f,provider,select.value,select);providers.append(row);
+          const m=r?.metadata?.[provider],block=el('div','book-public-metadata archive-provider');block.dataset.provider=provider;providerBlocks[provider]=block;
+          const header=el('div','book-provider-heading');
+          const url=m?.url||(captureSync?result?.[provider+'URL']:null);
+          if(url){const a=el('a','book-provider-link',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';header.append(a)}
+          else header.append(el('span','book-provider-link',label));
+          const counts=[m?.rating!=null?m.rating+' ★':'',m?.ratings!=null?m.ratings.toLocaleString()+' ratings':'',m?.reviews!=null?m.reviews.toLocaleString()+' reviews':''].filter(Boolean);
+          if(counts.length)header.append(el('span','book-provider-counts',counts.join(' · ')));
+          block.append(header);
+          if(m?.genres?.length){const line=el('p','book-genre-tags');line.append(el('span','book-tag-label','Genres: '));for(const t of m.genres)line.append(el('span','book-genre-tag',t));block.append(line);}
+          if(m?.personalTags?.length)block.append(el('p','reading-tag-line','My tags: '+m.personalTags.join(', ')));
+          if(m?.appeal)block.append(el('p','book-appeal',m.appeal));
+          if(captureSync){
+            const state=readingStates[d[provider]]?d[provider]:'unverified';block.dataset.captureState=state;
+            if(maintenance){
+              const control=el('label','archive-provider-status');
+              const select=el('select');select.setAttribute('aria-label',label+' sync status');select.dataset.provider=provider;
+              for(const [value,name] of Object.entries(readingStates)){const option=el('option','',name);option.value=value;select.append(option)}
+              select.value=state;control.append(select);block.append(control);
+              select.onchange=()=>saveStatus(f,provider,select.value,select);
+            }else block.append(el('p','reading-provider-result',readingStates[state]));
+          }
         }
-        info.append(providers);
-        if(!r?.status)info.append(el('p','reading-summary-line',['storygraph','goodreads'].some(p=>d[p]==='read')?'Already read': ['storygraph','goodreads'].some(p=>d[p]==='added')?'Want to read':'Captured book'));
       }
-      if(r){
-        for(const [provider,label] of Object.entries(providerLabels)){
-          const m=r.metadata?.[provider];if(!m)continue;
-          const meta=el('div','book-public-metadata');const counts=[m.rating!=null?m.rating+' ★':'',m.ratings!=null?m.ratings.toLocaleString()+' ratings':'',m.reviews!=null?m.reviews.toLocaleString()+' reviews':''].filter(Boolean);
-          const a=el('a','book-provider-link',label);a.href=m.url;a.target='_blank';a.rel='noopener noreferrer';meta.append(a);
-          if(counts.length)meta.append(el('span','',counts.join(' · ')));
-          if(m.genres?.length){const line=el('p','book-genre-tags');line.append(el('span','book-tag-label','Genres: '));for(const t of m.genres)line.append(el('span','book-genre-tag',t));meta.append(line);}
-          if(m.personalTags?.length)meta.append(el('p','reading-tag-line','My '+label+' tags: '+m.personalTags.join(', ')));
-          if(m.appeal)meta.append(el('p','book-appeal',m.appeal));
-          info.append(meta);
-        }
-        readingLog.renderRecord(r,info,actions,item,g);
-      }else if(d?.state==='identified'&&f?.kind==='book')actions.append(btn('Log reading',()=>readingLog.open({...d,captureDefault:true,captureIds:g.captures.map(c=>c.file.id)})));
-      if((r||d?.state==='identified'&&f?.kind==='book')&&identity.title&&identity.creator)actions.append(btn('Book information',()=>readingLog.openMetadata(g)));
+      if(r)readingLog.renderRecord(r,info,actions,item,g,providerBlocks);
+      else if(d?.state==='identified'&&f?.kind==='book')actions.append(btn('Log reading',()=>readingLog.open({...d,captureDefault:true,captureIds:g.captures.map(c=>c.file.id)})));
+      if(Object.keys(providerBlocks).length){const providers=el('div','archive-providers');providers.append(...Object.values(providerBlocks));info.append(providers);}
+      if(maintenance&&(r||d?.state==='identified'&&f?.kind==='book')&&identity.title&&identity.creator)actions.append(btn('Record provider metadata',()=>readingLog.openMetadata(g)));
       if(f){actions.append(btn('Edit details',()=>edit(f,d)),...(d?.state==='review'?[btn('Retry identification',()=>retry(f))]:[]));
         g.captures.forEach((c,i)=>{const originalLink=el('a','text-action',g.captures.length>1?'View photo '+(i+1):'View captured photo');originalLink.href='/api/media-archive-image?id='+encodeURIComponent(c.file.id);originalLink.target='_blank';originalLink.rel='noopener noreferrer';actions.append(originalLink);});
       }
