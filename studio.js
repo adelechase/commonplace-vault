@@ -118,15 +118,20 @@ export function renderStudio({data,media,mediaLoaded,loading,indexReady,collecti
   $('studio-log-date').textContent=new Date(today+'T12:00:00Z').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'});
   renderToday(log,data,today,onNote,{includePhotos:false,loading,onTask,onLink});
 }
-export function renderCabinet({notes,media,filter,query,sort,limit,ready,mediaLoaded,partial,onNote,onMedia,url,path,layout,size,preview,aiResults=null}){
+export function renderCabinet({notes,media,filter,query,sort,limit,ready,mediaLoaded,partial,onNote,onMedia,url,path,layout,size,preview,aiResults=null,similarOnly=false}){
   const container=$('cabinet-grid');
   const items=[...notes.map(f=>({...f,category:'note',displayName:cleanTitle(f),path:path(f.id)})),...media.map(f=>({...f,category:mediaCategory(f),displayName:f.name}))];
   const q=query.trim().toLowerCase();
   const ranked=aiResults===null?null:new Map(aiResults.map((r,i)=>[r.id,{version:String(r.version),i}]));
-  const results=items.filter(f=>(filter==='all'||f.category===filter)&&(!q||(f.displayName+' '+(f.path||'')).toLowerCase().includes(q))&&(!ranked||ranked.get(f.id)?.version===String(f.version)));
-  results.sort(ranked?(a,b)=>ranked.get(a.id).i-ranked.get(b.id).i:sort==='name'?(a,b)=>a.displayName.localeCompare(b.displayName):newer);
+  const localMatch=f=>!!q&&(f.displayName+' '+(f.path||'')).toLowerCase().includes(q);
+  const visualRank=f=>{const hit=ranked?.get(f.id);return hit?.version===String(f.version)?hit.i:Infinity};
+  const results=items.filter(f=>(filter==='all'||f.category===filter)&&(similarOnly?Number.isFinite(visualRank(f)):!q||localMatch(f)||Number.isFinite(visualRank(f))));
+  const usual=sort==='name'?(a,b)=>a.displayName.localeCompare(b.displayName):newer;
+  // Exact title/file matches keep their selected ordering; append ranked AI
+  // matches rather than replacing ordinary search results.
+  results.sort((a,b)=>similarOnly?visualRank(a)-visualRank(b):q&&ranked?Number(localMatch(b))-Number(localMatch(a))||(localMatch(a)&&localMatch(b)?usual(a,b):(visualRank(a)-visualRank(b)||usual(a,b))):usual(a,b));
   const labels={photo:'Photo',note:'Note',pdf:'PDF',video:'Video',audio:'Audio',ebook:'EPUB',file:'File'};
-  const shown=results.slice(0,limit),key=JSON.stringify([layout,shown.map(f=>[f.id,f.modifiedTime,f.version,f.displayName,f.category]),q,ready,mediaLoaded]);
+  const shown=results.slice(0,limit),key=JSON.stringify([layout,shown.map(f=>[f.id,f.modifiedTime,f.version,f.displayName,f.category]),q,similarOnly,ready,mediaLoaded]);
   container.dataset.size=size;container.classList.toggle('archive-list-mode',layout==='list');
   if(container.dataset.key!==key){container.dataset.key=key;container.replaceChildren();
     const photoItems=layout==='gallery'?shown.filter(f=>f.category==='photo'&&previewKind(f.name)==='image'):[];

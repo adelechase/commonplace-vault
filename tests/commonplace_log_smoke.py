@@ -24,6 +24,7 @@ add('three','Done task','tasks',{'type':'task','status':'done','completedOn':tod
 add('memory-note','A memory','memories',{'type':'memory'},'I remember.')
 add('idea-note','An idea','ideas',{'type':'idea','links':[{'dest':'Garden plans','label':'Garden plans'}]},'[[Garden plans]]')
 add('garden','Garden plans','journal',{'type':'note'},'Plant list.')
+add('matching-note','Green glazed bowl','journal',{'type':'note'},'My glaze notes.')
 add('project','Pottery project','projects',{'type':'project','status':'active','cover':'10 Attachments/First.png'},'An original project.')
 media=[{'id':'photoA','name':'First.png','path':'10 Attachments/First.png','mimeType':'image/png','modifiedTime':stamp,'version':'1','size':68},{'id':'photoB','name':'Second.png','path':'10 Attachments/Second.png','mimeType':'image/png','modifiedTime':stamp,'version':'1','size':68}]
 png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/8L8AAAAASUVORK5CYII=')
@@ -52,11 +53,11 @@ try{
   await wait(()=>document.querySelector('#attachment-preview img')?.naturalWidth>0);
   check(getComputedStyle($('attachment-list')).display==='none','no redundant listing in photo viewer');
   $('attachments-close').click();
-  $('photo-search-toggle').click();
-  await wait(()=>$('photo-search-status').textContent.includes('2 of 2'));
-  $('photo-search-query').value='green glazed bowl';
-  $('photo-search-form').requestSubmit();
-  await wait(()=>$('photo-search-status').textContent.includes('Visual and text matches')&&$('cabinet-grid').querySelectorAll('.contact-item').length===1);
+  check(!document.getElementById('photo-search-query'),'no duplicate search box');
+  const search=$('cabinet-search');search.value='green glazed bowl';search.dispatchEvent(new Event('input'));
+  check($('cabinet-grid').textContent.includes('Green glazed bowl'),'immediate note title match');
+  await wait(()=>$('photo-search-status').textContent.includes('Photo contents included')&&$('cabinet-grid').querySelectorAll('.contact-item').length===1);
+  check($('cabinet-grid').textContent.includes('Green glazed bowl'),'note retained alongside visual result');
   check(document.querySelector('#cabinet-grid img').src.includes('photoB'),'visual search rank and filter');
   document.querySelector('#cabinet-grid .contact-item').click();
   const detail=document.querySelector('#attachment-preview .photo-ai-details');
@@ -70,7 +71,10 @@ try{
   $('photo-search-clear').click();
   await wait(()=>$('cabinet-grid').querySelectorAll('.contact-item').length===2);
   check(document.documentElement.scrollWidth<=innerWidth,'photo search horizontal overflow');
-  $('photo-search-toggle').click();
+  search.value='green glazed bowl';search.dispatchEvent(new Event('input'));
+  [...$('cabinet-filters').querySelectorAll('button')].find(b=>b.dataset.filter==='note').click();
+  await wait(()=>$('cabinet-grid').textContent.includes('Green glazed bowl')&&!$('cabinet-grid').querySelector('.contact-item'));
+  check($('photo-search-controls').hidden,'notes-only filter has no photo status');
   (innerWidth<=740?$('mobile-studio'):$('studio-nav')).click();
   await wait(()=>!$('studio-view').hidden&&$('studio-log').textContent.includes('A memory'));
   $('studio-today-link').click();

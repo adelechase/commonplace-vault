@@ -6,7 +6,7 @@ import {buildCapture,captureFolder,TYPES,projectKind,buildProjectTemplate,buildN
 import {dailyCandidates,summarize,dashboard,renderToday,dateString,localNoteLinks,renderMarginThreads,folderNoteCounts} from './today.js';
 import {createAttachmentUI} from './attachment-ui.js?v=24';
 import {fileType,previewKind,attachmentLink,validName,MAX_ATTACHMENT,formatSize} from './attachments.js';
-import {renderStudio,renderCabinet,renderJournal,noteExcerpt,logPhoto,renderStudioWeek} from './studio.js?v=24';
+import {renderStudio,renderCabinet,renderJournal,noteExcerpt,logPhoto,renderStudioWeek} from './studio.js?v=25';
 import {makePhotoCaption,resetPhotoMetadata,setPhotoAddressEnabled} from './photo-metadata.js';
 
 const $=id=>document.getElementById(id);
@@ -165,9 +165,9 @@ function visibleNotes(){
   return [...state.entries.values()].filter(f=>isNote(f)&&(!hidden||!withinFolder(f.id,hidden.id))&&(!archive||!withinFolder(f.id,archive.id))&&!(/^template\s*-/i.test(f.name)));
 }
 function openCollection(id){
-  resetPhotoSearch();
   if(!state.store||state.loading||state.saving)return;
   if(!allowDiscard())return;
+  resetPhotoSearch();
   state.note=null;source.value='';goFolder(id);openSidebar();setView('cabinet-view');
   $('cabinet-search').value=state.entries.get(id)?.name||'';cabinetFilter='note';cabinetLimit=18;
   markFilter();ensureIndex().catch(()=>{});ensureMedia();renderCreative();
@@ -185,8 +185,8 @@ function renderCreative(){
     renderToday($('today-content'),data,dateString(),id=>openNote(id),{media:mediaList,includePhotos:true,makePhoto:f=>logPhoto(f,mediaURL),onMedia:openMedia,onLink:followLink,onTask:()=>captureDialog('task'),loading:!todayState?.files||todayState.running});
   }
   if(!$('cabinet-view').hidden){
-    $('photo-search-controls').hidden=state.demo||typeof state.store?.call!=='function';
-    renderCabinet({notes:visibleNotes(),media:mediaList,filter:cabinetFilter,query:photoSearchActive&&photoSearchResults!==null?'':$('cabinet-search').value,aiResults:photoSearchActive?photoSearchResults:null,sort:$('cabinet-sort').value,limit:cabinetLimit,ready:indexReady,mediaLoaded:mediaLoaded||!!mediaError,partial:mediaPartial,onNote:id=>openNote(id),onMedia:openMedia,url:mediaURL,path,layout:cabinetLayout,size:cabinetSize,preview:notePreview});
+    updateSearchControls();
+    renderCabinet({notes:visibleNotes(),media:mediaList,filter:cabinetFilter,query:$('cabinet-search').value,aiResults:photoSearchResults,similarOnly:photoSearchSimilar,sort:$('cabinet-sort').value,limit:cabinetLimit,ready:indexReady,mediaLoaded:mediaLoaded||!!mediaError,partial:mediaPartial,onNote:id=>openNote(id),onMedia:openMedia,url:mediaURL,path,layout:cabinetLayout,size:cabinetSize,preview:notePreview});
     if(mediaError)$('cabinet-status').textContent+=' · Attachments could not load. Refresh to retry.';
   }
   if(!$('journal-view').hidden){
@@ -206,7 +206,7 @@ function showCabinet(focus=false,filter='all'){
   if(!state.store||state.loading||state.saving||!allowDiscard())return false;
   resetPhotoSearch();
   state.note=null;source.value='';setView('cabinet-view');closeSidebar();cabinetFilter=filter;cabinetLimit=18;$('cabinet-search').value='';markFilter();
-  ensureIndex().then(renderCreative).catch(()=>{$('cabinet-status').textContent='Vault index unavailable. Refresh to retry.'});ensureMedia();renderCreative();if(focus)$('cabinet-search').focus();return true;
+  ensureIndex().then(renderCreative).catch(()=>{$('cabinet-status').textContent='Vault index unavailable. Refresh to retry.'});ensureMedia();renderCreative();if(focus)$('cabinet-search').focus();if(filter==='photo')getPhotoStatus();return true;
 }
 function showJournal(){
   if(!state.store||state.loading||state.saving||!allowDiscard())return;
@@ -753,51 +753,77 @@ $('studio-today-link').onclick=()=>showToday();$('studio-library-link').onclick=
 $('studio-projects-link').onclick=()=>{const root=namedRoot(['05 Projects','Projects']);if(root)openCollection(root.id);else showCabinet(false,'note')};
 $('studio-upload').onclick=()=>attachmentUI.open();$('studio-capture').onclick=captureDialog;
 $('cabinet-upload').onclick=()=>attachmentUI.open();
-let photoSearchActive=false,photoSearchResults=null,photoSearchSerial=0;
+let photoSearchResults=null,photoSearchSerial=0,photoSearchTimer=null,photoSearchSimilar=false,photoSearchKey='',photoSearchPending=false;
+const photoSearchCache=new Map();
+function canSearchPhotos(){return !state.demo&&typeof state.store?.call==='function'&&(cabinetFilter==='all'||cabinetFilter==='photo');}
+function updateSearchControls(){
+  const enabled=canSearchPhotos(),showIndex=enabled&&cabinetFilter==='photo',hasStatus=!!$('photo-search-status').textContent;
+  $('photo-search-controls').hidden=!(enabled&&(hasStatus||showIndex||photoSearchSimilar));
+  $('photo-index-now').hidden=!showIndex;
+  $('photo-search-clear').hidden=!photoSearchSimilar;
+}
 function resetPhotoSearch(){
-  photoSearchSerial++;photoSearchActive=false;photoSearchResults=null;
-  $('photo-search-toggle').setAttribute('aria-pressed','false');
-  $('photo-search-form').hidden=true;$('photo-index-now').hidden=true;
-  $('photo-search-query').value='';$('photo-search-status').textContent='';
+  photoSearchSerial++;clearTimeout(photoSearchTimer);photoSearchTimer=null;photoSearchResults=null;photoSearchSimilar=false;photoSearchKey='';photoSearchPending=false;photoSearchCache.clear();
+  $('photo-search-status').textContent='';updateSearchControls();
 }
 function indexSummary(r){
   return r.configured===false?'Photo indexing is not configured.':r.indexed+' of '+r.total+' photos indexed'+(r.pending?' · '+r.pending+' pending':'')+(r.skipped?' · '+r.skipped+' unsupported or too large':'')+(r.partial?' · Partial library listing':'')+(r.lastError?' · '+r.lastError:'');
 }
 async function getPhotoStatus(force=false){
-  if(!photoSearchActive||!state.store?.call)return;
+  if(!canSearchPhotos())return;
   const store=state.store,serial=photoSearchSerial;
   $('photo-index-now').disabled=true;
-  try{const r=await store.call(force?'photo-ai-now':'photo-ai-status',{});if(serial===photoSearchSerial&&store===state.store)$('photo-search-status').textContent=indexSummary(r);}
-  catch(e){if(serial===photoSearchSerial)$('photo-search-status').textContent=e.message;}
+  if(force){$('photo-search-status').textContent='Indexing photos…';updateSearchControls();}
+  try{const r=await store.call(force?'photo-ai-now':'photo-ai-status',{});if(serial===photoSearchSerial&&store===state.store&&!photoSearchPending){
+    if(force)photoSearchCache.clear();
+    if(force&&$('cabinet-search').value.trim()){startUnifiedSearch(true);return;}
+    $('photo-search-status').textContent=indexSummary(r);updateSearchControls();
+  }}
+  catch(e){if(serial===photoSearchSerial&&!photoSearchPending){$('photo-search-status').textContent=e.message;updateSearchControls();}}
   finally{$('photo-index-now').disabled=false;}
 }
-function activatePhotoSearch(){
-  photoSearchActive=true;cabinetFilter='photo';markFilter();cabinetLimit=18;$('cabinet-search').value='';
-  $('photo-search-toggle').setAttribute('aria-pressed','true');$('photo-search-form').hidden=false;$('photo-index-now').hidden=false;renderCreative();
+function applyPhotoMatches(result,photo){
+  photoSearchResults=result.results||[];photoSearchPending=false;cabinetLimit=18;
+  $('photo-search-status').textContent=(photo?'Similar photographs':result.visual?'Photo contents included':'Photo text included')+' · '+indexSummary(result);
+  renderCreative();
 }
 async function searchPhotoContents(photo=null){
-  const store=state.store,query=$('photo-search-query').value.trim();
-  if(!store?.call||(!query&&!photo))return;
-  const serial=++photoSearchSerial;photoSearchResults=[];renderCreative();
-  $('photo-search-status').textContent=photo?'Finding similar photographs…':'Searching photo contents…';
+  clearTimeout(photoSearchTimer);photoSearchTimer=null;
+  const store=state.store,query=$('cabinet-search').value.trim();
+  if(!canSearchPhotos()||(!query&&!photo))return;
+  const serial=++photoSearchSerial,key=query.toLowerCase();
+  photoSearchKey=key;photoSearchPending=true;
+  const cached=!photo&&photoSearchCache.get(key);
+  if(cached&&Date.now()-cached.at<45000){applyPhotoMatches(cached.data,false);return;}
+  $('photo-search-status').textContent=photo?'Finding similar photographs…':'Searching photo contents…';updateSearchControls();
   try{
     const r=await store.call('photo-ai-search',photo?{photo:{id:photo.id,version:String(photo.version)}}:{query});
     if(serial!==photoSearchSerial||store!==state.store)return;
-    photoSearchResults=r.results||[];cabinetLimit=18;renderCreative();
-    $('photo-search-status').textContent=(photo?'Similar photographs':r.visual?'Visual and text matches':'Text matches only')+' · '+indexSummary(r);
-  }catch(e){if(serial===photoSearchSerial){photoSearchResults=[];renderCreative();$('photo-search-status').textContent=e.message;}}
+    if(!photo){photoSearchCache.set(key,{at:Date.now(),data:r});if(photoSearchCache.size>12)photoSearchCache.delete(photoSearchCache.keys().next().value);}
+    applyPhotoMatches(r,!!photo);
+  }catch(e){if(serial===photoSearchSerial){photoSearchResults=null;photoSearchPending=false;$('photo-search-status').textContent=photo?e.message:'Photo contents unavailable; filename and note matches are still shown.';renderCreative();}}
+}
+function startUnifiedSearch(immediate=false){
+  const query=$('cabinet-search').value.trim();
+  const key=query.toLowerCase();
+  // File/title matches appear immediately, without waiting for AI, and filters
+  // continue to work. Invalidate an older query before debouncing the new one.
+  photoSearchSerial++;clearTimeout(photoSearchTimer);photoSearchTimer=null;photoSearchResults=null;photoSearchSimilar=false;photoSearchKey=key;photoSearchPending=false;cabinetLimit=18;
+  const search=canSearchPhotos()&&query.length>0;
+  $('photo-search-status').textContent=search?'Searching photo contents…':'';
+  renderCreative();
+  if(search){
+    if(immediate)searchPhotoContents();else photoSearchTimer=setTimeout(()=>searchPhotoContents(),850);
+  }else if(canSearchPhotos()&&cabinetFilter==='photo')getPhotoStatus();
 }
 function similarPhotos(photo){
-  attachmentUI.close(true);if(!showCabinet(false,'photo'))return;activatePhotoSearch();searchPhotoContents(photo);
+  attachmentUI.close(true);if(!showCabinet(false,'photo'))return;
+  photoSearchSimilar=true;photoSearchResults=[];searchPhotoContents(photo);renderCreative();
 }
-$('photo-search-toggle').onclick=()=>{
-  if(photoSearchActive){resetPhotoSearch();renderCreative();return}
-  activatePhotoSearch();getPhotoStatus();$('photo-search-query').focus();
-};
 $('photo-index-now').onclick=()=>getPhotoStatus(true);
-$('photo-search-form').onsubmit=e=>{e.preventDefault();searchPhotoContents()};
-$('photo-search-clear').onclick=()=>{photoSearchSerial++;photoSearchResults=null;$('photo-search-query').value='';renderCreative();getPhotoStatus();};
-$('cabinet-search').oninput=()=>{if(photoSearchActive)resetPhotoSearch();cabinetLimit=18;renderCreative()};
+$('photo-search-clear').onclick=()=>{$('cabinet-search').value='';startUnifiedSearch(true);};
+$('cabinet-search').oninput=()=>startUnifiedSearch();
+$('cabinet-search').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!(photoSearchPending&&photoSearchKey===$('cabinet-search').value.trim().toLowerCase()))startUnifiedSearch(true)}};
 $('cabinet-sort').onchange=()=>{cabinetLimit=18;renderCreative()};
 $('cabinet-more').onclick=()=>{cabinetLimit+=18;renderCreative()};
 function setCabinetLayout(layout){
@@ -807,7 +833,7 @@ $('cabinet-grid-view').onclick=()=>setCabinetLayout('gallery');
 $('cabinet-list-view').onclick=()=>setCabinetLayout('list');
 $('cabinet-size').oninput=()=>{cabinetSize=$('cabinet-size').value;renderCreative()};
 $('journal-more').onclick=()=>{journalLimit+=12;renderCreative()};
-for(const b of $('cabinet-filters').querySelectorAll('button'))b.onclick=()=>{if(photoSearchActive&&b.dataset.filter!=='photo')resetPhotoSearch();cabinetFilter=b.dataset.filter;cabinetLimit=18;markFilter();renderCreative()};
+for(const b of $('cabinet-filters').querySelectorAll('button'))b.onclick=()=>{cabinetFilter=b.dataset.filter;markFilter();startUnifiedSearch(true)};
 $('journal-new').onclick=()=>{const root=journalRoot();if(root)startNoteDraft(root.id)};
 $('editor-new').onclick=()=>startNoteDraft(state.note?.file.parents?.[0]||state.folder);
 $('mobile-settings').onclick=connectionDialog;$('mobile-refresh').onclick=refresh;
