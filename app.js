@@ -767,7 +767,7 @@ function resetPhotoSearch(){
   $('photo-search-status').textContent='';updateSearchControls();
 }
 function indexSummary(r){
-  return r.configured===false?'Photo indexing is not configured.':r.indexed+' of '+r.total+' photos indexed'+(r.pending?' · '+r.pending+' pending':'')+(r.skipped?' · '+r.skipped+' unsupported or too large':'')+(r.partial?' · Partial library listing':'')+(r.lastError?' · '+r.lastError:'');
+  return r.configured===false?'Photo indexing is not configured.':(r.visualIndexed>r.indexed?r.visualIndexed+' visual matches indexed · ':'')+r.indexed+' of '+r.total+' photos fully indexed'+(r.pending?' · '+r.pending+' pending':'')+(r.skipped?' · '+r.skipped+' unsupported or too large':'')+(r.partial?' · Partial library listing':'')+(r.lastError?' · '+r.lastError:'');
 }
 async function getPhotoStatus(force=false){
   if(!canSearchPhotos())return;

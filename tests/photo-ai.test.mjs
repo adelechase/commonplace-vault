@@ -22,7 +22,7 @@ test('backfill creates private versioned records, no repeat inference, correctio
   const db=storage(),a={id:'photo123456789',version:'one',name:'test.jpg',path:'10 Attachments/test.jpg',size:jpeg.length},b={...a,id:'photo223456789',name:'test2.jpg',path:'10 Attachments/test2.jpg'},unsupported={...a,id:'photo323456789',name:'test.heic'};
   let files=[a,b,unsupported],calls=0;
   const openDrive=async()=>({async listAttachments(){return {files,partial:false}},async downloadAttachment(id){return {file:files.find(f=>f.id===id),response:new Response(jpeg)}}});
-  const ai={async run(model,body){calls++;if(body.image){assert.equal(body.image,'data:image/jpeg;base64,'+plain.toString('base64'));return {answer:JSON.stringify({description:'Green ceramic bowl',ocr:'GLAZE 27',tags:['pottery']})}};return {data:[{embedding:vector(0)}]}}};
+  const ai={async run(model,body){calls++;if(model.includes('gemma-4-')){assert.equal(body.messages[0].content[0].image_url.url,'data:image/jpeg;base64,'+plain.toString('base64'));assert.equal(body.store,false);return {choices:[{message:{content:JSON.stringify({description:'Green ceramic bowl',ocr:'GLAZE 27',tags:['pottery']})}}]}};return {data:[{embedding:vector(0)}]}}};
   const cfg={storage:db,ai,openDrive,force:true,resolveLocation:async()=> 'Columbia'};
   let r=await syncPhotos(cfg);assert.equal(r.indexed,2);assert.equal(r.skipped,1);assert.equal(calls,4);
   r=await syncPhotos(cfg);assert.equal(calls,4);
