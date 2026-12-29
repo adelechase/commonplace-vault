@@ -82,3 +82,7 @@ The browser smoke test in `tests/smoke.py` requires Python Playwright and workin
 - Google Drive scopes: https://developers.google.com/workspace/drive/api/guides/api-specific-auth
 - Drive uploads: https://developers.google.com/workspace/drive/api/guides/manage-uploads
 - Obsidian vault file storage: https://obsidian.md/help/How%20Obsidian%20stores%20data
+
+### Photo address lookup (optional server configuration)
+
+Commonplace can automatically reverse-geocode embedded GPS after a visible photo and its EXIF caption have loaded. It does not use the device's live location or send photographs, filenames, or notes to Geoapify. To enable it, create a free Geoapify API key and configure it as the **GEOAPIFY_API_KEY** secret on the production Cloudflare Worker (never in the repository or client). Only the authenticated owner can call the lookup. Up to 1,000 new requests per UTC day are permitted; successful results are reused across devices from the private D1 database with HMAC coordinate keys and AES-GCM encrypted values. Missing matches retry after a day, provider failures leave the EXIF location intact. Addresses are labeled "Near" because GPS-to-address matching is approximate. Geoapify and its underlying map sources are credited in the interface.

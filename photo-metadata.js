@@ -1,5 +1,5 @@
 // Read only capture metadata from the user's own photographs, in the browser.
-// No reverse-geocoding service, no persistent metadata cache, no EXIF markup insertion.
+// The authenticated server may resolve GPS into addresses, never EXIF markup insertion.
 const infoText=tag=>{
   const value=typeof tag==='string'?tag:tag?.description;
   return typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120):'';
@@ -29,7 +29,7 @@ export function formatCaptureTags(tags={}){
   const lat=gps.Latitude,lon=gps.Longitude;
   const coords=typeof lat==='number'&&typeof lon==='number'&&Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180?
     Math.abs(lat).toFixed(4)+'° '+(lat<0?'S':'N')+', '+Math.abs(lon).toFixed(4)+'° '+(lon<0?'W':'E'):'';
-  return {date:capture?.date||'',time:capture?.time||'',offset:offsetLabel(infoText(exif.OffsetTimeOriginal)||capture?.offset),location:place||coords};
+  return {date:capture?.date||'',time:capture?.time||'',offset:offsetLabel(infoText(exif.OffsetTimeOriginal)||capture?.offset),location:place||coords,...(coords?{coordinates:{lat,lon}}:{})};
 }
 export async function parseCaptureBytes(bytes){
   try{const {readCaptureTags}=await import('./photo-parser.js');return formatCaptureTags(await readCaptureTags(bytes));}
@@ -39,8 +39,39 @@ const HEADER_BYTES=512*1024,MAX_FULL=8*1024*1024;
 const supported=/\.(?:jpe?g|png|heic|heif|avif|webp|tiff?)$/i;
 const cache=new Map();let active=0,generation=0;const pending=[],controllers=new Set(),observed=new Map();
 let watcher=null,removalWatcher=null,pumpTimer=null,idleHandle=null;
+let addressEnabled=false,addressActive=false,addressTimer=null;
+const addresses=new Map(),addressQueue=[];
+export function setPhotoAddressEnabled(enabled){addressEnabled=enabled===true;}
+async function getAddress(coords,signal){
+  const r=await fetch('/api/photo-location',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',priority:'low',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(coords)});
+  if(!r.ok)return null;
+  const data=await r.json();
+  if(data.enabled===false)addressEnabled=false;
+  return data.enabled===true&&typeof data.address==='string'&&data.address?data:null;
+}
+function pumpAddress(){
+  if(addressActive||addressTimer!==null||!addressQueue.length)return;
+  addressTimer=setTimeout(()=>{
+    addressTimer=null;
+    if(visiblePhotosPending()){pumpAddress();return;}
+    const task=addressQueue.shift();
+    if(task.generation!==generation||!addressEnabled){task.resolve(null);pumpAddress();return;}
+    const abort=new AbortController();controllers.add(abort);addressActive=true;
+    getAddress(task.coords,abort.signal).then(task.resolve,()=>task.resolve(null)).finally(()=>{controllers.delete(abort);addressActive=false;pumpAddress()});
+  },200);
+}
+function lookupAddress(coords){
+  if(!addressEnabled||!coords)return Promise.resolve(null);
+  const k=JSON.stringify(coords);
+  if(!addresses.has(k)){
+    const promise=new Promise(resolve=>{addressQueue.push({coords,generation,resolve});pumpAddress()});
+    addresses.set(k,promise);
+    if(addresses.size>256)addresses.delete(addresses.keys().next().value);
+  }
+  return addresses.get(k);
+}
 export function resetPhotoMetadata(){
-  generation++;clearTimeout(pumpTimer);pumpTimer=null;if(idleHandle!==null&&typeof cancelIdleCallback==='function')cancelIdleCallback(idleHandle);idleHandle=null;cache.clear();watcher?.disconnect();removalWatcher?.disconnect();watcher=null;removalWatcher=null;observed.clear();
+  generation++;addressEnabled=false;addresses.clear();clearTimeout(addressTimer);addressTimer=null;for(const task of addressQueue.splice(0))task.resolve(null);const credit=document.getElementById('address-credit');if(credit)credit.hidden=true;clearTimeout(pumpTimer);pumpTimer=null;if(idleHandle!==null&&typeof cancelIdleCallback==='function')cancelIdleCallback(idleHandle);idleHandle=null;cache.clear();watcher?.disconnect();removalWatcher?.disconnect();watcher=null;removalWatcher=null;observed.clear();
   for(const task of pending.splice(0))task.resolve(null);
   for(const abort of controllers)abort.abort();
 }
@@ -77,7 +108,7 @@ async function detailsFor(file,href,signal){
     const full=await fetchBounded(url.href,MAX_FULL,signal,false);
     if(full){
       const more=await parseCaptureBytes(full);
-      data={date:more.date||data.date,time:more.time||data.time,offset:more.offset||data.offset,location:more.location||data.location};
+      data={date:more.date||data.date,time:more.time||data.time,offset:more.offset||data.offset,location:more.location||data.location,coordinates:more.coordinates||data.coordinates};
     }
   }
   return data;
@@ -138,6 +169,14 @@ export function makePhotoCaption(file,href,cls='photo-caption'){
     const date=document.createElement('span');date.className='photo-date';date.textContent=!data?'Capture date/time unavailable':data.date?(data.date+(data.time?' · '+data.time+(data.offset?' '+data.offset:''):' · Time not recorded')):'Date and time not recorded';
     const location=document.createElement('span');location.className='photo-location';location.textContent=!data?'Location unavailable':data.location||'Location not recorded';
     caption.replaceChildren(date,location);
+    // Render the EXIF caption first; address resolution has its own background
+    // queue, so a slow provider never blocks the photo or other date captions.
+    if(data?.coordinates&&addressEnabled)lookupAddress(data.coordinates).then(result=>{
+      if(!result||!caption.isConnected||token!==generation)return;
+      location.textContent='Near '+result.address;
+      const source=document.createElement('small');source.className='address-source';source.textContent=result.attribution||'© OpenStreetMap contributors';caption.append(source);
+      const credit=document.getElementById('address-credit');if(credit)credit.hidden=false;
+    });
   });
   // Read only visible photo captions, never eagerly scan the entire vault.
   if(typeof IntersectionObserver==='function'){

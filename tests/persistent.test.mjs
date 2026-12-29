@@ -15,6 +15,7 @@ function bind(sql,params=[]){return {bind(...args){return bind(sql,args)},async 
 const env={APP_ORIGIN:origin,SESSION_KEY:'9a'.repeat(32),GOOGLE_CLIENT_ID:'example.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'test-client-secret',OWNER_EMAIL:owner,VAULT_ID:root,DB:{prepare:sql=>bind(sql)},ASSETS:{fetch:()=>new Response('public shell')}};
 let now=Date.now(), refreshed=0, revoked=false, text='Original', version='1', verifierSeen='';
 const originalNow=Date.now,originalFetch=globalThis.fetch;
+let addressCalls=0;
 let createdBody='', createdMeta=null, createCount=0, uploaded=null;
 const rootFile={id:root,name:'Vault',mimeType:'application/vnd.google-apps.folder',capabilities:{canEdit:true},version:'1',trashed:false};
 const noteFile=()=>({id:note,name:'Note.md',mimeType:'text/markdown',parents:[root],version,capabilities:{canEdit:true},trashed:false,size:text.length.toString()});
@@ -32,6 +33,11 @@ globalThis.fetch=async(input,opts={})=>{
     return revoked?j({error:'invalid_grant'},400):j({access_token:'TEST_ACCESS_NEW',expires_in:3600});
   }
   if(url.hostname==='openidconnect.googleapis.com')return j({email:owner,email_verified:true,sub:'stable-sub'});
+  if(url.hostname==='api.geoapify.com'){
+    addressCalls++;assert.equal(url.searchParams.get('apiKey'),'test-geo-key');
+    assert.equal(url.searchParams.get('lat'),'23.5');assert.equal(url.searchParams.get('lon'),'-45.25');
+    return j({results:[{formatted:'123 Example Street, Example City',distance:12,datasource:{attribution:'Example map attribution'}}]});
+  }
   assert.equal(url.hostname,'www.googleapis.com');
   const id=url.pathname.split('/').at(-1);
   if(id===root)return j(rootFile);
@@ -137,6 +143,21 @@ test('OAuth, refresh, private sessions, vault isolation, save conflict, and logo
     assert.equal(listing.status,200);
     assert.deepEqual((await listing.json()).files.map(f=>f.path),['10 Attachments/Photos/Cover.png']);
     assert.equal((await request('/api/attachment-content?id='+media)).status,401);
+    const coords={lat:23.5,lon:-45.25};
+    assert.equal((await request('/api/photo-location',{method:'POST',body:coords})).status,401);
+    const geo=body=>request('/api/photo-location',{method:'POST',cookie:first,body});
+    assert.deepEqual(await (await geo(coords)).json(),{enabled:false});
+    env.GEOAPIFY_API_KEY='test-geo-key';
+    assert.equal((await request('/api/photo-location',{method:'POST',cookie:first,body:coords,requestOrigin:'https://evil.test'})).status,403);
+    assert.equal((await geo({lat:999,lon:0})).status,400);
+    const resolved=await (await geo(coords)).json();
+    assert.equal(resolved.address,'123 Example Street, Example City');assert.equal(resolved.cached,false);
+    const reused=await (await request('/api/photo-location',{method:'POST',cookie:second,body:coords})).json();
+    assert.equal(reused.address,resolved.address);assert.equal(reused.cached,true);assert.equal(addressCalls,1);
+    const row=db.prepare('SELECT * FROM photo_addresses').get();
+    assert(!JSON.stringify(row).includes('Example Street')&&!JSON.stringify(row).includes('23.5'));
+    delete env.GEOAPIFY_API_KEY;
+
     assert.equal((await request('/api/attachment-content?id='+media,{cookie:first,site:'cross-site'})).status,403);
     assert((await request('/api/attachment-content?id='+nonattachment,{cookie:first})).status>=400);
     const downloaded=await request('/api/attachment-content?id='+media,{cookie:first});

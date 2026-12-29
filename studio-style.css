@@ -1034,3 +1034,12 @@ dialog h2{font-size:28px;line-height:1.15}
 @media(max-width:740px){
  .topbar .control-sticker,.mobile-only .control-sticker{width:29px;height:29px;flex-basis:29px}
 }
+
+/* The illustrated plus is the button face; retain its full touch area. */
+.topbar .capture-top,.plus-button,#today-capture,#mobile-capture{
+  background:transparent;border-color:transparent;box-shadow:none;color:var(--ink);
+}
+.topbar .capture-top:hover:not(:disabled),.plus-button:hover:not(:disabled),#today-capture:hover:not(:disabled),#mobile-capture:hover:not(:disabled){background:transparent;border-color:transparent;box-shadow:none;color:var(--accent)}
+.address-credit{font-size:11px;color:var(--muted);margin:24px 0 0}
+.address-credit a{color:inherit;text-decoration:underline}
+.photo-details .address-source{font-size:10px;opacity:.85;line-height:1.2}

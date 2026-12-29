@@ -7,7 +7,7 @@ import {candidates,summarize,dashboard,renderToday,dateString} from './today.js'
 import {createAttachmentUI} from './attachment-ui.js';
 import {fileType,previewKind,attachmentLink,validName,MAX_ATTACHMENT,formatSize} from './attachments.js';
 import {renderStudio,renderCabinet,renderJournal,noteExcerpt} from './studio.js';
-import {makePhotoCaption,resetPhotoMetadata} from './photo-metadata.js';
+import {makePhotoCaption,resetPhotoMetadata,setPhotoAddressEnabled} from './photo-metadata.js';
 
 const $=id=>document.getElementById(id);
 const state={store:null,entries:new Map(),folder:null,note:null,saving:false,loading:false,mode:'read',demo:false,serial:0};
@@ -396,7 +396,7 @@ async function refresh(){
 async function activate(store,demo){
   const list=await store.index(!demo); // Only root and direct children on the critical path.
   state.store?.disconnect();
-  state.store=store;sessionLost=false;resetIndex(demo);folderReady.add(store.root);state.entries=list;state.demo=demo;state.folder=store.root;state.note=null;source.value='';$('search').value='';
+  state.store=store;sessionLost=false;resetIndex(demo);setPhotoAddressEnabled(!demo&&store.addressLookup===true);folderReady.add(store.root);state.entries=list;state.demo=demo;state.folder=store.root;state.note=null;source.value='';$('search').value='';
   $('connection').textContent=demo?'Sample vault':(state.provider||'Google Drive')+' connected';
   setView('welcome');
   $('welcome').querySelector('.eyebrow').textContent=demo?'SAMPLE DATA':(state.provider||'Google Drive').toUpperCase()+' CONNECTED';
@@ -435,7 +435,7 @@ async function restoreSession(){
   try{
     const status=await sessionStatus();
     state.provider=status.provider;
-    if(status.connected){await activate(new SessionDrive(status.root,lostSession),false)}
+    if(status.connected){const store=new SessionDrive(status.root,lostSession);store.addressLookup=status.addressLookup===true;await activate(store,false)}
   }catch(e){$('connection').textContent='Connection unavailable';toast(e.message,true)}
   finally{busy(false)}
   if(state.store&&!state.demo)showToday(true,'studio-view');

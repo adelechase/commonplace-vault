@@ -25,6 +25,7 @@ test('extract EXIF original capture date/time, original offset and signed coordi
  assert.match(actual.time,/1:27|13:27/);
  assert.equal(actual.offset,'UTC-05:00');
  assert.equal(actual.location,'23.5000° N, 45.2500° W');
+ assert.deepEqual(actual.coordinates,{lat:23.5,lon:-45.25});
 });
 test('prefer an embedded human-readable place, preserve capture local time, ignore modifications',()=>{
  const v=formatCaptureTags({exif:{DateTimeOriginal:{description:'2025:08:12 18:20:30'},DateTime:{description:'2026:12:01 00:00:00'}},iptc:{City:{description:'Example City'},'Province/State':{description:'Example State'}},gps:{Latitude:1,Longitude:2}});

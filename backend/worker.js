@@ -223,7 +223,61 @@ async function mediaResponse(req,env,s,url){
   headers.append('Set-Cookie',await touch(env,s));
   return new Response(response.body,{status:response.status,headers});
 }
-const POST_PATHS=new Set(['/auth/start','/api/index','/api/folder','/api/today','/api/read','/api/save','/api/create','/api/logout','/api/attachments','/api/attachment-upload']);
+// Reverse geocoding is owner-authenticated. The lookup receives only GPS
+// coordinates, never an image, filename, account, or note. Database keys are
+// HMACs and cached addresses are encrypted with the existing session key.
+let addressSchema;
+const addressInFlight=new Map();
+async function addressKey(env,lat,lon){
+  const raw=Uint8Array.from(env.SESSION_KEY.match(/../g),x=>parseInt(x,16));
+  const secret=await crypto.subtle.importKey('raw',raw,{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return base64url(new Uint8Array(await crypto.subtle.sign('HMAC',secret,encoder.encode('photo-address:v1:'+lat.toFixed(6)+','+lon.toFixed(6)))));
+}
+const addressText=(value,max=300)=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):'';
+async function reverseAddress(req,env){
+  const {lat,lon}=await jsonBody(req);
+  if(typeof lat!=='number'||typeof lon!=='number'||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)fail(400,'Invalid photograph coordinates.');
+  if(!env.GEOAPIFY_API_KEY)return {enabled:false};
+  if(!addressSchema)addressSchema=Promise.all([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS photo_addresses (id TEXT PRIMARY KEY, result TEXT NOT NULL, expires INTEGER NOT NULL)').run(),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS photo_address_quota (day TEXT PRIMARY KEY, total INTEGER NOT NULL)').run()
+  ]).catch(e=>{addressSchema=null;throw e});
+  await addressSchema;
+  const id=await addressKey(env,lat,lon),aad='photo-address:'+id;
+  const saved=await env.DB.prepare('SELECT result,expires FROM photo_addresses WHERE id=?').bind(id).first();
+  if(saved&&saved.expires>clock()){
+    try{return {...await unseal(env,saved.result,aad),cached:true}}catch{/* key rotation or corrupted cache; resolve again */}
+  }
+  if(addressInFlight.has(id))return addressInFlight.get(id);
+  const lookup=async()=>{
+    const day=new Date().toISOString().slice(0,10);
+    const quota=await env.DB.prepare('INSERT INTO photo_address_quota (day,total) VALUES (?,1) ON CONFLICT(day) DO UPDATE SET total=total+1 WHERE total<1000').bind(day).run();
+    if(!quota.meta.changes)fail(429,'Daily address lookup limit reached.');
+    const url=new URL('https://api.geoapify.com/v1/geocode/reverse');
+    url.search=new URLSearchParams({lat:String(lat),lon:String(lon),limit:'1',format:'json',apiKey:env.GEOAPIFY_API_KEY}).toString();
+    let response,result;
+    try{
+      response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(7000)});
+      if(!response.ok)fail(503,'Address lookup is unavailable. Coordinates are still available.');
+      const body=await response.json();
+      if(!Array.isArray(body.results))fail(503,'Address lookup is unavailable.');
+      const candidate=body.results[0];
+      // A nearby address is not proof that the photo was taken at that house.
+      // Use a street/locality fallback for an unexpectedly distant match.
+      const distant=Number.isFinite(candidate?.distance)&&candidate.distance>100;
+      const address=distant?[candidate?.street,candidate?.city||candidate?.town||candidate?.village,candidate?.state,candidate?.country].map(x=>addressText(x,100)).filter(Boolean).join(', '):addressText(candidate?.formatted);
+      result={enabled:true,address,attribution:addressText(candidate?.datasource?.attribution,200)||'© OpenStreetMap contributors'};
+    }catch(e){if(e instanceof Problem)throw e;fail(503,'Address lookup is unavailable. Coordinates are still available.')}
+    // Successful addresses remain reusable across signed-in devices; a missed
+    // match is retried after a day. Transient failures are never stored.
+    const expires=result.address?253402300799:clock()+DAY;
+    await env.DB.prepare('INSERT INTO photo_addresses (id,result,expires) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET result=excluded.result,expires=excluded.expires').bind(id,await seal(env,result,aad),expires).run();
+    return {...result,cached:false};
+  };
+  const promise=lookup().finally(()=>addressInFlight.delete(id));addressInFlight.set(id,promise);
+  return promise;
+}
+const POST_PATHS=new Set(['/auth/start','/api/index','/api/folder','/api/today','/api/read','/api/save','/api/create','/api/logout','/api/attachments','/api/attachment-upload','/api/photo-location']);
 async function backendFetch(req,env){
   const url=new URL(req.url), path=url.pathname;
   if(!path.startsWith('/api/')&&!path.startsWith('/auth/'))return env.ASSETS.fetch(req);
@@ -242,7 +296,7 @@ async function backendFetch(req,env){
       return json({ok:true},200,[clear(SESSION),clear(FLOW)]);
     }
     if(path==='/api/session'&&req.method==='GET'){
-      try{const s=await session(req,env);if(!usesMega(env))await fresh(env,s);return json({connected:true,root:vaultRoot(env),...(usesMega(env)?{provider:'MEGA'}:{})},200,[await touch(env,s)])}
+      try{const s=await session(req,env);if(!usesMega(env))await fresh(env,s);return json({connected:true,root:vaultRoot(env),...(usesMega(env)?{provider:'MEGA'}:{}),...(env.GEOAPIFY_API_KEY?{addressLookup:true}:{})},200,[await touch(env,s)])}
       catch(e){if(e.status===401)return json({connected:false},200,[clear(SESSION)]);throw e}
     }
     if(path==='/api/attachment-content'){
@@ -251,7 +305,7 @@ async function backendFetch(req,env){
     }
     if(!POST_PATHS.has(path)||!path.startsWith('/api/'))return json({error:'Not found.'},404);
     const s=await session(req,env);
-    const result=path==='/api/attachments'?await withDrive(env,s,drive=>drive.listAttachments()):path==='/api/attachment-upload'?await uploadAttachment(req,env,s):await vaultOperation(req,env,s,path.slice(5));
+    const result=path==='/api/photo-location'?await reverseAddress(req,env):path==='/api/attachments'?await withDrive(env,s,drive=>drive.listAttachments()):path==='/api/attachment-upload'?await uploadAttachment(req,env,s):await vaultOperation(req,env,s,path.slice(5));
     return json(result,200,[await touch(env,s)]);
   }catch(e){
     // Do not log exceptions: OAuth requests may contain sensitive data.
