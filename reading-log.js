@@ -1,4 +1,4 @@
-import {sameBook} from './book-stream.js?v=37';
+import {sameBook} from './book-stream.js?v=38';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const labels={to_read:'Want to read',reading:'Currently reading',read:'Read',dnf:'Did not finish',paused:'Paused','':'No shelf change'};
@@ -77,8 +77,8 @@ export function createReadingLog({call,active,notify,onChange}){
   $('reading-result-form').onsubmit=async e=>{
     e.preventDefault();const provider=e.submitter?.value;if(!providers[provider])return;
     const controls=[...$('reading-result-form').querySelectorAll('button')];controls.forEach(b=>b.disabled=true);
-    const id=resultDialog.dataset.id,revision=resultDialog.dataset.revision;
-    try{const data=await call('-reading-result',{id,revision,provider,state:$('reading-result-'+provider+'-state').value,note:$('reading-result-'+provider+'-note').value});revision++;records=data.records;render();resultDialog.close();notify(providers[provider]+' result saved.');}
+    const id=resultDialog.dataset.id,recordRevision=resultDialog.dataset.revision;
+    try{const data=await call('-reading-result',{id,revision:recordRevision,provider,state:$('reading-result-'+provider+'-state').value,note:$('reading-result-'+provider+'-note').value});revision++;records=data.records;render();resultDialog.close();notify(providers[provider]+' result saved.');}
     catch(e){$('reading-result-status').textContent=e.message;}finally{controls.forEach(b=>b.disabled=false)}
   };
   let metadataEditing=null;

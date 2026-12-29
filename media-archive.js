@@ -1,5 +1,5 @@
-import {createReadingLog} from './reading-log.js?v=37';
-import {bookStream,monthOf,searchStream} from './book-stream.js?v=37';
+import {createReadingLog} from './reading-log.js?v=38';
+import {bookStream,monthOf,searchStream} from './book-stream.js?v=38';
 // Dedicated archive, deliberately independent of attachments, notes and search.
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text)node.textContent=text;return node};
