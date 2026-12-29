@@ -1,3 +1,4 @@
+import {syncBeeTodos,beeTodoStatus,toggleBeeTodo} from './bee-todos.js';
 import {syncNoteIndex,noteIndexStatus,queryNoteIndex} from './note-search.js';
 import {syncPhotos,photoStatus,queryPhotos,getPhotoAI,editPhotoAI,updatePhotoLocation} from './photo-ai.js';
 import {runBeeImport,beeImportStatus} from './bee-import.js';
@@ -382,10 +383,12 @@ async function updateIndexedAddress(env,photo,address){
 }
 const photoPaths=new Set(['/api/photo-ai-status','/api/photo-ai-now','/api/photo-ai-search','/api/photo-ai-detail','/api/photo-ai-edit']);
 const BEE_INTERNAL_URL='https://commonplace-internal.invalid/bee-sync';
+const BEE_TASKS_INTERNAL_URL='https://commonplace-internal.invalid/bee-tasks-sync';
+const beeTaskPaths=new Set(['/api/bee-todo-status','/api/bee-todo-now','/api/bee-todo-toggle']);
 const NOTE_INTERNAL_URL='https://commonplace-internal.invalid/note-sync';
 const notePaths=new Set(['/api/note-search','/api/note-search-status','/api/note-search-now']);
 export class MegaCompute {
-  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;}
+  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;this.todoRun=null;this.todoAction=null;}
   async syncBee(force=false){
     if(!this.state?.storage||!this.env.BEE_API_TOKEN||!usesDirectMega(this.env))return {configured:false,phase:'not_started',counts:{}};
     if(this.beeRun)return {...await beeImportStatus(this.state.storage,true),running:true};
@@ -409,8 +412,33 @@ export class MegaCompute {
     this.noteRun=syncNoteIndex({storage:this.state.storage,secret:this.env.SESSION_KEY,openDrive:()=>megaDrive(this.env),force});
     try{return await this.noteRun}finally{this.noteRun=null;}
   }
+  async syncTasks(){
+    const env=this.env,storage=this.state.storage;
+    if(!env.BEE_API_TOKEN||!usesDirectMega(env))return {configured:false};
+    if(this.todoRun||this.todoAction)return {...await beeTodoStatus(storage),running:true};
+    this.todoRun=syncBeeTodos({storage,token:env.BEE_API_TOKEN,openDrive:()=>megaDrive(env)});
+    try{return await this.todoRun;}finally{this.todoRun=null;}
+  }
   async fetch(req){
     const url=new URL(req.url),env=this.env;
+    if(req.method==='POST'&&req.url===BEE_TASKS_INTERNAL_URL)return json(await this.syncTasks());
+    if(beeTaskPaths.has(url.pathname)){
+      if(req.method!=='POST')return json({error:'Method not allowed.'},405);
+      if(!configured(env))return json({error:'Commonplace is not configured.'},503);
+      if(url.origin!==env.APP_ORIGIN||req.headers.get('Origin')!==env.APP_ORIGIN||req.headers.get('Sec-Fetch-Site')==='cross-site')return json({error:'Cross-site request blocked.'},403);
+      try{
+        await session(req,env);const body=await jsonBody(req),storage=this.state.storage,enabled=!!env.BEE_API_TOKEN&&usesDirectMega(env);
+        if(url.pathname==='/api/bee-todo-status')return json({...await beeTodoStatus(storage,enabled),running:!!this.todoRun});
+        if(url.pathname==='/api/bee-todo-now')return json(await this.syncTasks());
+        if(!enabled)fail(503,'Bee tasks are not configured.');
+        if(!goodId(body.id)||typeof body.version!=='string'||body.version.length>256||typeof body.completed!=='boolean')fail(400,'Invalid linked task.');
+        if(this.todoRun)await this.todoRun;
+        if(this.todoAction)fail(409,'Another task is being updated. Please retry.');
+        // Only this explicitly requested action writes completion to Bee.
+        this.todoAction=toggleBeeTodo({storage,token:env.BEE_API_TOKEN,openDrive:()=>megaDrive(env),fileId:body.id,version:body.version,completed:body.completed});
+        try{return json(await this.todoAction)}finally{this.todoAction=null;}
+      }catch(e){return json({error:e instanceof Problem?e.message:e.status===401?'Please sign in to Commonplace.':e.code==='bee_task_changed'?'The task changed. Refresh the vault and try again.':e.code==='bee_completion_not_confirmed'?'Bee did not confirm this change. Refresh the task before retrying.':'Bee task sync is temporarily unavailable.'},e.status||503);}
+    }
     if(req.method==='POST'&&req.url===NOTE_INTERNAL_URL)return json(await this.syncNotes());
     if(notePaths.has(url.pathname)){
       if(req.method!=='POST')return json({error:'Method not allowed.'},405);
@@ -479,7 +507,7 @@ export default {
   async scheduled(_event,env){
     if(!usesDirectMega(env)||!env.MEGA_COMPUTE)return;
     const work=[];
-    if(env.BEE_API_TOKEN)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault')).fetch(new Request(BEE_INTERNAL_URL,{method:'POST'})));
+    if(env.BEE_API_TOKEN){const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault'));work.push(stub.fetch(new Request(BEE_INTERNAL_URL,{method:'POST'})));if(env.SESSION_KEY)work.push(stub.fetch(new Request(BEE_TASKS_INTERNAL_URL,{method:'POST'})));}
     if(env.SESSION_KEY)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-note-index')).fetch(new Request(NOTE_INTERNAL_URL,{method:'POST'})));
     if(env.AI)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-photo-index')).fetch(new Request(PHOTO_INTERNAL_URL,{method:'POST'})));
     await Promise.all(work);

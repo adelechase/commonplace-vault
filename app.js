@@ -1,12 +1,12 @@
 import {DemoDrive,FOLDER,isNote} from './drive.js';
-import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js?v=29';
+import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js?v=30';
 import {renderMarkdown} from './markdown.js';
 import {createRichEditor} from './rich-editor.js';
 import {buildCapture,captureFolder,TYPES,projectKind,buildProjectTemplate,buildNoteDraft,recoverPendingNote} from './capture.js';
-import {dailyCandidates,summarize,dashboard,renderToday,dateString,localNoteLinks,renderMarginThreads,folderNoteCounts} from './today.js';
+import {dailyCandidates,summarize,dashboard,renderToday,dateString,localNoteLinks,renderMarginThreads,folderNoteCounts,noteProperties} from './today.js?v=30';
 import {createAttachmentUI} from './attachment-ui.js?v=24';
 import {fileType,previewKind,attachmentLink,validName,MAX_ATTACHMENT,formatSize} from './attachments.js';
-import {renderStudio,renderCabinet,renderJournal,noteExcerpt,logPhoto,renderStudioWeek} from './studio.js?v=28';
+import {renderStudio,renderCabinet,renderJournal,noteExcerpt,logPhoto,renderStudioWeek} from './studio.js?v=30';
 import {makePhotoCaption,resetPhotoMetadata,setPhotoAddressEnabled} from './photo-metadata.js';
 
 const $=id=>document.getElementById(id);
@@ -32,6 +32,8 @@ const attachmentUI=createAttachmentUI({getStore:()=>state.store,canInsert:()=>!!
 $('attachments-nav').onclick=()=>{if(state.note&&!$('editor').hidden&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''));else attachmentUI.open()};
 $('note-attach').onclick=()=>{if(state.note&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''))};
 window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()){e.preventDefault();e.returnValue=''}});
+const beeTogglePending=new Set();
+function linkedBeeTask(body){const p=noteProperties(body);return p?.type==='task'&&p.source==='bee'&&p.source_id?{id:p.source_id,completed:['done','completed'].includes(p.status)||!!p.completed_on}:null;}
 let toastTimer, sessionLost=false;
 let indexReady=false,indexPromise=null,folderReady=new Set(),folderPending=new Map(),localRevision=0,localChanges=new Map();
 let mediaRevision=0,mediaList=[],mediaLoaded=false,mediaPartial=false,mediaPromise=null,mediaError='',cabinetFilter='all',cabinetLimit=18,cabinetLayout='gallery',cabinetSize='2',journalLimit=12;
@@ -98,6 +100,10 @@ function updateNoteHeading(){
 }
 function controls(){
   const active=!!state.store;
+  const beeTask=state.note&&!state.note.draft?linkedBeeTask(state.note.body):null;
+  $('bee-task-toggle').hidden=!beeTask||state.demo;
+  $('bee-task-toggle').disabled=!!beeTask&&(dirty()||state.saving||state.loading||beeTogglePending.has(state.note.file.id));
+  if(beeTask)$('bee-task-toggle').textContent=beeTask.completed?'Reopen in Bee':'Mark complete in Bee';
   updateNoteHeading();
   for(const id of ['new-folder','new-note','new-project','refresh','search','capture','capture-welcome','today-nav','today-welcome','today-capture','studio-nav','cabinet-nav','journal-nav','global-search','mobile-studio','mobile-journal','mobile-today','mobile-cabinet','mobile-search','studio-capture','studio-today-link','studio-upload','studio-projects-link','studio-library-link','studio-all-notes','journal-new','editor-new','mobile-refresh']) $(id).disabled=!active||state.loading||state.saving;
   $('attachments-nav').disabled=!active||state.demo||state.loading||state.saving||sessionLost;
@@ -179,12 +185,12 @@ function renderCreative(){
   const active=todayState?.records||[],data=dashboard(active,dateString());
   if(!$('studio-view').hidden){
     const projectRoot=namedRoot(['05 Projects','Projects']);const projectFolders=projectRoot?['Pottery','Writing','Other'].map(n=>children(projectRoot.id).find(f=>f.mimeType===FOLDER&&f.name===n)).filter(Boolean):[];const collections=[...projectFolders,...['05 Projects','09 Collections','07 Media','Projects','Media'].map(n=>namedRoot([n])).filter(Boolean).filter(f=>f.id!==projectRoot?.id)].slice(0,6);
-    renderStudio({data,media:mediaList,mediaLoaded:mediaLoaded||!!mediaError,loading:!todayState?.files||todayState.running,indexReady,collections,onNote:id=>openNote(id),onFolder:openCollection,onMedia:openMedia,url:mediaURL,today:dateString(),onUpload:()=>state.store?.attachments?attachmentUI.open():toast('Attach files after connecting Drive.'),onCapture:captureDialog,preview:notePreview,onTask:()=>captureDialog('task'),onLink:followLink,counts:folderNoteCounts(state.entries)});
+    renderStudio({data,media:mediaList,mediaLoaded:mediaLoaded||!!mediaError,loading:!todayState?.files||todayState.running,indexReady,collections,onNote:id=>openNote(id),onFolder:openCollection,onMedia:openMedia,url:mediaURL,today:dateString(),onUpload:()=>state.store?.attachments?attachmentUI.open():toast('Attach files after connecting Drive.'),onCapture:captureDialog,preview:notePreview,onTask:()=>captureDialog('task'),onLink:followLink,counts:folderNoteCounts(state.entries),onToggleBee:toggleLinkedBeeTask});
     if(mediaError&&!mediaList.length){$('studio-media').textContent='Attachments could not load. Refresh to try again.';delete $('studio-media').dataset.key}
   }
   if(!$('today-view').hidden){
     renderStudioWeek($('today-week'),dateString());
-    renderToday($('today-content'),data,dateString(),id=>openNote(id),{media:mediaList,includePhotos:true,makePhoto:f=>logPhoto(f,mediaURL),onMedia:openMedia,onLink:followLink,onTask:()=>captureDialog('task'),loading:!todayState?.files||todayState.running});
+    renderToday($('today-content'),data,dateString(),id=>openNote(id),{media:mediaList,includePhotos:true,makePhoto:f=>logPhoto(f,mediaURL),onMedia:openMedia,onLink:followLink,onTask:()=>captureDialog('task'),onToggleBee:toggleLinkedBeeTask,loading:!todayState?.files||todayState.running});
   }
   if(!$('cabinet-view').hidden){
     updateSearchControls();
@@ -447,6 +453,40 @@ async function checkBeeImport(force=false){
   }catch{line.textContent='Could not check Bee import. Try again shortly.';button.disabled=false}
 }
 $('bee-sync-now')?.addEventListener('click',()=>checkBeeImport(true));
+async function checkBeeTasks(force=false){
+  const panel=$('bee-tasks-panel'),line=$('bee-tasks-status'),button=$('bee-tasks-now');
+  panel.hidden=state.demo||sessionLost||typeof state.store?.call!=='function';if(panel.hidden)return;
+  const store=state.store;button.disabled=true;line.textContent=force?'Synchronizing Bee tasks…':'Checking Bee tasks…';
+  try{
+    const r=await store.call(force?'bee-todo-now':'bee-todo-status',{});
+    if(store!==state.store)return;
+    line.textContent=r.configured===false?'Bee is not connected.':r.open+' open in Bee · '+r.mirrored+' linked tasks'+(r.pending?' · '+r.pending+' pending':'')+(r.lastError?' · '+r.lastError.replaceAll('_',' '):'');
+    if(force){await ensureIndex(true);toast('Bee task list refreshed.');}
+  }catch{line.textContent='Bee task sync is temporarily unavailable.'}
+  finally{button.disabled=false;}
+}
+$('bee-tasks-now').onclick=()=>checkBeeTasks(true);
+async function toggleLinkedBeeTask(row,completed,button){
+  const store=state.store;if(!store?.call||beeTogglePending.has(row.id))return;
+  beeTogglePending.add(row.id);if(button)button.disabled=true;controls();
+  try{
+    const result=await store.call('bee-todo-toggle',{id:row.id,version:String(row.version),completed});
+    if(store!==state.store)return;
+    if(!result.confirmed)throw Error('Bee did not confirm this change.');
+    if(result.saved&&result.note){
+      const summary=summarize(result.note);
+      if(todayState&&summary.kind==='record'){
+        todayState.records=todayState.records.filter(r=>r.id!==row.id);todayState.records.push(summary.record);
+      }
+      recordLocal(result.note.file);
+      if(state.note?.file.id===row.id&&!dirty())presentNote(result.note,state.mode);
+      renderCreative();
+      toast(completed?'Completed in Bee and Commonplace.':'Reopened in Bee and Commonplace.');
+    }else{toast('Bee confirmed the change. Commonplace will refresh during its next sync.');}
+  }catch(e){toast(e.message,true);}
+  finally{beeTogglePending.delete(row.id);if(button?.isConnected)button.disabled=false;controls();}
+}
+$('bee-task-toggle').onclick=()=>{const n=state.note,link=n&&linkedBeeTask(n.body);if(link&&!dirty())toggleLinkedBeeTask({id:n.file.id,version:n.file.version},!link.completed,$('bee-task-toggle'));};
 async function checkNoteIndex(force=false){
   const panel=$('note-index-panel'),line=$('note-index-status'),button=$('note-index-now');
   panel.hidden=state.demo||sessionLost||typeof state.store?.call!=='function';if(panel.hidden)return;
@@ -461,7 +501,7 @@ $('note-index-now').onclick=()=>checkNoteIndex(true);
 function connectionDialog(){
   $('connection-dialog').showModal();
   $('auth-message').textContent=sessionLost?'Google needs you to sign in again. Copy any unsaved note text before continuing.':state.store&&!state.demo?'This device is signed in. Your session renews automatically.':'Sign in with your Google account to access your vault.';
-  $('connect').disabled=false;controls();checkBeeImport();checkNoteIndex();
+  $('connect').disabled=false;controls();checkBeeImport();checkBeeTasks();checkNoteIndex();
 }
 $('connect-welcome').onclick=connectionDialog;
 $('settings').onclick=connectionDialog;

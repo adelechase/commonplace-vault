@@ -3,7 +3,7 @@ const FOLDER='application/vnd.google-apps.folder';
 const ROOT_FOLDERS=new Set(['00 Inbox','01 Memories','03 Ideas','04 Tasks','05 Projects']);
 const DEMO_FOLDERS=new Set(['Inbox','Memories','Ideas','Tasks','Projects']);
 const TYPES=new Set(['task','idea','memory','project']);
-const PROPS=new Set(['type','title','status','created','updated','due','scheduled','target_date','occurred_on','privacy','completed_on','priority']);
+const PROPS=new Set(['type','title','status','created','updated','due','scheduled','target_date','occurred_on','privacy','completed_on','priority','source','source_id']);
 const CLOSED=new Set(['done','cancelled','canceled','completed','archived']);
 export const DAY_WINDOW=14;
 export function dateOnly(value){
@@ -132,7 +132,7 @@ export function summarize(note){
   // The project cover is an existing local image embed only, never an external URL.
   const cover=type==='project'?(String(note.body).match(/!\[\[((?:10 Attachments\/)[^\]#|]+\.(?:jpe?g|png|gif|webp|avif))(?:\|[^\]]*)?\]\]/i)?.[1]||''):'';
   return {kind:'record',record:{
-    id:note.file.id,type,status,cover,title:plainTitle(p.title)||plainTitle(note.file.name.replace(/\.md$/i,'')),
+    id:note.file.id,version:String(note.file.version||''),beeId:type==='task'&&p.source==='bee'?plainTitle(p.source_id):'',type,status,cover,title:plainTitle(p.title)||plainTitle(note.file.name.replace(/\.md$/i,'')),
     created:dateOnly(p.created),updated:dateOnly(p.updated),due:dateOnly(p.due),
     scheduled:dateOnly(p.scheduled),targetDate:dateOnly(p.target_date),occurredOn:dateOnly(p.occurred_on),
     completedOn:dateOnly(p.completed_on),priority:plainTitle(p.priority),modifiedTime:String(note.file.modifiedTime??''),links:localNoteLinks(note.body)
@@ -169,12 +169,12 @@ export function dailyLogRows(data,today,{media=[],includePhotos=true,limit=Infin
   const rows=[],seen=new Set();
   const add=(r,symbol,label,detail,date)=>{if(seen.has(r.id))return;seen.add(r.id);rows.push({...r,symbol,label,detail,date});};
   for(const r of data.tasks){
-    const later=r.scheduled>today;const detail=[r.due?(r.due<today?'Overdue '+relativeDate(r.due,today):'Due '+relativeDate(r.due,today)):'',r.scheduled?'Scheduled '+relativeDate(r.scheduled,today):'',r.priority?'Priority '+r.priority:''].filter(Boolean).join(' · ');
+    const later=r.scheduled>today;const detail=[r.beeId?'Bee':'',r.due?(r.due<today?'Overdue '+relativeDate(r.due,today):'Due '+relativeDate(r.due,today)):'',r.scheduled?'Scheduled '+relativeDate(r.scheduled,today):'',r.priority?'Priority '+r.priority:''].filter(Boolean).join(' · ');
     add(r,later?'>':'•',later?'Scheduled task':'Open task',detail,r.scheduled||r.due||r.created||dayOf(r.modifiedTime));
   }
   for(const r of data.records||[]){
     const completed=r.completedOn||(['done','completed'].includes(r.status)?r.updated||dayOf(r.modifiedTime):'');
-    if(r.type==='task'&&completed===today)add(r,'×','Completed task','Done',completed);
+    if(r.type==='task'&&completed===today)add(r,'×','Completed task',r.beeId?'Done · Bee':'Done',completed);
   }
   for(const r of data.dueEntries)if(r.type==='project')add(r,'–','Project','Target '+relativeDate(r.deadline,today),r.deadline);
   const recentToday=(data.records||[]).filter(r=>['idea','memory','note'].includes(r.type)&&(r.created===today||r.occurredOn===today||r.updated===today||dayOf(r.modifiedTime)===today));
@@ -214,13 +214,15 @@ export function renderToday(container,data,today,onOpen,opts={}){
   stats.textContent=opts.loading?'Adding entries as notes load…':rows.length?'': 'No entries yet.';
   const wanted=new Set();
   for(const row of rows){
-    const signature=JSON.stringify([row.id,row.symbol,row.title,row.detail,row.file?.version,row.file?.modifiedTime,row.links]);
+    const signature=JSON.stringify([row.id,row.symbol,row.title,row.detail,row.file?.version,row.file?.modifiedTime,row.links,row.beeId,row.version]);
     wanted.add(row.id);
     let li=[...list.children].find(n=>n.dataset.logId===row.id);
     if(!li||li.dataset.signature!==signature){
       const next=element('li','daily-log-entry '+(row.type==='photo'?'daily-log-photo':''));
       next.dataset.logId=row.id;next.dataset.signature=signature;
-      const mark=element('span','log-mark',row.symbol);mark.setAttribute('aria-label',row.label);
+      const linked=row.type==='task'&&row.beeId&&opts.onToggleBee;
+      const mark=element(linked?'button':'span','log-mark'+(linked?' bee-task-mark':''),row.symbol);mark.setAttribute('aria-label',row.label);
+      if(linked){mark.type='button';mark.dataset.completed=String(row.symbol==='×');mark.title=row.symbol==='×'?'Reopen in Bee':'Mark complete in Bee';mark.setAttribute('aria-label',row.symbol==='×'?'Reopen completed Bee task':'Mark Bee task complete');mark.onclick=()=>opts.onToggleBee(row,row.symbol!=='×',mark);}
       const b=element('button','daily-log-row');b.type='button';b.onclick=()=>row.type==='photo'?opts.onMedia?.(row.file):onOpen(row.id);
       if(row.type==='photo'&&opts.makePhoto)b.append(opts.makePhoto(row.file));
       else b.append(element('span','log-title',row.title));

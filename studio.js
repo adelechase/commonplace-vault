@@ -1,6 +1,6 @@
 // Presentation: content from the authenticated vault, never sample artwork or external URLs.
 import {previewKind,fileType} from './attachments.js';
-import {relativeDate,noteProperties,renderToday,renderMarginThreads} from './today.js';
+import {relativeDate,noteProperties,renderToday,renderMarginThreads} from './today.js?v=30';
 import {makePhotoCaption} from './photo-metadata.js';
 export const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
@@ -64,7 +64,7 @@ export function renderStudioWeek(container,today){
     cell.setAttribute('aria-label',d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'}));container.append(cell);
   }
 }
-export function renderStudio({data,media,mediaLoaded,loading,indexReady,collections,onNote,onFolder,onMedia,url,today,onUpload,onCapture,preview,onTask,onLink,counts}){
+export function renderStudio({data,media,mediaLoaded,loading,indexReady,collections,onNote,onFolder,onMedia,url,today,onUpload,onCapture,preview,onTask,onLink,counts,onToggleBee}){
   renderStudioWeek($('studio-week'),today);
   const projects=$('studio-projects'),index=$('studio-project-index'),photos=$('studio-media'),log=$('studio-log');
   const active=(data?.activeProjects||[]).slice().sort((a,b)=>String(b.modifiedTime||'').localeCompare(String(a.modifiedTime||''))||a.title.localeCompare(b.title));
@@ -116,7 +116,7 @@ export function renderStudio({data,media,mediaLoaded,loading,indexReady,collecti
     draw(chosen);
   }
   $('studio-log-date').textContent=new Date(today+'T12:00:00Z').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'});
-  renderToday(log,data,today,onNote,{includePhotos:false,loading,onTask,onLink});
+  renderToday(log,data,today,onNote,{includePhotos:false,loading,onTask,onLink,onToggleBee});
 }
 export function renderCabinet({notes,media,filter,query,sort,limit,ready,mediaLoaded,partial,onNote,onMedia,url,path,layout,size,preview,aiResults=null,similarOnly=false,noteResults=[]}){
   const container=$('cabinet-grid');

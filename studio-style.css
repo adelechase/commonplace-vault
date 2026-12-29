@@ -1250,3 +1250,11 @@ dialog h2{font-size:28px;line-height:1.15}
 .unified-search-status p{flex-basis:100%}
 .unified-search-status p:empty{display:none}
 .note-content-match{color:var(--muted);font-size:12px}
+
+/* A linked Bee task uses the existing journal mark as a completion control. */
+.bee-task-mark{display:grid;place-items:center;width:26px;height:34px;min-height:34px;border:0;background:none;padding:0;top:0;cursor:pointer}
+.bee-task-mark:hover:not(:disabled){color:var(--accent);outline:1px dotted var(--accent)}
+.bee-task-mark:disabled{opacity:.5;cursor:wait}
+.daily-log-entry:has(.bee-task-mark[data-completed="true"]) .log-title{text-decoration:line-through;color:var(--muted)}
+.bee-task-toggle{font-size:12px;min-height:36px}
+@media(max-width:740px){.bee-task-mark{width:24px}}

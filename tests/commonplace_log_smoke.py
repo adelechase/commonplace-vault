@@ -19,6 +19,7 @@ notes={}
 def add(id,name,parent,record,body):
     file={'id':id,'name':name+'.md','mimeType':'text/markdown','parents':[parent],'modifiedTime':stamp,'version':'1','capabilities':{'canEdit':True}}
     entries.append(file);notes[id]={'file':file,'body':'# '+name+'\n\n'+body,'summary':{'kind':'record','record':dict({'id':id,'title':name,'created':today,'updated':today,'due':'','scheduled':'','targetDate':'','occurredOn':'','completedOn':'','priority':'','status':'','cover':'','modifiedTime':stamp,'links':[]},**record)}}
+add('bee-task','Linked Bee task','tasks',{'type':'task','status':'next','beeId':'12345','version':'1'},'Linked synthetic task.')
 add('one','Open task','tasks',{'type':'task','status':'next'},'Details')
 add('two','Moved task','tasks',{'type':'task','status':'next','scheduled':'2099-01-01'},'Details')
 add('three','Done task','tasks',{'type':'task','status':'done','completedOn':today},'Details')
@@ -48,10 +49,17 @@ try{
   check(getComputedStyle(document.querySelector('.project-image')).borderTopColor==='rgb(48, 62, 53)','dark project photograph border');
   check(getComputedStyle(studioFrame,'::after').transform!=='none','preserved angled tape');
 
-  check([...$('folder-nav').querySelectorAll('.ruled-index-row')].some(b=>b.getAttribute('aria-label')==='04 Tasks'&&b.querySelector('.index-count').textContent==='3'),'index counts');
+  check([...$('folder-nav').querySelectorAll('.ruled-index-row')].some(b=>b.getAttribute('aria-label')==='04 Tasks'&&b.querySelector('.index-count').textContent==='4'),'index counts');
   const srcs=[...document.querySelectorAll('#studio-view img.creative-cover')].map(x=>x.src);
   check(new Set(srcs).size===2,'duplicate photograph');
   check($('studio-log').querySelectorAll('.daily-log-list').length===1,'Studio daily log');
+  const beeRow=()=>document.querySelector('#studio-log [data-log-id="bee-task"]');
+  check(beeRow()?.querySelector('.bee-task-mark')?.title==='Mark complete in Bee','linked task completion control');
+  beeRow().querySelector('.bee-task-mark').click();
+  await wait(()=>beeRow()?.querySelector('.bee-task-mark')?.title==='Reopen in Bee');
+  beeRow().querySelector('.bee-task-mark').click();
+  await wait(()=>beeRow()?.querySelector('.bee-task-mark')?.title==='Mark complete in Bee');
+
   check([...$('studio-log').querySelectorAll('.log-mark')].some(x=>x.textContent==='×'),'completed mark');
   check(getComputedStyle($('studio-upload')).display==='none','duplicate clip');
   check(document.querySelector('#capture .ink-icon path').getAttribute('fill')==='none','line art');
@@ -139,6 +147,12 @@ class Handler(SimpleHTTPRequestHandler):
         elif action=='attachments':result={'files':media,'partial':False}
         elif action=='today':result={'results':[{'id':id,'version':'1','summary':notes[id]['summary']} for id in body['ids']]}
         elif action=='read':result={k:v for k,v in notes[body['id']].items() if k!='summary'}
+        elif action=='bee-todo-toggle':
+            assert body['id']=='bee-task' and isinstance(body['completed'],bool)
+            file=dict(notes['bee-task']['file']);file['version']=str(int(body['version'])+1)
+            status='done' if body['completed'] else 'next';completed=today if body['completed'] else ''
+            note_body=f'---\ntype: task\ntitle: Linked Bee task\nsource: bee\nsource_id: "12345"\nstatus: {status}\ncompleted_on: {completed}\ncreated: {today}\nupdated: {today}\nprivacy: personal\n---\n# Linked Bee task\n'
+            result={'confirmed':True,'saved':True,'completed':body['completed'],'note':{'file':file,'body':note_body}}
         elif action=='note-search':result={'results':[{'id':id,'version':'1'} for id,data in notes.items() if body['query']!='fallbackword' and body['query'].lower() in data['body'].lower()],'coverage':[{'id':id,'version':'1'} for id in notes if body['query']!='fallbackword' or id!='bee-note'],'total':len(notes),'indexed':len(notes),'pending':0}
         elif action=='note-find':result={'results':[{'id':id,'version':'1'} for id in body['ids'] if body['query'].lower() in notes[id]['body'].lower()],'checked':len(body['ids']),'failed':0}
         elif action=='photo-ai-status':result={'configured':True,'total':2,'indexed':2,'pending':0,'skipped':0}

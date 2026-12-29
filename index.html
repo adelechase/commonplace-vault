@@ -11,8 +11,8 @@
 <link rel="icon" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./studio-style.css?v=28">
-<script type="module" src="./app.js?v=29"></script>
+<link rel="stylesheet" href="./studio-style.css?v=30">
+<script type="module" src="./app.js?v=30"></script>
 </head>
 <body>
 <header class="topbar">
@@ -118,7 +118,7 @@
       <div class="note-heading"><h1 id="note-title"></h1><input id="draft-title" type="text" maxlength="175" autocomplete="off" spellcheck="true" placeholder="Note title" aria-label="Note title" hidden><button id="save" class="primary" disabled>Save note</button></div>
       <div class="editor-toolbar">
         <div class="tabs" role="group" aria-label="Editor mode"><button id="read-tab" aria-pressed="true">Read</button><button id="edit-tab" aria-pressed="false">Edit</button><button id="markdown-tab" aria-pressed="false">Markdown</button></div>
-        <div class="note-toolbar-actions"><button type="button" id="note-attach" class="primary attachment-button" title="Attach media" aria-label="Attach media" disabled hidden><svg class="nav-icon control-sticker sticker-paperclip ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M11 17 21 7Q25 3 28 7Q30 10 26 14L13 27Q8 31 4 26Q1 22 6 17L19 4 M10 22Q8 24 7 22Q6 21 8 19L20 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span id="save-state" class="muted"></span></div>
+        <div class="note-toolbar-actions"><button type="button" id="note-attach" class="primary attachment-button" title="Attach media" aria-label="Attach media" disabled hidden><svg class="nav-icon control-sticker sticker-paperclip ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M11 17 21 7Q25 3 28 7Q30 10 26 14L13 27Q8 31 4 26Q1 22 6 17L19 4 M10 22Q8 24 7 22Q6 21 8 19L20 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" id="bee-task-toggle" class="secondary bee-task-toggle" hidden>Mark complete in Bee</button><span id="save-state" class="muted"></span></div>
       </div>
     </div>
     <article id="preview" class="preview"></article>
@@ -186,6 +186,10 @@
       <p id="bee-sync-status" role="status" class="muted">Checking…</p>
       <button type="button" class="secondary" id="bee-sync-now" disabled>Import now</button>
       <p class="muted">One-way archive in Index → Imports → Bee. Original Bee data and notes you've edited are not deleted or overwritten.</p>
+    </section>
+    <section id="bee-tasks-panel" class="bee-sync-panel" hidden aria-label="Bee linked tasks">
+      <h3>Bee to-dos</h3><p class="muted">Accepted open tasks are linked in the daily log; use the bullet or completed mark to change status in Bee too.</p>
+      <p id="bee-tasks-status" class="muted" role="status">Checking…</p><button type="button" class="secondary" id="bee-tasks-now">Sync to-dos</button>
     </section>
     <section id="note-index-panel" class="bee-sync-panel" hidden aria-label="Private note index">
       <h3>Note index</h3><p class="muted">Private word fingerprints make note and Bee searches fast. Original text stays in MEGA.</p>
