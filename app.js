@@ -38,7 +38,7 @@ const views=['welcome','studio-view','today-view','cabinet-view','journal-view',
 let studioStickerIndex=0;
 function rotateStudioSticker(){
   const items=[...document.querySelectorAll('#studio-sticker-rotation .studio-sticker-item')];
-  if(!items.length||$('studio-view').hidden||!matchMedia('(max-width:740px)').matches||document.visibilityState==='hidden')return;
+  if(!items.length||$('studio-view').hidden||document.visibilityState==='hidden')return;
   studioStickerIndex=(studioStickerIndex+1)%items.length;
   items.forEach((el,index)=>el.classList.toggle('is-current',index===studioStickerIndex));
 }
