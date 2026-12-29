@@ -233,16 +233,49 @@ async function addressKey(env,lat,lon){
   const secret=await crypto.subtle.importKey('raw',raw,{name:'HMAC',hash:'SHA-256'},false,['sign']);
   return base64url(new Uint8Array(await crypto.subtle.sign('HMAC',secret,encoder.encode('photo-address:v1:'+lat.toFixed(6)+','+lon.toFixed(6)))));
 }
-const addressText=(value,max=300)=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):'';
-async function reverseAddress(req,env){
-  const {lat,lon}=await jsonBody(req);
-  if(typeof lat!=='number'||typeof lon!=='number'||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)fail(400,'Invalid photograph coordinates.');
-  if(!env.GEOAPIFY_API_KEY)return {enabled:false};
+async function photoCorrectionKey(env,photo){
+  if(!photo||!goodId(photo.id)||typeof photo.version!=='string'||!photo.version||photo.version.length>256)fail(400,'Invalid photo reference.');
+  const raw=Uint8Array.from(env.SESSION_KEY.match(/../g),x=>parseInt(x,16));
+  const secret=await crypto.subtle.importKey('raw',raw,{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return base64url(new Uint8Array(await crypto.subtle.sign('HMAC',secret,encoder.encode('photo-correction:v1:'+JSON.stringify([photo.id,photo.version])))));
+}
+async function ensureAddressSchema(env){
   if(!addressSchema)addressSchema=Promise.all([
     env.DB.prepare('CREATE TABLE IF NOT EXISTS photo_addresses (id TEXT PRIMARY KEY, result TEXT NOT NULL, expires INTEGER NOT NULL)').run(),
-    env.DB.prepare('CREATE TABLE IF NOT EXISTS photo_address_quota (day TEXT PRIMARY KEY, total INTEGER NOT NULL)').run()
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS photo_address_quota (day TEXT PRIMARY KEY, total INTEGER NOT NULL)').run(),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS photo_corrections (id TEXT PRIMARY KEY, result TEXT NOT NULL)').run()
   ]).catch(e=>{addressSchema=null;throw e});
   await addressSchema;
+}
+async function readPhotoCorrection(env,photo){
+  const id=await photoCorrectionKey(env,photo);await ensureAddressSchema(env);
+  const saved=await env.DB.prepare('SELECT result FROM photo_corrections WHERE id=?').bind(id).first();
+  if(!saved)return null;
+  return {...await unseal(env,saved.result,'photo-correction:'+id),enabled:true,manual:true,cached:true};
+}
+async function editPhotoAddress(req,env,s){
+  const {photo,address,reset}=await jsonBody(req);
+  const id=await photoCorrectionKey(env,photo);await ensureAddressSchema(env);
+  // Validate against the real vault on edits; do not modify the photograph.
+  const {value:file}=await withDrive(env,s,drive=>drive.verifyInVault(photo.id));
+  if(previewKind(file.name)!=='image'||String(file.version)!==photo.version)fail(409,'The photograph has changed. Refresh the vault and try again.');
+  if(reset===true){
+    await env.DB.prepare('DELETE FROM photo_corrections WHERE id=?').bind(id).run();
+    return {ok:true,reset:true};
+  }
+  const corrected=addressText(address,300);
+  if(!corrected||typeof address!=='string'||address.length>300)fail(400,'Enter a location up to 300 characters.');
+  await env.DB.prepare('INSERT INTO photo_corrections (id,result) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET result=excluded.result').bind(id,await seal(env,{address:corrected},'photo-correction:'+id)).run();
+  return {enabled:true,manual:true,address:corrected};
+}
+const addressText=(value,max=300)=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):'';
+async function reverseAddress(req,env){
+  const {lat,lon,photo}=await jsonBody(req);
+  if(photo!==undefined){const correction=await readPhotoCorrection(env,photo);if(correction)return correction;}
+  if(lat===undefined&&lon===undefined&&photo!==undefined)return {enabled:false};
+  if(typeof lat!=='number'||typeof lon!=='number'||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)fail(400,'Invalid photograph coordinates.');
+  if(!env.GEOAPIFY_API_KEY)return {enabled:false};
+  await ensureAddressSchema(env);
   const id=await addressKey(env,lat,lon),aad='photo-address:'+id;
   const saved=await env.DB.prepare('SELECT result,expires FROM photo_addresses WHERE id=?').bind(id).first();
   if(saved&&saved.expires>clock()){
@@ -277,7 +310,7 @@ async function reverseAddress(req,env){
   const promise=lookup().finally(()=>addressInFlight.delete(id));addressInFlight.set(id,promise);
   return promise;
 }
-const POST_PATHS=new Set(['/auth/start','/api/index','/api/folder','/api/today','/api/read','/api/save','/api/create','/api/logout','/api/attachments','/api/attachment-upload','/api/photo-location']);
+const POST_PATHS=new Set(['/auth/start','/api/index','/api/folder','/api/today','/api/read','/api/save','/api/create','/api/logout','/api/attachments','/api/attachment-upload','/api/photo-location','/api/photo-location-edit']);
 async function backendFetch(req,env){
   const url=new URL(req.url), path=url.pathname;
   if(!path.startsWith('/api/')&&!path.startsWith('/auth/'))return env.ASSETS.fetch(req);
@@ -296,7 +329,7 @@ async function backendFetch(req,env){
       return json({ok:true},200,[clear(SESSION),clear(FLOW)]);
     }
     if(path==='/api/session'&&req.method==='GET'){
-      try{const s=await session(req,env);if(!usesMega(env))await fresh(env,s);return json({connected:true,root:vaultRoot(env),...(usesMega(env)?{provider:'MEGA'}:{}),...(env.GEOAPIFY_API_KEY?{addressLookup:true}:{})},200,[await touch(env,s)])}
+      try{const s=await session(req,env);if(!usesMega(env))await fresh(env,s);return json({connected:true,root:vaultRoot(env),...(usesMega(env)?{provider:'MEGA'}:{}),photoLocations:true,...(env.GEOAPIFY_API_KEY?{addressLookup:true}:{})},200,[await touch(env,s)])}
       catch(e){if(e.status===401)return json({connected:false},200,[clear(SESSION)]);throw e}
     }
     if(path==='/api/attachment-content'){
@@ -305,7 +338,7 @@ async function backendFetch(req,env){
     }
     if(!POST_PATHS.has(path)||!path.startsWith('/api/'))return json({error:'Not found.'},404);
     const s=await session(req,env);
-    const result=path==='/api/photo-location'?await reverseAddress(req,env):path==='/api/attachments'?await withDrive(env,s,drive=>drive.listAttachments()):path==='/api/attachment-upload'?await uploadAttachment(req,env,s):await vaultOperation(req,env,s,path.slice(5));
+    const result=path==='/api/photo-location-edit'?await editPhotoAddress(req,env,s):path==='/api/photo-location'?await reverseAddress(req,env):path==='/api/attachments'?await withDrive(env,s,drive=>drive.listAttachments()):path==='/api/attachment-upload'?await uploadAttachment(req,env,s):await vaultOperation(req,env,s,path.slice(5));
     return json(result,200,[await touch(env,s)]);
   }catch(e){
     // Do not log exceptions: OAuth requests may contain sensitive data.

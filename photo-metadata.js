@@ -40,13 +40,15 @@ const supported=/\.(?:jpe?g|png|heic|heif|avif|webp|tiff?)$/i;
 const cache=new Map();let active=0,generation=0;const pending=[],controllers=new Set(),observed=new Map();
 let watcher=null,removalWatcher=null,pumpTimer=null,idleHandle=null;
 let addressEnabled=false,addressActive=false,addressTimer=null;
-const addresses=new Map(),addressQueue=[];
+const addresses=new Map(),addressQueue=[],captionData=new WeakMap();
+const photoRef=file=>file?.id&&file.version?{id:file.id,version:String(file.version)}:null;
+const photoKey=file=>JSON.stringify(photoRef(file));
+const lookupKey=(file,coords)=>photoRef(file)?photoKey(file):JSON.stringify(coords);
 export function setPhotoAddressEnabled(enabled){addressEnabled=enabled===true;}
-async function getAddress(coords,signal){
-  const r=await fetch('/api/photo-location',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',priority:'low',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(coords)});
+async function getAddress(file,coords,signal){
+  const r=await fetch('/api/photo-location',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',priority:'low',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({...coords,...(photoRef(file)?{photo:photoRef(file)}:{})})});
   if(!r.ok)return null;
   const data=await r.json();
-  if(data.enabled===false)addressEnabled=false;
   return data.enabled===true&&typeof data.address==='string'&&data.address?data:null;
 }
 function pumpAddress(){
@@ -57,14 +59,14 @@ function pumpAddress(){
     const task=addressQueue.shift();
     if(task.generation!==generation||!addressEnabled){task.resolve(null);pumpAddress();return;}
     const abort=new AbortController();controllers.add(abort);addressActive=true;
-    getAddress(task.coords,abort.signal).then(task.resolve,()=>task.resolve(null)).finally(()=>{controllers.delete(abort);addressActive=false;pumpAddress()});
+    getAddress(task.file,task.coords,abort.signal).then(task.resolve,()=>task.resolve(null)).finally(()=>{controllers.delete(abort);addressActive=false;pumpAddress()});
   },200);
 }
-function lookupAddress(coords){
-  if(!addressEnabled||!coords)return Promise.resolve(null);
-  const k=JSON.stringify(coords);
+function lookupAddress(file,coords){
+  if(!addressEnabled||(!coords&&!photoRef(file)))return Promise.resolve(null);
+  const k=lookupKey(file,coords);
   if(!addresses.has(k)){
-    const promise=new Promise(resolve=>{addressQueue.push({coords,generation,resolve});pumpAddress()});
+    const promise=new Promise(resolve=>{addressQueue.push({file,coords,generation,resolve});pumpAddress()});
     addresses.set(k,promise);
     if(addresses.size>256)addresses.delete(addresses.keys().next().value);
   }
@@ -117,7 +119,8 @@ async function detailsFor(file,href,signal){
 // the visible images have loaded, wait briefly for paint, and use one low-
 // priority request at a time. Offscreen lazy images never block the queue.
 export function visiblePhotosPending(root=document,width=window.innerWidth,height=window.innerHeight){
-  return [...root.querySelectorAll('img.creative-cover, .note-attachment img')].some(img=>{
+  const scope=root.querySelector?.('dialog[open]')||root;
+  return [...scope.querySelectorAll('img.creative-cover, .note-attachment img, #attachment-preview img')].some(img=>{
     if(img.complete)return false;
     const r=img.getBoundingClientRect();
     return r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<height&&r.left<width;
@@ -160,23 +163,80 @@ function captureDetails(file,href,caption){
   else pending.find(task=>task.key===key)?.captions.add(caption);
   return cache.get(key);
 }
+function applyLocation(caption,result){
+  const saved=captionData.get(caption);
+  if(!saved||saved.token!==generation||!caption.isConnected)return;
+  const location=caption.querySelector('.photo-location');if(!location)return;
+  caption.querySelector('.address-source')?.remove();
+  if(result?.address){
+    location.textContent=(result.manual?'':'Near ')+result.address;
+    location.dataset.address=result.address;
+    location.dataset.manual=result.manual?'true':'false';
+    if(!result.manual){
+      const source=document.createElement('small');source.className='address-source';source.textContent=result.attribution||'© OpenStreetMap contributors';caption.append(source);
+      const credit=document.getElementById('address-credit');if(credit)credit.hidden=false;
+    }
+  }else{
+    location.textContent=saved.data?.location||(!saved.data?'Location unavailable':'Location not recorded');
+    delete location.dataset.address;delete location.dataset.manual;
+  }
+}
+function resolveLocation(caption){
+  const saved=captionData.get(caption);if(!saved||!addressEnabled)return;
+  const {file,data}=saved;
+  if(!data?.coordinates&&!photoRef(file))return;
+  const k=lookupKey(file,data?.coordinates),p=lookupAddress(file,data?.coordinates);
+  p.then(result=>{if(addresses.get(k)===p)applyLocation(caption,result)});
+}
+export function makeLocationEditor(file,href){
+  const panel=document.createElement('section');panel.className='photo-location-editor';
+  const caption=makePhotoCaption(file,href,'preview-photo-caption');panel.append(caption);
+  if(!addressEnabled||!photoRef(file))return panel;
+  const edit=document.createElement('button');edit.type='button';edit.className='text-action';edit.textContent='Edit location';panel.append(edit);
+  const form=document.createElement('form');form.className='location-edit-form';form.hidden=true;
+  const label=document.createElement('label');label.textContent='Location';const input=document.createElement('input');input.type='text';input.maxLength=300;input.required=true;input.placeholder='Street address or place name';input.setAttribute('aria-label','Corrected photo location');label.append(input);
+  const status=document.createElement('p');status.className='muted';status.setAttribute('role','status');
+  const buttons=document.createElement('div');buttons.className='location-edit-actions';
+  const mk=(text,type,cls)=>{const b=document.createElement('button');b.textContent=text;b.type=type;b.className=cls;return b};
+  const save=mk('Save location','submit','primary'),reset=mk('Use automatic','button','secondary'),cancel=mk('Cancel','button','text-action');
+  buttons.append(save,reset,cancel);form.append(label,buttons,status);panel.append(form);
+  const close=()=>{form.hidden=true;edit.hidden=false;status.textContent='';};
+  edit.onclick=()=>{const loc=caption.querySelector('.photo-location');input.value=loc?.dataset.address||'';form.hidden=false;edit.hidden=true;input.focus();};
+  cancel.onclick=close;
+  const persist=async(resetAddress)=>{
+    if(!resetAddress&&!input.value.trim()){input.reportValidity();return;}
+    const token=generation,ref=photoRef(file),k=photoKey(file);
+    for(const button of [save,reset,cancel])button.disabled=true;
+    status.textContent='Saving location…';
+    try{
+      const r=await fetch('/api/photo-location-edit',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({photo:ref,...(resetAddress?{reset:true}:{address:input.value.trim()})})});
+      const data=await r.json();if(!r.ok)throw Error(data.error||'Could not save location.');
+      if(token!==generation)return;
+      if(resetAddress)addresses.delete(k);else addresses.set(k,Promise.resolve(data));
+      for(const c of document.querySelectorAll('.photo-details')){
+        if(c.dataset.photoKey!==k)continue;
+        if(resetAddress){applyLocation(c,null);resolveLocation(c)}else applyLocation(c,data);
+      }
+      close();
+    }catch(e){status.textContent=e.message||'Could not save location.';}
+    finally{for(const button of [save,reset,cancel])button.disabled=false;}
+  };
+  form.onsubmit=e=>{e.preventDefault();persist(false)};
+  reset.onclick=()=>persist(true);
+  return panel;
+}
 export function makePhotoCaption(file,href,cls='photo-caption'){
-  const caption=document.createElement('span');caption.className=cls+' photo-details';caption.textContent='Reading capture details…';
+  const caption=document.createElement('span');caption.className=cls+' photo-details';caption.dataset.photoKey=photoKey(file);caption.textContent='Reading capture details…';
   const token=generation;
   const run=()=>captureDetails(file,href,caption).then(data=>{
     if(!caption.isConnected||token!==generation)return;
     if(!data&&!isVisible(caption)&&watcher){observed.set(caption,run);watcher.observe(caption);return;}
     const date=document.createElement('span');date.className='photo-date';date.textContent=!data?'Capture date/time unavailable':data.date?(data.date+(data.time?' · '+data.time+(data.offset?' '+data.offset:''):' · Time not recorded')):'Date and time not recorded';
     const location=document.createElement('span');location.className='photo-location';location.textContent=!data?'Location unavailable':data.location||'Location not recorded';
-    caption.replaceChildren(date,location);
+    caption.replaceChildren(date,location);captionData.set(caption,{file,data,token});
     // Render the EXIF caption first; address resolution has its own background
     // queue, so a slow provider never blocks the photo or other date captions.
-    if(data?.coordinates&&addressEnabled)lookupAddress(data.coordinates).then(result=>{
-      if(!result||!caption.isConnected||token!==generation)return;
-      location.textContent='Near '+result.address;
-      const source=document.createElement('small');source.className='address-source';source.textContent=result.attribution||'© OpenStreetMap contributors';caption.append(source);
-      const credit=document.getElementById('address-credit');if(credit)credit.hidden=false;
-    });
+    resolveLocation(caption);
   });
   // Read only visible photo captions, never eagerly scan the entire vault.
   if(typeof IntersectionObserver==='function'){
@@ -186,7 +246,7 @@ export function makePhotoCaption(file,href,cls='photo-caption'){
       },{rootMargin:'0px'});
       if(typeof MutationObserver==='function'){
         removalWatcher=new MutationObserver(()=>{for(const node of observed.keys())if(!node.isConnected){watcher?.unobserve(node);observed.delete(node);}});
-        removalWatcher.observe(document.querySelector('main')||document.body,{childList:true,subtree:true});
+        removalWatcher.observe(document.body,{childList:true,subtree:true});
       }
     }
     observed.set(caption,run);watcher.observe(caption);

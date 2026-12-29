@@ -1043,3 +1043,14 @@ dialog h2{font-size:28px;line-height:1.15}
 .address-credit{font-size:11px;color:var(--muted);margin:24px 0 0}
 .address-credit a{color:inherit;text-decoration:underline}
 .photo-details .address-source{font-size:10px;opacity:.85;line-height:1.2}
+
+/* Sticker-only attachment controls retain the same 44px interaction area. */
+.attachment-button,.attachment-button:hover:not(:disabled),.attachment-button:focus-within,#attachments-nav,#attachments-nav:hover{background:transparent;border-color:transparent;box-shadow:none;color:var(--ink)}
+.photo-location-editor{margin:8px 0 12px}
+.photo-location-editor .preview-photo-caption{color:var(--muted)}
+.photo-location-editor .text-action{font-size:13px}
+.location-edit-form{padding:4px 0}
+.location-edit-form label{display:block;font-weight:600}
+.location-edit-form label input{width:100%;margin-top:5px}
+.location-edit-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}
+.location-edit-form p{margin:4px 0 0;font-size:12px}

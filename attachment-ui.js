@@ -1,4 +1,5 @@
 import {MAX_ATTACHMENT,fileType,validName,previewKind,formatSize,attachmentLink} from './attachments.js';
+import {makeLocationEditor} from './photo-metadata.js';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
 export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,notify,onUpload}){
@@ -66,6 +67,7 @@ export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,not
       else{media.controls=true;media.preload='metadata';if(kind==='video')media.playsInline=true}
       media.addEventListener('error',()=>{if(preview.contains(media))preview.append(node('p','Preview unavailable in this browser. Use Download to open the original.','muted'))},{once:true});
       preview.append(media);
+      if(kind==='image')preview.append(makeLocationEditor(f,url));
     }else if(kind==='pdf')preview.append(node('p','Open the PDF in your browser or download it to your PDF reader.','muted'));
     else preview.append(node('p','Download to open in a compatible reader or app.','muted'));
     const actions=node('div',undefined,'attachment-preview-actions');

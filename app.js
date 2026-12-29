@@ -435,7 +435,7 @@ async function restoreSession(){
   try{
     const status=await sessionStatus();
     state.provider=status.provider;
-    if(status.connected){const store=new SessionDrive(status.root,lostSession);store.addressLookup=status.addressLookup===true;await activate(store,false)}
+    if(status.connected){const store=new SessionDrive(status.root,lostSession);store.addressLookup=status.photoLocations===true||status.addressLookup===true;await activate(store,false)}
   }catch(e){$('connection').textContent='Connection unavailable';toast(e.message,true)}
   finally{busy(false)}
   if(state.store&&!state.demo)showToday(true,'studio-view');

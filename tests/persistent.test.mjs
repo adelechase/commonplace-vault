@@ -8,7 +8,7 @@ const attachments='attachFolder123456789', media='photoFile1234567890', nonattac
 const folderFile={id:attachments,name:'10 Attachments',mimeType:'application/vnd.google-apps.folder',parents:[root],capabilities:{canEdit:true}};
 const nestedFile={id:nested,name:'Photos',mimeType:'application/vnd.google-apps.folder',parents:[attachments]};
 const png=Uint8Array.from([137,80,78,71,13,10,26,10,0,0,0,0]);
-const mediaFile={id:media,name:'Cover.png',mimeType:'image/png',parents:[nested],size:String(png.length),capabilities:{canDownload:true}};
+const mediaFile={id:media,name:'Cover.png',version:'photo-v1',mimeType:'image/png',parents:[nested],size:String(png.length),capabilities:{canDownload:true}};
 const owner='owner@example.test', scope='https://www.googleapis.com/auth/drive';
 const db=new DatabaseSync(':memory:');
 function bind(sql,params=[]){return {bind(...args){return bind(sql,args)},async run(){const r=db.prepare(sql).run(...params);return {meta:{changes:Number(r.changes)}}},async first(){return db.prepare(sql).get(...params)||null}}}
@@ -115,9 +115,9 @@ test('OAuth, refresh, private sessions, vault isolation, save conflict, and logo
     const first=await login(),second=await login();
     const rows=db.prepare('SELECT * FROM sessions').all();assert.equal(rows.length,2);
     assert(rows.every(row=>!row.credentials.includes('TEST_REFRESH')&&!row.credentials.includes('TEST_ACCESS')&&!row.id.includes(first.split('=')[1])));
-    assert.deepEqual(await (await request('/api/session',{cookie:first})).json(),{connected:true,root});
+    assert.deepEqual(await (await request('/api/session',{cookie:first})).json(),{connected:true,root,photoLocations:true});
     now+=3700*1000;
-    assert.deepEqual(await (await request('/api/session',{cookie:first})).json(),{connected:true,root});
+    assert.deepEqual(await (await request('/api/session',{cookie:first})).json(),{connected:true,root,photoLocations:true});
     assert.equal(refreshed,1);
     assert.equal((await request('/api/index',{method:'POST',body:{},cookie:first})).status,200);
     const index=await (await request('/api/index',{method:'POST',body:{},cookie:first})).json();assert(index.files.some(f=>f.id===note));
@@ -156,6 +156,16 @@ test('OAuth, refresh, private sessions, vault isolation, save conflict, and logo
     assert.equal(reused.address,resolved.address);assert.equal(reused.cached,true);assert.equal(addressCalls,1);
     const row=db.prepare('SELECT * FROM photo_addresses').get();
     assert(!JSON.stringify(row).includes('Example Street')&&!JSON.stringify(row).includes('23.5'));
+    const photo={id:media,version:'photo-v1'},edit=(body,cookie=first)=>request('/api/photo-location-edit',{method:'POST',cookie,body});
+    assert.equal((await edit({photo,address:'Corrected house'},'')).status,401);
+    assert.equal((await edit({photo:{...photo,version:'stale'},address:'Wrong version'})).status,409);
+    const fixed=await (await edit({photo,address:'123 Corrected House'})).json();
+    assert.equal(fixed.manual,true);assert.equal(fixed.address,'123 Corrected House');
+    const corrected=await (await geo({...coords,photo})).json();assert.equal(corrected.address,'123 Corrected House');assert.equal(corrected.manual,true);
+    assert.equal((await (await geo(coords)).json()).address,'123 Example Street, Example City');assert.equal(addressCalls,1);
+    assert(!JSON.stringify(db.prepare('SELECT * FROM photo_corrections').get()).includes('Corrected House'));
+    assert.equal((await edit({photo,reset:true})).status,200);
+    assert.equal((await (await geo({...coords,photo})).json()).address,'123 Example Street, Example City');assert.equal(addressCalls,1);
     delete env.GEOAPIFY_API_KEY;
 
     assert.equal((await request('/api/attachment-content?id='+media,{cookie:first,site:'cross-site'})).status,403);
@@ -182,7 +192,7 @@ test('OAuth, refresh, private sessions, vault isolation, save conflict, and logo
     Object.assign(env,megaEnv);
     try {
       const session=await request('/api/session',{cookie:first});
-      assert.deepEqual(await session.json(),{connected:true,root:'mega_vault_root',provider:'MEGA'});
+      assert.deepEqual(await session.json(),{connected:true,root:'mega_vault_root',provider:'MEGA',photoLocations:true});
       const start=await request('/auth/start',{method:'POST',body:{}});
       assert.equal(new URL((await start.json()).url).searchParams.get('scope'),'openid email');
       globalThis.fetch=async (input,options)=>{
@@ -202,7 +212,7 @@ test('OAuth, refresh, private sessions, vault isolation, save conflict, and logo
     assert.equal((await request('/api/logout',{method:'POST',body:{},cookie:first,requestOrigin:'https://evil.test'})).status,403);
     const logout=await request('/api/logout',{method:'POST',body:{},cookie:first});assert.equal(logout.status,200);assert.match(cookies(logout)[0],/Max-Age=0/);
     assert.deepEqual(await(await request('/api/session',{cookie:first})).json(),{connected:false});
-    assert.deepEqual(await(await request('/api/session',{cookie:second})).json(),{connected:true,root});
+    assert.deepEqual(await(await request('/api/session',{cookie:second})).json(),{connected:true,root,photoLocations:true});
     revoked=true;now+=3700*1000;
     assert.deepEqual(await(await request('/api/session',{cookie:second})).json(),{connected:false});
     assert.equal(db.prepare('SELECT count(*) n FROM sessions').get().n,0);
