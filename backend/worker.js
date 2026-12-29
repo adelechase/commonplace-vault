@@ -1,3 +1,4 @@
+import {syncNoteIndex,noteIndexStatus,queryNoteIndex} from './note-search.js';
 import {syncPhotos,photoStatus,queryPhotos,getPhotoAI,editPhotoAI,updatePhotoLocation} from './photo-ai.js';
 import {runBeeImport,beeImportStatus} from './bee-import.js';
 import {MegaDrive,MEGA_ROOT} from './mega-drive.js';
@@ -381,8 +382,10 @@ async function updateIndexedAddress(env,photo,address){
 }
 const photoPaths=new Set(['/api/photo-ai-status','/api/photo-ai-now','/api/photo-ai-search','/api/photo-ai-detail','/api/photo-ai-edit']);
 const BEE_INTERNAL_URL='https://commonplace-internal.invalid/bee-sync';
+const NOTE_INTERNAL_URL='https://commonplace-internal.invalid/note-sync';
+const notePaths=new Set(['/api/note-search','/api/note-search-status','/api/note-search-now']);
 export class MegaCompute {
-  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;}
+  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;}
   async syncBee(force=false){
     if(!this.state?.storage||!this.env.BEE_API_TOKEN||!usesDirectMega(this.env))return {configured:false,phase:'not_started',counts:{}};
     if(this.beeRun)return {...await beeImportStatus(this.state.storage,true),running:true};
@@ -400,8 +403,33 @@ export class MegaCompute {
     }});
     try{return await this.photoRun}finally{this.photoRun=null;}
   }
+  async syncNotes(force=false){
+    if(!usesDirectMega(this.env)||!this.state.storage?.sql)return {configured:false};
+    if(this.noteRun)return {...await noteIndexStatus(this.state.storage),running:true};
+    this.noteRun=syncNoteIndex({storage:this.state.storage,secret:this.env.SESSION_KEY,openDrive:()=>megaDrive(this.env),force});
+    try{return await this.noteRun}finally{this.noteRun=null;}
+  }
   async fetch(req){
     const url=new URL(req.url),env=this.env;
+    if(req.method==='POST'&&req.url===NOTE_INTERNAL_URL)return json(await this.syncNotes());
+    if(notePaths.has(url.pathname)){
+      if(req.method!=='POST')return json({error:'Method not allowed.'},405);
+      if(!configured(env))return json({error:'Commonplace is not configured.'},503);
+      if(url.origin!==env.APP_ORIGIN||req.headers.get('Origin')!==env.APP_ORIGIN||req.headers.get('Sec-Fetch-Site')==='cross-site')return json({error:'Cross-site request blocked.'},403);
+      try{
+        await session(req,env);
+        const storage=this.state.storage,body=await jsonBody(req);
+        if(url.pathname==='/api/note-search-status')return json({...await noteIndexStatus(storage),running:!!this.noteRun});
+        if(url.pathname==='/api/note-search-now')return json(await this.syncNotes(true));
+        const query=typeof body.query==='string'?body.query.trim():'';
+        if(!query||query.length>300)fail(400,'Enter a search up to 300 characters.');
+        const result=await queryNoteIndex(storage,env.SESSION_KEY,query);
+        // Return current matches immediately. The browser also checks
+        // unindexed versions on demand, and cloud indexing continues.
+        if((!result.lastCheck||result.nextScan<Date.now())&&!this.noteRun)this.state.waitUntil(this.syncNotes().catch(()=>{}));
+        return json({...result,running:!!this.noteRun});
+      }catch(e){return json({error:e instanceof Problem?e.message:e.status===401?'Please sign in to Commonplace.':e.message==='note_query_long'?'Use up to 24 search words.':'Note content index is temporarily unavailable.'},e.status||503);}
+    }
     if(req.method==='POST'&&req.url===PHOTO_INTERNAL_URL)return json(await this.syncPhotoIndex());
     if(req.method==='POST'&&req.url===PHOTO_LOCATION_URL){const {photo,address}=await req.json();await updatePhotoLocation(this.state.storage,photo,address);return json({ok:true});}
     if(photoPaths.has(url.pathname)){
@@ -452,6 +480,7 @@ export default {
     if(!usesDirectMega(env)||!env.MEGA_COMPUTE)return;
     const work=[];
     if(env.BEE_API_TOKEN)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault')).fetch(new Request(BEE_INTERNAL_URL,{method:'POST'})));
+    if(env.SESSION_KEY)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-note-index')).fetch(new Request(NOTE_INTERNAL_URL,{method:'POST'})));
     if(env.AI)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-photo-index')).fetch(new Request(PHOTO_INTERNAL_URL,{method:'POST'})));
     await Promise.all(work);
   },
@@ -459,7 +488,7 @@ export default {
     const path=new URL(req.url).pathname;
     if(usesDirectMega(env)&&(path.startsWith('/api/')||path.startsWith('/auth/'))){
       if(env.MEGA_COMPUTE){
-        const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName(photoPaths.has(path)?'private-photo-index':'private-vault'));
+        const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName(notePaths.has(path)?'private-note-index':photoPaths.has(path)?'private-photo-index':'private-vault'));
         return stub.fetch(req);
       }
       if(env.MEGA_COMPUTE_REQUIRED==='true')return json({error:'MEGA compute is not configured.'},503);

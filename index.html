@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
 <link rel="stylesheet" href="./studio-style.css?v=28">
-<script type="module" src="./app.js?v=28"></script>
+<script type="module" src="./app.js?v=29"></script>
 </head>
 <body>
 <header class="topbar">
@@ -186,6 +186,10 @@
       <p id="bee-sync-status" role="status" class="muted">Checking…</p>
       <button type="button" class="secondary" id="bee-sync-now" disabled>Import now</button>
       <p class="muted">One-way archive in Index → Imports → Bee. Original Bee data and notes you've edited are not deleted or overwritten.</p>
+    </section>
+    <section id="note-index-panel" class="bee-sync-panel" hidden aria-label="Private note index">
+      <h3>Note index</h3><p class="muted">Private word fingerprints make note and Bee searches fast. Original text stays in MEGA.</p>
+      <p id="note-index-status" class="muted" role="status">Checking…</p><button type="button" class="secondary" id="note-index-now">Index now</button>
     </section>
     <div class="dialog-actions"><button type="button" id="disconnect" class="secondary" hidden>Sign out</button><button type="submit" id="connect" class="primary">Sign in with Google</button></div>
   </form>

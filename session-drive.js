@@ -1,5 +1,5 @@
 // The browser receives a first-party, HttpOnly session cookie. Google tokens never enter the browser.
-const readOperations=new Set(['session','index','folder','today','note-find','read','attachments']);
+const readOperations=new Set(['session','index','folder','today','note-find','note-search','note-search-status','read','attachments']);
 const retryableStatus=new Set([500,502,503,504]);
 async function request(path,body,onUnauthorized){
   const options={cache:'no-store',credentials:'same-origin',redirect:'error'};

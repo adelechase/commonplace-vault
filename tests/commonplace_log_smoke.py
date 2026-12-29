@@ -25,7 +25,7 @@ add('three','Done task','tasks',{'type':'task','status':'done','completedOn':tod
 add('memory-note','A memory','memories',{'type':'memory'},'I remember.')
 add('idea-note','An idea','ideas',{'type':'idea','links':[{'dest':'Garden plans','label':'Garden plans'}]},'[[Garden plans]]')
 add('garden','Garden plans','journal',{'type':'note'},'Plant list.')
-add('bee-note','Bee conversation 123','convos',{'type':'note'},'This private synthetic transcript includes a zygotestword.')
+add('bee-note','Bee conversation 123','convos',{'type':'note'},'This private synthetic transcript includes a zygotestword and a fallbackword.')
 add('matching-note','Green glazed bowl','journal',{'type':'note'},'My glaze notes.')
 add('project','Pottery project','projects',{'type':'project','status':'active','cover':'10 Attachments/First.png'},'An original project.')
 media=[{'id':'photoA','name':'First.png','path':'10 Attachments/First.png','mimeType':'image/png','modifiedTime':stamp,'version':'1','size':68},{'id':'photoB','name':'Second.png','path':'10 Attachments/Second.png','mimeType':'image/png','modifiedTime':stamp,'version':'1','size':68}]
@@ -91,7 +91,10 @@ try{
   check($('photo-search-status').textContent==='','notes-only filter avoids photo AI');
   search.value='zygotestword';search.dispatchEvent(new Event('input'));
   await wait(()=>$('cabinet-grid').textContent.includes('Bee conversation 123')&&$('note-search-status').textContent.includes('note bodies'));
-  check($('cabinet-grid').textContent.includes('Match in note text'),'matches Bee transcript not just title');
+  check($('cabinet-grid').textContent.includes('Match in note text'),'matches Bee transcript not just title');check($('note-search-status').textContent.includes('from cloud index'),'used private index without scanning matched notes');
+  search.value='fallbackword';search.dispatchEvent(new Event('input'));
+  await wait(()=>$('cabinet-grid').textContent.includes('Bee conversation 123')&&$('note-search-status').textContent.includes('note bodies'));
+  check($('cabinet-grid').textContent.includes('Match in note text'),'unindexed note fallback works');
   if(mobile){$('browse-toggle').click();await wait(()=>$('sidebar').classList.contains('open'));}
   $('search').value='zygotestword';$('search').dispatchEvent(new Event('input'));
   await wait(()=>$('file-list').textContent.includes('Bee conversation 123'));
@@ -136,6 +139,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif action=='attachments':result={'files':media,'partial':False}
         elif action=='today':result={'results':[{'id':id,'version':'1','summary':notes[id]['summary']} for id in body['ids']]}
         elif action=='read':result={k:v for k,v in notes[body['id']].items() if k!='summary'}
+        elif action=='note-search':result={'results':[{'id':id,'version':'1'} for id,data in notes.items() if body['query']!='fallbackword' and body['query'].lower() in data['body'].lower()],'coverage':[{'id':id,'version':'1'} for id in notes if body['query']!='fallbackword' or id!='bee-note'],'total':len(notes),'indexed':len(notes),'pending':0}
         elif action=='note-find':result={'results':[{'id':id,'version':'1'} for id in body['ids'] if body['query'].lower() in notes[id]['body'].lower()],'checked':len(body['ids']),'failed':0}
         elif action=='photo-ai-status':result={'configured':True,'total':2,'indexed':2,'pending':0,'skipped':0}
         elif action=='photo-ai-search':

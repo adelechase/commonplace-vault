@@ -1,5 +1,5 @@
 import {DemoDrive,FOLDER,isNote} from './drive.js';
-import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js?v=28';
+import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js?v=29';
 import {renderMarkdown} from './markdown.js';
 import {createRichEditor} from './rich-editor.js';
 import {buildCapture,captureFolder,TYPES,projectKind,buildProjectTemplate,buildNoteDraft,recoverPendingNote} from './capture.js';
@@ -447,10 +447,21 @@ async function checkBeeImport(force=false){
   }catch{line.textContent='Could not check Bee import. Try again shortly.';button.disabled=false}
 }
 $('bee-sync-now')?.addEventListener('click',()=>checkBeeImport(true));
+async function checkNoteIndex(force=false){
+  const panel=$('note-index-panel'),line=$('note-index-status'),button=$('note-index-now');
+  panel.hidden=state.demo||sessionLost||typeof state.store?.call!=='function';if(panel.hidden)return;
+  const store=state.store;button.disabled=true;line.textContent=force?'Indexing a batch of notes…':'Checking note index…';
+  try{const result=await store.call(force?'note-search-now':'note-search-status',{});if(store!==state.store)return;
+    line.textContent=result.configured===false?'Note index unavailable.':(result.running?'Indexing · ':'')+result.indexed+' of '+result.total+' notes indexed'+(result.pending?' · '+result.pending+' pending':'')+(result.lastError?' · '+result.lastError:'');
+    button.disabled=!!result.running;
+  }catch{if(store===state.store)line.textContent='Could not check the note index.'}
+  finally{if(store===state.store)button.disabled=false;}
+}
+$('note-index-now').onclick=()=>checkNoteIndex(true);
 function connectionDialog(){
   $('connection-dialog').showModal();
   $('auth-message').textContent=sessionLost?'Google needs you to sign in again. Copy any unsaved note text before continuing.':state.store&&!state.demo?'This device is signed in. Your session renews automatically.':'Sign in with your Google account to access your vault.';
-  $('connect').disabled=false;controls();checkBeeImport();
+  $('connect').disabled=false;controls();checkBeeImport();checkNoteIndex();
 }
 $('connect-welcome').onclick=connectionDialog;
 $('settings').onclick=connectionDialog;
@@ -806,9 +817,9 @@ async function searchPhotoContents(photo=null){
     applyPhotoMatches(r,!!photo);
   }catch(e){if(serial===photoSearchSerial){photoSearchResults=null;photoSearchPending=false;$('photo-search-status').textContent=photo?e.message:'Photo contents unavailable; filename and note matches are still shown.';renderCreative();}}
 }
-// Search on demand using the owner's existing MEGA read path. Only matching
-// IDs and checked counts survive in browser memory; never save note bodies,
- // search indexes or queries to localStorage or Cloudflare.
+// Query the owner-approved keyed-word index first, then scan only missing
+// versions on demand using the existing authenticated MEGA read path. No
+// note bodies or plaintext word lists are persisted or submitted to an AI.
 const newNoteFind=()=>({serial:0,query:'',results:[],timer:null,busy:false});
 const libraryNoteFind=newNoteFind(),sidebarNoteFind=newNoteFind();
 let lastNoteListing=0;
@@ -831,14 +842,25 @@ function scheduleNoteFind(where,raw,immediate=false){
       if(Date.now()-lastNoteListing>30000){await ensureIndex(true);lastNoteListing=Date.now()}else await ensureIndex();
       if(!current())return;
       const files=searchableNotes().sort((a,b)=>Number(path(b.id).startsWith('11 Imports / Bee /'))-Number(path(a.id).startsWith('11 Imports / Bee /'))||String(b.modifiedTime||'').localeCompare(String(a.modifiedTime||'')));
-      for(let i=0;i<files.length;i+=12){
+      let remaining=files,indexed=0;
+      try{
+        const result=await store.call('note-search',{query});
         if(!current())return;
-        const result=await store.call('note-find',{query,ids:files.slice(i,i+12).map(f=>f.id)});
+        const coverage=new Map((result.coverage||[]).map(x=>[x.id,String(x.version)]));
+        const versions=new Map(files.map(x=>[x.id,String(x.version)]));
+        work.results=(result.results||[]).filter(r=>versions.get(r.id)===String(r.version));
+        remaining=files.filter(f=>coverage.get(f.id)!==String(f.version));
+        indexed=files.length-remaining.length;checked=indexed;
+        status(indexed+' indexed notes searched'+(remaining.length?' · Checking '+remaining.length+' new or changed notes…':''));
+      }catch{/* Retain the verified on-demand search if the index is unavailable. */}
+      for(let i=0;i<remaining.length;i+=12){
         if(!current())return;
-        work.results.push(...(result.results||[]));checked+=result.checked||files.slice(i,i+12).length;failed+=result.failed||0;
+        const result=await store.call('note-find',{query,ids:remaining.slice(i,i+12).map(f=>f.id)});
+        if(!current())return;
+        work.results.push(...(result.results||[]));checked+=result.checked||remaining.slice(i,i+12).length;failed+=result.failed||0;
         status('Searched '+checked+' of '+files.length+' notes'+(failed?' · '+failed+' unavailable':'')+'…');
       }
-      work.busy=false;status('Searched '+checked+' note bodies'+(failed?' · '+failed+' unavailable':'')+'.');
+      work.busy=false;status('Searched '+checked+' note bodies'+(indexed?' · '+indexed+' from cloud index':'')+(failed?' · '+failed+' unavailable':'')+'.');
     }catch{if(current()){work.busy=false;status('Some note contents could not be searched. Try again or refresh the vault.');}}
   };
   if(immediate)search();else work.timer=setTimeout(search,650);
