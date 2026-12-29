@@ -34,6 +34,18 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
 try{
   await wait(()=>!$('studio-view').hidden&&$('studio-log').textContent.includes('A memory')&&document.querySelectorAll('#studio-view img.creative-cover').length===2&&$('today-status').textContent.startsWith('Checked'));
   check(document.querySelector('.side-heading .eyebrow').textContent==='Index','Index label');
+  const mobile=innerWidth<=740;
+  if(mobile){$('browse-toggle').click();await wait(()=>$('sidebar').classList.contains('open'));}
+  const heading=document.querySelector('.side-heading .eyebrow'),folderIcon=$('new-folder').querySelector('path');
+  const headingX=heading.getBoundingClientRect().left,folderRight=folderIcon.getBoundingClientRect().right;
+  check(Math.abs(headingX-folderRight)<2,'folder right edge aligned with Index: '+headingX+' vs '+folderRight);
+  check(Math.abs($('new-folder').getBoundingClientRect().top-$('new-note').getBoundingClientRect().top)<1,'icons aligned horizontally');
+  if(mobile)$('browse-toggle').click();
+  const studioFrame=document.querySelector('.studio-media .studio-photo');
+  check(getComputedStyle(studioFrame).backgroundColor==='rgb(48, 62, 53)','dark studio photograph backing');
+  check(getComputedStyle(document.querySelector('.project-image')).borderTopColor==='rgb(48, 62, 53)','dark project photograph border');
+  check(getComputedStyle(studioFrame,'::after').transform!=='none','preserved angled tape');
+
   check([...$('folder-nav').querySelectorAll('.ruled-index-row')].some(b=>b.getAttribute('aria-label')==='04 Tasks'&&b.querySelector('.index-count').textContent==='3'),'index counts');
   const srcs=[...document.querySelectorAll('#studio-view img.creative-cover')].map(x=>x.src);
   check(new Set(srcs).size===2,'duplicate photograph');
@@ -47,7 +59,7 @@ try{
   // Open a selected Library photo immediately, without re-listing the vault.
   (innerWidth<=740?$('mobile-cabinet'):$('cabinet-nav')).click();
   await wait(()=>!$('cabinet-view').hidden&&document.querySelector('#cabinet-grid .contact-item'));
-  const tile=document.querySelector('#cabinet-grid .contact-item');tile.click();
+  const tile=document.querySelector('#cabinet-grid .contact-item');check(getComputedStyle(tile).backgroundColor==='rgb(48, 62, 53)','dark gallery backing');check(getComputedStyle(tile.querySelector('.contact-caption')).color==='rgb(238, 226, 202)','readable dark-mode caption');tile.click();
   check($('attachments-dialog').open&&!$('attachment-preview').hidden,'direct photo opened synchronously');
   check($('attachments-dialog').classList.contains('direct-preview'),'dedicated viewer');
   await wait(()=>document.querySelector('#attachment-preview img')?.naturalWidth>0);
@@ -80,6 +92,7 @@ try{
   $('studio-today-link').click();
   await wait(()=>!$('today-view').hidden&&$('today-content').querySelectorAll('.daily-log-photo').length===2&&$('today-content').textContent.includes('Garden plans'));
   check($('today-content').querySelectorAll('.daily-log-list').length===1,'single daily list');
+  check(getComputedStyle($('today-content').querySelector('.log-photo-frame')).backgroundColor==='rgb(48, 62, 53)','dark daily log backing');
   const marks=[...$('today-content').querySelectorAll('.log-mark')].map(x=>x.textContent);
   check(['•','○','!','×','>','–'].every(x=>marks.includes(x)),'journal symbols');
   check(document.documentElement.scrollWidth<=innerWidth,'horizontal overflow');

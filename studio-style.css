@@ -1211,3 +1211,38 @@ dialog h2{font-size:28px;line-height:1.15}
 .photo-ai-edit textarea,.photo-ai-edit input{display:block;width:100%;box-sizing:border-box;margin-top:3px}
 .photo-ai-edit button{margin:4px 8px 4px 0}
 
+
+/* Dark instant-photo paper: preserve the broad mat, shadow and angled tape
+   without a bright cream field dominating the dark journal. */
+:root{--photo-mat:#303e35;--photo-recess:#202c25;--photo-mat-ink:#eee2ca}
+.studio-media .studio-photo,.studio-media .studio-photo:nth-child(5),
+.cabinet-item.contact-item,.log-photo-frame,
+.project-image,.project-feature.has-image .project-image{
+  background:var(--photo-mat);color:var(--photo-mat-ink);border-color:var(--photo-mat)
+}
+.studio-photo .creative-cover,.studio-photo:first-child .creative-cover,
+.cabinet-item.contact-item .creative-cover,.cabinet-item.contact-item:nth-child(3n+1) .creative-cover,
+.project-image .creative-cover,.project-feature.has-image .project-image .creative-cover,
+.log-photo-frame .creative-cover,.archive-file .creative-cover,
+.notebook-excerpt .excerpt-photo .creative-cover,.feature-excerpt .excerpt-photo .creative-cover{
+  background:var(--photo-recess)
+}
+.notebook-excerpt .creative-cover,.notebook-excerpt .excerpt-photo .creative-cover,
+.feature-excerpt .excerpt-photo .creative-cover,.note-attachment img,.note-attachment video{
+  border-color:var(--photo-mat)
+}
+.photo-caption,.contact-caption,.photo-caption.photo-details,.contact-caption.photo-details,
+.log-photo-frame .photo-details,.project-image .feature-photo-caption{
+  color:var(--photo-mat-ink)
+}
+.contact-item:hover .contact-caption{color:var(--accent)}
+#attachment-preview img,.preview .note-attachment img,.cp-atom-image{background:var(--photo-recess)}
+
+/* Align the painted right edge of the folder icon with the first letter of
+   Index. Start the two controls at the sidebar's left content edge, with
+   fixed, equal-size touch targets at every viewport. */
+.side-heading{padding-inline:0 4px}
+.side-heading .eyebrow{margin-inline-start:33px}
+.side-actions{display:flex;justify-content:flex-start;align-items:center;width:auto;gap:3px;margin:0}
+.side-actions .side-create{width:44px;height:44px;min-height:44px;flex:0 0 44px;padding:0;justify-content:center}
+.side-create .folder-sticker,.side-create .new-note-sticker{width:27px;height:27px;flex:0 0 27px}
