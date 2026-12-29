@@ -1,15 +1,26 @@
 // The browser receives a first-party, HttpOnly session cookie. Google tokens never enter the browser.
+const readOperations=new Set(['session','index','folder','today','read','attachments']);
+const retryableStatus=new Set([500,502,503,504]);
 async function request(path,body,onUnauthorized){
   const options={cache:'no-store',credentials:'same-origin',redirect:'error'};
   if(body!==undefined)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  let res,data;
-  try{res=await fetch('/api/'+path,options);data=await res.json()}
-  catch{throw Error('Could not reach Commonplace. Check your connection and try again.')}
-  if(!res.ok){
-    if(res.status===401&&onUnauthorized)onUnauthorized();
-    throw Error(data.error||'Request failed. Please retry.');
+  const attempts=readOperations.has(path)?2:1;
+  for(let attempt=0;attempt<attempts;attempt++){
+    let res,data;
+    try{res=await fetch('/api/'+path,options);data=await res.json()}catch{
+      const retryable=!res||retryableStatus.has(res.status);
+      if(retryable&&attempt+1<attempts){await new Promise(resolve=>setTimeout(resolve,250));continue}
+      const error=Error(res?'Commonplace returned an unexpected response ('+res.status+').':'Could not reach Commonplace. Check your connection and try again.');
+      error.uncertain=!res||res.ok||retryable;
+      throw error;
+    }
+    if(res.ok)return data;
+    if(res.status===401)onUnauthorized?.();
+    if(retryableStatus.has(res.status)&&attempt+1<attempts){await new Promise(resolve=>setTimeout(resolve,250));continue}
+    const error=Error(data.error||'Request failed. Please retry.');
+    error.uncertain=!readOperations.has(path)&&retryableStatus.has(res.status);
+    throw error;
   }
-  return data;
 }
 export const sessionStatus=()=>request('session');
 export async function startSignIn(){

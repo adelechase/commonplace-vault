@@ -93,7 +93,7 @@ function controls(){
   $('save').textContent=state.saving?'Saving…':'Save note';
   source.readOnly=state.saving||state.loading||state.note?.file.capabilities?.canEdit===false;
   rich.setReadOnly(source.readOnly||!state.note);
-  $('save-state').textContent=dirty()?'Unsaved changes':state.note?(state.demo?'Sample · memory only':'Saved in Drive'):'';
+  $('save-state').textContent=dirty()?'Unsaved changes':state.note?(state.demo?'Sample · memory only':'Saved to '+(state.provider||'Google Drive')):'';
   $('disconnect').hidden=!active;
   $('connect').hidden=active&&!state.demo&&!sessionLost;
   $('connect-welcome').hidden=active&&!state.demo&&!sessionLost;
@@ -336,6 +336,13 @@ function followLink(dest){
 }
 function openSidebar(){$('sidebar').classList.add('open');$('browse-toggle').setAttribute('aria-expanded','true')}
 function closeSidebar(){$('sidebar').classList.remove('open');$('browse-toggle').setAttribute('aria-expanded','false')}
+function presentNote(note,mode='read'){
+  state.note=note;source.value=note.body;state.entries.set(note.file.id,note.file);
+  state.folder=note.file.parents?.[0]||state.store.root;
+  $('breadcrumbs').textContent=state.entries.get(state.store.root).name+' / '+(path(state.folder)?path(state.folder)+' / ':'')+note.file.name;
+  $('note-title').textContent=note.file.name.replace(/\.md$/i,'');
+  setView('editor');showMode(mode);nav();closeSidebar();$('main').focus({preventScroll:true});
+}
 async function openNote(id,force=false){
   if(state.loading||state.saving)return;
   if(!force&&state.note?.file.id===id){closeSidebar();return}
@@ -344,12 +351,7 @@ async function openNote(id,force=false){
   busy(true);
   try{
     const note=await state.store.read(id);if(ticket!==state.serial)return;
-    state.note=note;source.value=note.body;state.entries.set(note.file.id,note.file);
-    state.folder=note.file.parents?.[0]||state.store.root;
-    $('breadcrumbs').textContent=state.entries.get(state.store.root).name+' / '+(path(state.folder)?path(state.folder)+' / ':'')+note.file.name;
-    $('note-title').textContent=note.file.name.replace(/\.md$/i,'');
-    setView('editor');
-    showMode('read');nav();closeSidebar();$('main').focus({preventScroll:true});
+    presentNote(note);
   }catch(e){toast(e.message,true)}finally{busy(false)}
 }
 async function refresh(){
@@ -367,9 +369,9 @@ async function activate(store,demo){
   const list=await store.index(!demo); // Only root and direct children on the critical path.
   state.store?.disconnect();
   state.store=store;sessionLost=false;resetIndex(demo);folderReady.add(store.root);state.entries=list;state.demo=demo;state.folder=store.root;state.note=null;source.value='';$('search').value='';
-  $('connection').textContent=demo?'Sample vault':'Drive connected';
+  $('connection').textContent=demo?'Sample vault':(state.provider||'Google Drive')+' connected';
   setView('welcome');
-  $('welcome').querySelector('.eyebrow').textContent=demo?'SAMPLE DATA':'GOOGLE DRIVE CONNECTED';
+  $('welcome').querySelector('.eyebrow').textContent=demo?'SAMPLE DATA':(state.provider||'Google Drive').toUpperCase()+' CONNECTED';
   $('welcome').querySelector('h1').textContent=demo?'Explore your sample vault.':'Your vault is ready.';
   $('welcome').querySelector('.intro').textContent='Select a note from the vault browser, or create a new one.';
   nav();controls();
@@ -383,7 +385,7 @@ function lostSession(){
 }
 function connectionDialog(){
   $('connection-dialog').showModal();
-  $('auth-message').textContent=sessionLost?'Google needs you to sign in again. Copy any unsaved note text before continuing.':state.store&&!state.demo?'This device is signed in. Google access renews automatically.':'Sign in with your Google account to access your vault.';
+  $('auth-message').textContent=sessionLost?'Google needs you to sign in again. Copy any unsaved note text before continuing.':state.store&&!state.demo?'This device is signed in. Your session renews automatically.':'Sign in with your Google account to access your vault.';
   $('connect').disabled=false;controls();
 }
 $('connect-welcome').onclick=connectionDialog;
@@ -398,12 +400,13 @@ $('disconnect').onclick=async()=>{
   busy(true);
   try{if(!state.demo)await signOut();state.store?.disconnect();}
   catch(e){toast(e.message,true);busy(false);return}
-  attachmentUI.close(true);sessionLost=false;state.store=null;resetIndex();state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;setView('welcome');$('welcome').querySelector('.eyebrow').textContent='COMMONPLACE';$('welcome').querySelector('h1').textContent='Open your vault';$('welcome').querySelector('.intro').textContent='Connect Google Drive to browse and edit your Obsidian vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
+  attachmentUI.close(true);sessionLost=false;state.store=null;resetIndex();state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;setView('welcome');$('welcome').querySelector('.eyebrow').textContent='COMMONPLACE';$('welcome').querySelector('h1').textContent='Open your vault';$('welcome').querySelector('.intro').textContent='Sign in to browse and edit your Obsidian vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
 };
 async function restoreSession(){
   busy(true);
   try{
     const status=await sessionStatus();
+    state.provider=status.provider;
     if(status.connected){await activate(new SessionDrive(status.root,lostSession),false)}
   }catch(e){$('connection').textContent='Connection unavailable';toast(e.message,true)}
   finally{busy(false)}
@@ -424,8 +427,18 @@ async function saveNote(){
   if(!dirty())return true;
   if(state.saving||state.loading||source.readOnly)return false;
   state.saving=true;controls();const body=source.value;
-  try{state.note=await state.store.save(state.note,body);recordLocal(state.note.file);toast(state.demo?'Saved in sample memory.':'Saved to Google Drive.');return true;}
-  catch(e){toast(e.message,true);return false}finally{state.saving=false;controls()}
+  try{state.note=await state.store.save(state.note,body);recordLocal(state.note.file);toast(state.demo?'Saved in sample memory.':'Saved to '+(state.provider||'Google Drive')+'.');return true;}
+  catch(e){
+    // A failed response does not prove a write failed. Never retry blind.
+    if(e.uncertain&&state.note&&state.store?.read){
+      const before=state.note;
+      const current=await state.store.read(before.file.id).catch(()=>null);
+      if(current?.body===body){state.note=current;recordLocal(current.file);toast('Saved to '+(state.provider||'Google Drive')+'.');return true;}
+      if(current&&current.file.version!==before.file.version){toast('The note changed in storage. Your draft is intact; reload the latest version before retrying.',true);return false;}
+      toast(current?'The save did not complete. Your draft is intact; select Save note to retry.':'The save could not be confirmed. Your draft is intact; check the saved note before retrying.',true);return false;
+    }
+    toast(e.message,true);return false
+  }finally{state.saving=false;controls()}
 }
 let createFolder=false;
 function createDialog(folder){createFolder=folder;$('create-heading').textContent=folder?'New folder':'New note';$('create-name').value='';$('create-location').textContent='Location: '+(path(state.folder)||state.entries.get(state.store.root).name);$('create-dialog').showModal();$('create-name').focus()}
@@ -435,11 +448,31 @@ $('create-form').onsubmit=async e=>{
   let name=$('create-name').value.trim();if(!name||name.startsWith('.')||/[\\/\u0000-\u001f]/.test(name)){toast('Enter a visible name without slashes or control characters.',true);return}
   if(!createFolder&&!/\.md$/i.test(name))name+='.md';
   if(!createFolder&&!allowDiscard())return;
+  const folder=createFolder,parent=state.folder;
+  const initialBody=folder?undefined:'# '+name.replace(/\.md$/i,'')+'\n';
   $('create-submit').disabled=true;busy(true);
-  let f;
-  try{f=await state.store.create(state.folder,name,createFolder);recordLocal(f);$('create-dialog').close();nav();toast(createFolder?'Folder created.':'Note created.')}
-  catch(e){toast(e.message,true)}finally{$('create-submit').disabled=false;busy(false)}
-  if(f){if(createFolder)goFolder(f.id);else {state.note=null;await openNote(f.id);showMode('edit');focusEditor()}}
+  try{
+    let file;
+    try{file=await state.store.create(parent,name,folder,initialBody)}
+    catch(error){
+      if(!error.uncertain||!state.store.folder)throw error;
+      // The create may have committed before the response was lost. Check
+      // the destination without repeating a write that could create a duplicate.
+      const entries=await state.store.folder(parent).catch(()=>[]);
+      const matches=entries.filter(item=>item.parents?.includes(parent)&&item.name===name&&
+        (folder?item.mimeType===FOLDER:isNote(item)));
+      if(matches.length!==1)throw Error('Creation could not be confirmed. Refresh the folder before retrying.');
+      file=matches[0];
+      recordLocal(file);$('create-dialog').close();nav();
+      if(folder){busy(false);await goFolder(file.id);return}
+      const note=await state.store.read(file.id);
+      presentNote(note,'edit');focusEditor();toast('Opened the note found in the vault.');return;
+    }
+    recordLocal(file);$('create-dialog').close();
+    if(folder){nav();busy(false);await goFolder(file.id);toast('Folder created.');return}
+    presentNote({file,body:initialBody},'edit');focusEditor();toast('Note created.');
+  }catch(e){toast(e.message,true)}finally{$('create-submit').disabled=false;busy(false)}
+
 };
 function captureDirty(){
   return $('capture-dialog').open&&['capture-title','capture-details','capture-tags','capture-date'].some(id=>$(id).value.trim());

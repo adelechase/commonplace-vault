@@ -156,6 +156,28 @@ test('OAuth, refresh, private sessions, vault isolation, save conflict, and logo
     assert.equal((await listing.json()).files.length,2);
     const save=await request('/api/save',{method:'POST',body:{id:note,version:'1',body:'Updated'},cookie:first});assert.equal(save.status,200);assert.equal(text,'Updated');
     assert((await request('/api/save',{method:'POST',body:{id:note,version:'1',body:'Stale'},cookie:first})).status>=400);assert.equal(text,'Updated');
+    const googleFetch=globalThis.fetch;
+    const megaEnv={STORAGE_PROVIDER:'mega',MEGA_DAV_URL:'https://storage.example.test/vault/',MEGA_DAV_AUTHORIZATION:'Basic test-only'};
+    Object.assign(env,megaEnv);
+    try {
+      const session=await request('/api/session',{cookie:first});
+      assert.deepEqual(await session.json(),{connected:true,root:'mega_vault_root',provider:'MEGA'});
+      const start=await request('/auth/start',{method:'POST',body:{}});
+      assert.equal(new URL((await start.json()).url).searchParams.get('scope'),'openid email');
+      globalThis.fetch=async (input,options)=>{
+        assert.equal(String(input),'https://storage.example.test/vault/');
+        assert.equal(options.method,'PROPFIND');
+        assert.equal(options.headers.Authorization,'Basic test-only');
+        return new Response('<multistatus><response><href>/vault/</href><propstat><prop><resourcetype><collection/></resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>',{status:207});
+      };
+      const switched=await request('/api/index',{method:'POST',cookie:first,body:{shallow:true}});
+      assert.equal(switched.status,200);
+      assert.equal((await switched.json()).files[0].id,'mega_vault_root');
+      assert.equal((await request('/api/index',{method:'POST',body:{}})).status,401);
+    } finally {
+      globalThis.fetch=googleFetch;
+      for(const key of Object.keys(megaEnv))delete env[key];
+    }
     assert.equal((await request('/api/logout',{method:'POST',body:{},cookie:first,requestOrigin:'https://evil.test'})).status,403);
     const logout=await request('/api/logout',{method:'POST',body:{},cookie:first});assert.equal(logout.status,200);assert.match(cookies(logout)[0],/Max-Age=0/);
     assert.deepEqual(await(await request('/api/session',{cookie:first})).json(),{connected:false});

@@ -1,8 +1,8 @@
-> **Persistent-auth deployment branch.** See [PERSISTENT-AUTH.md](PERSISTENT-AUTH.md) for the secure backend setup. The older browser-only instructions below apply to the main branch, not this deployment.
+> **Persistent-auth deployment branch.** Commonplace uses MEGA for the live Obsidian vault, Google for persistent identity, and a free Cloudflare private Durable Object for MEGA compute. See [MEGA-STORAGE.md](MEGA-STORAGE.md) for setup and limitations; [PERSISTENT-AUTH.md](PERSISTENT-AUTH.md) documents the earlier Google Drive backend and rollback architecture. The older browser-only instructions below apply to the main branch, not this deployment.
 
 # Commonplace — v0.1
 
-A mobile-first, static Progressive Web App for browsing and editing an existing Obsidian vault kept in Google Drive. The vault remains an ordinary folder of Markdown files; Commonplace is an additional interface, not a replacement filesystem.
+A mobile-first Progressive Web App for browsing and editing an existing Obsidian vault kept in cloud storage. The vault remains an ordinary folder of Markdown files; Commonplace is an additional interface, not a replacement filesystem.
 
 ## Browser compatibility requirement
 

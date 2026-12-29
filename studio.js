@@ -8,7 +8,10 @@ const empty=(container,text)=>container.append(el('p','creative-empty',text));
 const cleanTitle=f=>f.name.replace(/\.md$/i,'');
 const dayLabel=value=>{if(!value)return 'Date unavailable';const d=new Date(value);return Number.isNaN(d.valueOf())?'Date unavailable':d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})};
 const newer=(a,b)=>(b.modifiedTime||'').localeCompare(a.modifiedTime||'')||a.name.localeCompare(b.name);
-const cover=(f,url)=>{const img=el('img','creative-cover');img.alt=f.name;img.loading='lazy';img.decoding='async';img.src=url(f.id);img.addEventListener('error',()=>{img.replaceWith(el('span','media-fallback','Preview unavailable'))},{once:true});return img};
+// Avoid multiple near-limit original downloads as background thumbnails.
+// The surrounding clickable row still opens the original on demand.
+export const autoPhotoPreview=f=>!Number.isFinite(Number(f.size))||Number(f.size)<=8*1024*1024;
+const cover=(f,url)=>{if(!autoPhotoPreview(f))return el('span','media-fallback','Open full-size photograph');const img=el('img','creative-cover');img.alt=f.name;img.loading='lazy';img.decoding='async';img.src=url(f.id);img.addEventListener('error',()=>{img.replaceWith(el('span','media-fallback','Preview unavailable'))},{once:true});return img};
 function line(title,detail,fn,cls=''){
   const b=button('creative-line '+cls,fn),content=el('span','line-copy');content.append(el('strong','',title));if(detail)content.append(el('small','',detail));b.append(content);return b;
 }

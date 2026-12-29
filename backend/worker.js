@@ -1,3 +1,4 @@
+import {MegaDrive,MEGA_ROOT} from './mega-drive.js';
 import {Drive,DRIVE_SCOPE,FOLDER,isNote} from '../drive.js';
 import {summarize} from '../today.js';
 import {MAX_ATTACHMENT,validName,fileType,validSignature,attachmentType,previewKind} from '../attachments.js';
@@ -10,7 +11,7 @@ const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').re
 const unbase64url=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const random=()=>base64url(crypto.getRandomValues(new Uint8Array(32)));
 const sha=async s=>base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(s))));
-const goodId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{10,200}$/.test(id);
+const goodId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{10,4096}$/.test(id);
 const cookieValue=(req,name)=>req.headers.get('Cookie')?.split(/;\s*/).find(c=>c.startsWith(name+'='))?.slice(name.length+1)||'';
 const cookie=(name,value,age)=>name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age;
 const clear=name=>cookie(name,'',0);
@@ -30,8 +31,16 @@ function redirect(to,cookies=[]){
   for(const c of cookies)h.append('Set-Cookie',c);
   return new Response(null,{status:303,headers:h});
 }
+const usesDirectMega = env => env.STORAGE_PROVIDER === 'mega-direct';
+const usesMega = env => usesDirectMega(env) || env.STORAGE_PROVIDER === 'mega';
+const vaultRoot = env => usesMega(env) ? MEGA_ROOT : env.VAULT_ID;
+async function megaDrive(env){
+  if(!usesDirectMega(env))return new MegaDrive(env.MEGA_DAV_URL,env.MEGA_DAV_AUTHORIZATION);
+  const {DirectMegaDrive}=await import('./direct-mega-drive.js');
+  return DirectMegaDrive.open(env);
+}
 function configured(env){
-  return !!(env.DB&&env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET&&env.OWNER_EMAIL&&goodId(env.VAULT_ID)&&/^[a-f0-9]{64}$/i.test(env.SESSION_KEY||'')&&/^https:\/\/[^/]+$/.test(env.APP_ORIGIN||''));
+  return !!(env.DB&&env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET&&env.OWNER_EMAIL&&(usesDirectMega(env)?env.MEGA_KEY&&env.MEGA_SESSION&&env.MEGA_FOLDER&&env.MEGA_ROOT_HANDLE:usesMega(env)?env.MEGA_DAV_URL&&env.MEGA_DAV_AUTHORIZATION:goodId(env.VAULT_ID))&&/^[a-f0-9]{64}$/i.test(env.SESSION_KEY||'')&&/^https:\/\/[^/]+$/.test(env.APP_ORIGIN||''));
 }
 async function key(env){
   const raw=Uint8Array.from(env.SESSION_KEY.match(/../g),x=>parseInt(x,16));
@@ -71,7 +80,7 @@ async function exchange(env,params){
 async function begin(req,env){
   const state=random(), verifier=random(), challenge=await sha(verifier);
   const record=await seal(env,{state,verifier,until:clock()+FLOW_AGE},'flow:'+env.APP_ORIGIN);
-  const params=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:env.APP_ORIGIN+'/auth/callback',response_type:'code',scope:'openid email '+DRIVE_SCOPE,access_type:'offline',prompt:'consent',state,code_challenge:challenge,code_challenge_method:'S256',login_hint:env.OWNER_EMAIL});
+  const params=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:env.APP_ORIGIN+'/auth/callback',response_type:'code',scope:'openid email'+(usesMega(env)?'':' '+DRIVE_SCOPE),access_type:'offline',prompt:'consent',state,code_challenge:challenge,code_challenge_method:'S256',login_hint:env.OWNER_EMAIL});
   return json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+params},200,[cookie(FLOW,record,FLOW_AGE)]);
 }
 async function callback(req,env,url){
@@ -80,18 +89,20 @@ async function callback(req,env,url){
     const flow=await unseal(env,cookieValue(req,FLOW),'flow:'+env.APP_ORIGIN);
     if(flow.until<clock()||flow.state!==url.searchParams.get('state')||!url.searchParams.get('code'))return finish(url.searchParams.has('error')?'cancelled':'invalid');
     const data=await exchange(env,{code:url.searchParams.get('code'),code_verifier:flow.verifier,grant_type:'authorization_code',redirect_uri:env.APP_ORIGIN+'/auth/callback'});
-    if(!data.refresh_token||!(data.scope||'').split(' ').includes(DRIVE_SCOPE))return finish('permission');
+    if(!usesMega(env)&&(!data.refresh_token||!(data.scope||'').split(' ').includes(DRIVE_SCOPE)))return finish('permission');
     const profileResponse=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{redirect:'error',headers:{Authorization:'Bearer '+data.access_token}});
     if(!profileResponse.ok)return finish('google');
     const profile=await profileResponse.json();
     if(profile.email_verified!==true||profile.email?.toLowerCase()!==owner(env)||typeof profile.sub!=='string')return finish('account');
     // Confirm the authorized account can access exactly the selected vault before creating its session.
-    const drive=new Drive(data.access_token,Number(data.expires_in),env.VAULT_ID);
-    const {value:root}=await drive.metadata(env.VAULT_ID);
+    const rootId=vaultRoot(env);
+    const drive=usesMega(env)?await megaDrive(env):new Drive(data.access_token,Number(data.expires_in),rootId);
+    const {value:root}=await (usesMega(env)?drive.verifyInVault(rootId):drive.metadata(rootId));
     if(root.mimeType!==FOLDER||root.trashed)return finish('vault');
     await dbReady(env);
     const sid=random(), id=await sha(sid);
-    const creds={access:data.access_token,refresh:data.refresh_token,accessUntil:clock()+Number(data.expires_in),email:owner(env),sub:profile.sub};
+    const identity={email:owner(env),sub:profile.sub};
+    const creds=usesMega(env)?identity:{...identity,access:data.access_token,refresh:data.refresh_token,accessUntil:clock()+Number(data.expires_in)};
     await env.DB.prepare('INSERT INTO sessions (id,credentials,expires) VALUES (?,?,?)').bind(id,await seal(env,creds,'session:'+id),clock()+AGE).run();
     const old=cookieValue(req,SESSION);
     if(/^[A-Za-z0-9_-]{43}$/.test(old))await remove(env,await sha(old));
@@ -100,7 +111,7 @@ async function callback(req,env,url){
 }
 async function session(req,env){
   const sid=cookieValue(req,SESSION);
-  if(!/^[A-Za-z0-9_-]{43}$/.test(sid))fail(401,'Please sign in to Google Drive.');
+  if(!/^[A-Za-z0-9_-]{43}$/.test(sid))fail(401,'Please sign in to Commonplace.');
   await dbReady(env);
   const id=await sha(sid), row=await rowFor(env,id);
   if(!row||row.expires<=clock())fail(401,'Your session has expired. Please sign in again.');
@@ -129,6 +140,7 @@ async function fresh(env,s,force=false){
   }finally{await env.DB.prepare('UPDATE sessions SET lock_until=0, lock_id=NULL WHERE id=? AND lock_id=?').bind(s.id,lock).run()}
 }
 async function withDrive(env,s,fn){
+  if(usesMega(env))return fn(await megaDrive(env));
   let creds=await fresh(env,s);
   try{return await fn(new Drive(creds.access,creds.accessUntil-clock(),env.VAULT_ID))}
   catch(e){
@@ -212,7 +224,7 @@ async function mediaResponse(req,env,s,url){
   return new Response(response.body,{status:response.status,headers});
 }
 const POST_PATHS=new Set(['/auth/start','/api/index','/api/folder','/api/today','/api/read','/api/save','/api/create','/api/logout','/api/attachments','/api/attachment-upload']);
-export default {async fetch(req,env){
+async function backendFetch(req,env){
   const url=new URL(req.url), path=url.pathname;
   if(!path.startsWith('/api/')&&!path.startsWith('/auth/'))return env.ASSETS.fetch(req);
   if(!configured(env))return json({error:'Commonplace authentication is not configured yet.'},503);
@@ -230,7 +242,7 @@ export default {async fetch(req,env){
       return json({ok:true},200,[clear(SESSION),clear(FLOW)]);
     }
     if(path==='/api/session'&&req.method==='GET'){
-      try{const s=await session(req,env);await fresh(env,s);return json({connected:true,root:env.VAULT_ID},200,[await touch(env,s)])}
+      try{const s=await session(req,env);if(!usesMega(env))await fresh(env,s);return json({connected:true,root:vaultRoot(env),...(usesMega(env)?{provider:'MEGA'}:{})},200,[await touch(env,s)])}
       catch(e){if(e.status===401)return json({connected:false},200,[clear(SESSION)]);throw e}
     }
     if(path==='/api/attachment-content'){
@@ -244,7 +256,26 @@ export default {async fetch(req,env){
   }catch(e){
     // Do not log exceptions: OAuth requests may contain sensitive data.
     const status=e instanceof Problem?e.status:e.status===401?401:400;
-    const message=e instanceof Problem?e.message:e.status===401?'Google access expired. Please sign in again.':typeof e.message==='string'&&/^Google Drive \(|^This note |^The note |^Note |^Select |^Cannot |^Unable |^An item |^A file |^Invalid initial note content|^The file |^The selected |^There is |^This file /.test(e.message)?e.message:'The request could not be completed. Please retry.';
+    const message=e instanceof Problem?e.message:e.status===401?'Google access expired. Please sign in again.':typeof e.message==='string'&&/^MEGA storage is temporarily unavailable|^MEGA folder listing exceeds|^Google Drive \(|^This note |^The note |^Note |^Select |^Cannot |^Unable |^An item |^A file |^Invalid initial note content|^The file |^The selected |^There is |^This file /.test(e.message)?e.message:'The request could not be completed. Please retry.';
     return json({error:message},status,status===401?[clear(SESSION)]:[]);
   }
+ }
+
+// Internal-only compute boundary. The SQLite-backed Durable Object provides
+// a larger CPU budget without persisting any vault data or credentials.
+// It runs the exact same authentication, origin, and vault checks as before.
+export class MegaCompute {
+  constructor(_state,env){this.env=env;}
+  fetch(req){return backendFetch(req,this.env);}
+}
+export default {async fetch(req,env){
+  const path=new URL(req.url).pathname;
+  if(usesDirectMega(env)&&(path.startsWith('/api/')||path.startsWith('/auth/'))){
+    if(env.MEGA_COMPUTE){
+      const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault'));
+      return stub.fetch(req);
+    }
+    if(env.MEGA_COMPUTE_REQUIRED==='true')return json({error:'MEGA compute is not configured.'},503);
+  }
+  return backendFetch(req,env);
 }};

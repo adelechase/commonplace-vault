@@ -1,10 +1,45 @@
 {
   "name": "commonplace",
-  "main": "backend/worker.js",
+  "main": ".stage-build/worker.mjs",
   "compatibility_date": "2026-12-27",
-  "assets": {"directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*", "/auth/*"]},
-  "d1_databases": [{"binding": "DB", "database_name": "commonplace-sessions"}],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*",
+      "/auth/*"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "commonplace-sessions"
+    }
+  ],
   "workers_dev": true,
   "preview_urls": false,
-  "observability": {"enabled": false}
+  "observability": {
+    "enabled": false
+  },
+  "no_bundle": true,
+  "vars": {
+    "STORAGE_PROVIDER": "mega-direct",
+    "MEGA_COMPUTE_REQUIRED": "true"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MEGA_COMPUTE",
+        "class_name": "MegaCompute"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "mega-compute-v1",
+      "new_sqlite_classes": [
+        "MegaCompute"
+      ]
+    }
+  ]
 }

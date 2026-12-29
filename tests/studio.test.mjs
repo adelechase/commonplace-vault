@@ -9,3 +9,6 @@ test('short previews omit restricted and ambiguous frontmatter, hidden text, raw
   assert.deepEqual(noteExcerpt(body),{text:'Here is a test. A reference.',cover:'10 Attachments/Photo.png'});
   assert.equal(noteExcerpt('x '.repeat(300)).text.length<=280,true);
 });
+
+import {autoPhotoPreview} from '../studio.js';
+test('large original images are not auto-downloaded as thumbnails',()=>{assert.equal(autoPhotoPreview({size:1024}),true);assert.equal(autoPhotoPreview({size:'8388608'}),true);assert.equal(autoPhotoPreview({size:8388609}),false);});

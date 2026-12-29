@@ -22,9 +22,9 @@ jobs:
         with:
           node-version: '24'
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Test and build
-        run: npm test && npm run build
+        run: npm test && npm run build:worker
       - name: Deploy Worker
         run: npx --no-install wrangler deploy --keep-vars
         env:

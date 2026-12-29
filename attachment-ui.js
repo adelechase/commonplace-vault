@@ -116,7 +116,7 @@ export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,not
     if(!draft||busy)return;
     const name=$('attachment-name').value.trim();
     if(!validName(name)||fileType(name)!==draft.type){error('Use a valid name with the original file extension.');return}
-    error(null);setBusy(true);status('Uploading to Google Drive…');$('attachment-upload').textContent='Uploading…';
+    error(null);setBusy(true);status('Uploading to cloud storage…');$('attachment-upload').textContent='Uploading…';
     let saved;
     try{saved=await getStore().uploadAttachment(name,draft.file);onUpload?.(saved);clearDraft();files=[saved,...files.filter(f=>f.id!==saved.id)];$('attachment-search').value='';render();status('Uploaded '+saved.name+' to 10 Attachments.');}
     catch(e){error(e.message+' The selected file is retained.');status('Upload not confirmed.')}

@@ -46,9 +46,9 @@
       <div class="brandmark large">C</div>
       <p class="eyebrow">COMMONPLACE</p>
       <h1>Open your vault</h1>
-      <p class="intro">Connect Google Drive to browse and edit your Obsidian vault.</p>
-      <div class="welcome-actions"><button id="today-welcome" class="secondary" hidden>Today</button><button id="capture-welcome" class="primary" hidden>Quick Capture</button><button id="connect-welcome" class="primary">Connect Google Drive</button><button id="demo" class="secondary">Explore sample vault</button></div>
-      <p class="fineprint">Stay signed in on this device. Your notes remain in Google Drive and are loaded on demand; no permanent vault is downloaded.</p>
+      <p class="intro">Sign in to browse and edit your Obsidian vault.</p>
+      <div class="welcome-actions"><button id="today-welcome" class="secondary" hidden>Today</button><button id="capture-welcome" class="primary" hidden>Quick Capture</button><button id="connect-welcome" class="primary">Sign in with Google</button><button id="demo" class="secondary">Explore sample vault</button></div>
+      <p class="fineprint">Stay signed in on this device. Your notes load from cloud storage on demand.</p>
     </div>
   </section>
   <section id="studio-view" class="creative-view" hidden aria-labelledby="studio-heading">
@@ -170,7 +170,7 @@
   <form id="connection-form" action="/" method="post">
     <div class="dialog-heading"><h2>Connect your vault</h2><button type="button" class="iconbtn close-dialog" aria-label="Close">×</button></div>
     <p>Sign in once on this device. Your access renews automatically unless Google requires you to sign in again.</p>
-    <div class="notice">Google authorizes access to existing Drive files. Commonplace's server restricts operations to your configured vault. Your long-lived credential is encrypted on the server, not stored in this browser.</div>
+    <div class="notice">Google verifies your identity. Commonplace's server restricts storage operations to your configured vault. Storage credentials stay on the server, not in this browser.</div>
     <p id="auth-message" class="muted" role="status"></p>
     <div class="dialog-actions"><button type="button" id="disconnect" class="secondary" hidden>Sign out</button><button type="submit" id="connect" class="primary">Sign in with Google</button></div>
   </form>
