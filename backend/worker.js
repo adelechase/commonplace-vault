@@ -1,3 +1,4 @@
+import {runBeeImport,beeImportStatus} from './bee-import.js';
 import {MegaDrive,MEGA_ROOT} from './mega-drive.js';
 import {Drive,DRIVE_SCOPE,FOLDER,isNote} from '../drive.js';
 import {summarize} from '../today.js';
@@ -348,21 +349,52 @@ async function backendFetch(req,env){
   }
  }
 
-// Internal-only compute boundary. The SQLite-backed Durable Object provides
-// a larger CPU budget without persisting any vault data or credentials.
-// It runs the exact same authentication, origin, and vault checks as before.
+// The scheduled path is available only via the private Durable Object binding.
+// Ordinary browser requests still require a valid Commonplace owner session.
+const BEE_INTERNAL_URL='https://commonplace-internal.invalid/bee-sync';
 export class MegaCompute {
-  constructor(_state,env){this.env=env;}
-  fetch(req){return backendFetch(req,this.env);}
-}
-export default {async fetch(req,env){
-  const path=new URL(req.url).pathname;
-  if(usesDirectMega(env)&&(path.startsWith('/api/')||path.startsWith('/auth/'))){
-    if(env.MEGA_COMPUTE){
-      const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault'));
-      return stub.fetch(req);
-    }
-    if(env.MEGA_COMPUTE_REQUIRED==='true')return json({error:'MEGA compute is not configured.'},503);
+  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;}
+  async syncBee(force=false){
+    if(!this.state?.storage||!this.env.BEE_API_TOKEN||!usesDirectMega(this.env))return {configured:false,phase:'not_started',counts:{}};
+    if(this.beeRun)return {...await beeImportStatus(this.state.storage,true),running:true};
+    const work=runBeeImport({storage:this.state.storage,token:this.env.BEE_API_TOKEN,openDrive:()=>megaDrive(this.env),force});
+    this.beeRun=work;
+    try{return await work;}finally{this.beeRun=null;}
   }
-  return backendFetch(req,env);
-}};
+  async fetch(req){
+    const url=new URL(req.url),env=this.env;
+    if(req.method==='POST'&&req.url===BEE_INTERNAL_URL){
+      return json(await this.syncBee(false));
+    }
+    if(url.pathname==='/api/bee-sync-status'||url.pathname==='/api/bee-sync-now'){
+      if(req.method!=='POST')return json({error:'Method not allowed.'},405);
+      if(!configured(env))return json({error:'Commonplace authentication is not configured yet.'},503);
+      if(url.origin!==env.APP_ORIGIN||req.headers.get('Origin')!==env.APP_ORIGIN||req.headers.get('Sec-Fetch-Site')==='cross-site')return json({error:'Cross-site request blocked.'},403);
+      try{
+        await session(req,env);
+        const enabled=!!(this.state?.storage&&env.BEE_API_TOKEN&&usesDirectMega(env));
+        if(url.pathname==='/api/bee-sync-status')return json(this.state?.storage?{...await beeImportStatus(this.state.storage,enabled),running:!!this.beeRun}:{configured:false});
+        return json(await this.syncBee(true));
+      }catch(e){return json({error:e.status===401?'Please sign in to Commonplace.':'Bee import status unavailable.'},e.status===401?401:503);}
+    }
+    return backendFetch(req,env);
+  }
+}
+export default {
+  async scheduled(_event,env){
+    if(!usesDirectMega(env)||!env.BEE_API_TOKEN||!env.MEGA_COMPUTE)return;
+    const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault'));
+    await stub.fetch(new Request(BEE_INTERNAL_URL,{method:'POST'}));
+  },
+  async fetch(req,env){
+    const path=new URL(req.url).pathname;
+    if(usesDirectMega(env)&&(path.startsWith('/api/')||path.startsWith('/auth/'))){
+      if(env.MEGA_COMPUTE){
+        const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault'));
+        return stub.fetch(req);
+      }
+      if(env.MEGA_COMPUTE_REQUIRED==='true')return json({error:'MEGA compute is not configured.'},503);
+    }
+    return backendFetch(req,env);
+  }
+};

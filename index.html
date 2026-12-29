@@ -11,8 +11,8 @@
 <link rel="icon" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./studio-style.css?v=22">
-<script type="module" src="./app.js?v=22"></script>
+<link rel="stylesheet" href="./studio-style.css?v=23">
+<script type="module" src="./app.js?v=23"></script>
 </head>
 <body>
 <header class="topbar">
@@ -176,6 +176,12 @@
     <p>Sign in once on this device. Your access renews automatically unless Google requires you to sign in again.</p>
     <div class="notice">Google verifies your identity. Commonplace's server restricts storage operations to your configured vault. Storage credentials stay on the server, not in this browser.</div>
     <p id="auth-message" class="muted" role="status"></p>
+    <section id="bee-sync-panel" class="bee-sync-panel" hidden aria-label="Bee Frontier import">
+      <h3>Bee Frontier</h3><p class="muted">Cloud import daily around 5 a.m. Eastern. Your devices do not need to be online.</p>
+      <p id="bee-sync-status" role="status" class="muted">Checking…</p>
+      <button type="button" class="secondary" id="bee-sync-now" disabled>Import now</button>
+      <p class="muted">One-way archive in Index → Imports → Bee. Original Bee data and notes you've edited are not deleted or overwritten.</p>
+    </section>
     <div class="dialog-actions"><button type="button" id="disconnect" class="secondary" hidden>Sign out</button><button type="submit" id="connect" class="primary">Sign in with Google</button></div>
   </form>
 </dialog>

@@ -425,10 +425,26 @@ function lostSession(){
   $('auth-message').textContent='Google needs you to sign in again. Copy any unsaved note text before continuing.';
   controls();
 }
+async function checkBeeImport(force=false){
+  const panel=$('bee-sync-panel'),line=$('bee-sync-status'),button=$('bee-sync-now');
+  if(!panel||!line||!button)return;
+  panel.hidden=!state.store||state.demo||sessionLost;if(panel.hidden)return;
+  button.disabled=true;line.textContent=force?'Importing a batch from Bee…':'Checking cloud import status…';
+  try{
+    const result=await state.store.call(force?'bee-sync-now':'bee-sync-status',{});
+    if(!result.configured){line.textContent='Bee API secret is not configured yet.';return}
+    const c=result.counts||{},changed=(c.created||0)+(c.updated||0)+(c.preserved_edit||0);
+    const phase=result.phase==='idle'?'Up to date':result.phase==='full'?'Backfilling '+(result.category||'Bee data'):result.phase==='recent'?'Importing recent Bee data':result.phase==='changes'?'Checking for changes':'Ready to import';
+    const timestamp=result.lastSuccess?new Date(result.lastSuccess).toLocaleString():null;
+    line.textContent=(result.running?'Import running · ':'')+phase+' · '+changed+' saved changes'+(c.unchanged?' · '+c.unchanged+' unchanged':'')+(timestamp?' · Last completed '+timestamp:'')+(result.lastError?' · '+result.lastError.replaceAll('_',' '):'');
+    button.disabled=!!result.running;
+  }catch{line.textContent='Could not check Bee import. Try again shortly.';button.disabled=false}
+}
+$('bee-sync-now')?.addEventListener('click',()=>checkBeeImport(true));
 function connectionDialog(){
   $('connection-dialog').showModal();
   $('auth-message').textContent=sessionLost?'Google needs you to sign in again. Copy any unsaved note text before continuing.':state.store&&!state.demo?'This device is signed in. Your session renews automatically.':'Sign in with your Google account to access your vault.';
-  $('connect').disabled=false;controls();
+  $('connect').disabled=false;controls();checkBeeImport();
 }
 $('connect-welcome').onclick=connectionDialog;
 $('settings').onclick=connectionDialog;

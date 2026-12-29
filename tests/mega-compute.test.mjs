@@ -13,3 +13,10 @@ test('missing compute binding fails closed; private handler still validates conf
  const r=await worker.fetch(new Request(origin+'/api/session'),env);assert.equal(r.status,503);
  const object=new MegaCompute({},env);const response=await object.fetch(new Request(origin+'/api/session'));assert.equal(response.status,503);assert.match(await response.text(),/authentication is not configured/i);
 });
+test('Bee cron uses only the private binding, and public status rejects unauthenticated or cross-site requests',async()=>{
+ let calls=0;const compute={idFromName(n){assert.equal(n,'private-vault');return 'id'},get(){return {fetch(req){calls++;assert.equal(req.url,'https://commonplace-internal.invalid/bee-sync');assert.equal(req.method,'POST');return new Response('{}')}}}};
+ await worker.scheduled({}, {...env,BEE_API_TOKEN:'synthetic',MEGA_COMPUTE:compute});assert.equal(calls,1);
+ await worker.scheduled({}, {...env,MEGA_COMPUTE:compute});assert.equal(calls,1);
+ assert.equal(await (await worker.fetch(new Request(origin+'/bee-sync',{method:'POST'}),{...env,MEGA_COMPUTE:compute})).text(),'shell');assert.equal(calls,1);
+ const object=new MegaCompute({},env);assert.equal((await object.fetch(new Request(origin+'/api/bee-sync-status',{method:'POST'}))).status,503);
+});
