@@ -1319,3 +1319,11 @@ dialog h2{font-size:28px;line-height:1.15}
 #book-metadata-dialog textarea{font:inherit;width:100%;background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:10px}
 #book-metadata-dialog fieldset{min-width:0;margin:12px 0;border:1px dotted var(--journal-rule);padding:10px}
 @media(max-width:480px){.reading-filter input{flex-basis:100%}.book-public-metadata{font-size:.83rem}.book-provider-link{display:block}.book-cover-placeholder{min-height:100px}#book-metadata-dialog input,#book-metadata-dialog textarea,.reading-filter input,.reading-filter select{font-size:16px}}
+/* Six equal, comfortably tappable mobile workspace destinations. */
+@media(max-width:740px){
+ .mobile-nav button{padding-inline:2px;min-width:0;flex:1 1 0}
+}
+@media(max-width:390px){
+ .mobile-nav button{font-size:11px}
+ .mobile-nav:not([hidden]){gap:2px;padding-inline:4px}
+}

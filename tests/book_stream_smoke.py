@@ -55,7 +55,7 @@ class Handler(SimpleHTTPRequestHandler):
  def log_message(self,*args):pass
  def do_GET(self):
   if self.path in ('/','/qa.js'):
-   b=(root/'dist/index.html').read_text().replace('<script type="module" src="./app.js?v=35"></script>','<script type="module" src="/qa.js"></script>').encode() if self.path=='/' else js
+   b=(root/'dist/index.html').read_text().replace('<script type="module" src="./app.js?v=36"></script>','<script type="module" src="/qa.js"></script>').encode() if self.path=='/' else js
    self.send_response(200);self.send_header('Content-Type','text/html' if self.path=='/' else 'text/javascript');self.end_headers();self.wfile.write(b);return
   super().do_GET()
  def do_POST(self):
