@@ -139,7 +139,7 @@ function withinFolder(id,ancestor){
 function namedRoot(names){return [...state.entries.values()].find(f=>f.mimeType===FOLDER&&f.parents?.includes(state.store?.root)&&names.includes(f.name))}
 function journalRoot(){return namedRoot(['02 Journal','Journal','Memories'])}
 function mediaURL(id){return state.store?.attachmentURL?.(id)||''}
-function openMedia(f){if(state.store?.attachments)attachmentUI.open(f.path)}
+function openMedia(f){if(state.store?.attachments)attachmentUI.openFile(f)}
 function savedAttachment(f){
   mediaRevision++;mediaList=[f,...mediaList.filter(x=>x.id!==f.id)];renderCreative();
 }

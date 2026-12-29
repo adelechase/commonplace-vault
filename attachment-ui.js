@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
 export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,notify,onUpload}){
   const dialog=$('attachments-dialog'),form=$('attachment-form'),preview=$('attachment-preview'),list=$('attachment-list');
-  let files=[],draft=null,localURL=null,busy=false,partial=false,noteTitle=null;
+  let files=[],draft=null,localURL=null,busy=false,partial=false,noteTitle=null,direct=false;
   const status=message=>$('attachment-status').textContent=message;
   const error=message=>{$('attachment-error').textContent=message||'';$('attachment-error').hidden=!message};
   function setBusy(value){
@@ -24,7 +24,7 @@ export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,not
   function close(force=false){
     if(busy&&!force)return;
     if(draft&&!force&&!confirm('Discard the selected file?'))return;
-    clearDraft();clearPreview();files=[];list.replaceChildren();error(null);status('');dialog.close();noteTitle=null;
+    clearDraft();clearPreview();files=[];list.replaceChildren();error(null);status('');dialog.close();noteTitle=null;direct=false;dialog.classList.remove('direct-preview');
   }
   async function selectFile(file,camera=false){
     if(!file||busy)return;
@@ -59,15 +59,23 @@ export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,not
   function show(f){
     if(busy)return;
     clearPreview();error(null);preview.hidden=false;
-    const heading=node('h3',f.name);preview.append(heading);
+    const heading=node('h3',direct&&previewKind(f.name)==='image'?'Photograph':f.name);if(!direct||previewKind(f.name)!=="image")preview.append(heading);
     const url=getStore().attachmentURL(f.id),kind=previewKind(f.name);
     if(['image','video','audio'].includes(kind)){
-      const media=node(kind==='image'?'img':kind);media.src=url;
-      if(kind==='image')media.alt=f.name;
-      else{media.controls=true;media.preload='metadata';if(kind==='video')media.playsInline=true}
-      media.addEventListener('error',()=>{if(preview.contains(media))preview.append(node('p','Preview unavailable in this browser. Use Download to open the original.','muted'))},{once:true});
-      preview.append(media);
-      if(kind==='image')preview.append(makeLocationEditor(f,url));
+      const media=node(kind==='image'?'img':kind);
+      if(kind==='image'){
+        media.alt='Photograph';
+        const loading=node('p','Loading photograph…','photo-preview-loading muted');
+        preview.append(loading,media);
+        media.addEventListener('load',()=>loading.remove(),{once:true});
+        media.addEventListener('error',()=>{loading.remove();if(preview.contains(media)){media.hidden=true;preview.append(node('p','This photograph could not be displayed. Use Download to open the original.','muted'))}},{once:true});
+        media.src=url;
+        preview.append(makeLocationEditor(f,url));
+      }else{
+        media.controls=true;media.preload='metadata';if(kind==='video')media.playsInline=true;
+        media.addEventListener('error',()=>{if(preview.contains(media))preview.append(node('p','Preview unavailable in this browser. Use Download to open the original.','muted'))},{once:true});
+        media.src=url;preview.append(media);
+      }
     }else if(kind==='pdf')preview.append(node('p','Open the PDF in your browser or download it to your PDF reader.','muted'));
     else preview.append(node('p','Download to open in a compatible reader or app.','muted'));
     const actions=node('div',undefined,'attachment-preview-actions');
@@ -85,7 +93,7 @@ export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,not
         insert.onclick=async()=>{if(draft&&!confirm('Discard the selected file?'))return;const contextual=!!noteTitle;close(true);if(contextual)await attachFile(f);else insertLink(link)};actions.append(insert);
       }
     }
-    preview.append(actions);heading.scrollIntoView({block:'nearest'});
+    preview.append(actions);if(!direct)heading.scrollIntoView({block:'nearest'});
   }
   async function load(target){
     if(busy)return;
@@ -95,9 +103,21 @@ export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,not
     finally{setBusy(false)}
     if(target){const wanted=target.toLowerCase(),matches=files.filter(f=>f.path.toLowerCase()===wanted||f.name.toLowerCase()===wanted);if(matches.length===1)show(matches[0]);else error(matches.length?'Multiple files match this link. Search to choose one.':'Attachment not found in the available listing.')}
   }
+  function openFile(file){
+    if(!getStore()?.attachments||!file?.id||!file?.name||!file?.path||busy)return;
+    if(dialog.open){if(draft)return;clearPreview();}
+    clearDraft();error(null);status('');noteTitle=null;direct=true;
+    files=[file];list.replaceChildren();$('attachment-search').value='';
+    dialog.classList.add('direct-preview');
+    $('attachments-heading').textContent=previewKind(file.name)==='image'?'Photograph':'Attachment';
+    if(!dialog.open)dialog.showModal();
+    // The selected attachment is already indexed by the authenticated vault.
+    // Render it now; the content endpoint independently rechecks authorization.
+    show(file);dialog.scrollTop=0;
+  }
   async function open(target,forNote=null){
     if(!getStore()?.attachments)return;
-    if(!dialog.open){clearDraft();clearPreview();$('attachment-search').value='';noteTitle=forNote;
+    if(!dialog.open){direct=false;dialog.classList.remove('direct-preview');clearDraft();clearPreview();$('attachment-search').value='';noteTitle=forNote;
       $('attachments-heading').textContent=noteTitle?'Attach media':'Attachments';
       $('attachment-context').textContent=noteTitle?'Attaching to: '+noteTitle:'Photos, documents, video and audio in 10 Attachments.';
       $('camera-label').textContent=noteTitle?'Take & attach photo':'Take & save photo';
@@ -126,5 +146,5 @@ export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,not
     if(saved&&noteTitle){close(true);await attachFile(saved)}
     else if(saved)show(saved);
   }
-  return {open,close,dirty:()=>dialog.open&&!!draft};
+  return {open,openFile,close,dirty:()=>dialog.open&&!!draft};
 }

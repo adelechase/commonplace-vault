@@ -43,6 +43,17 @@ try{
   check(getComputedStyle($('mobile-refresh')).display==='none','duplicate refresh');
   check(getComputedStyle($('refresh')).display!=='none','refresh active');
   check(getComputedStyle($('studio-nav'),'::before').clipPath!=='none','bookmark');
+  // Open a selected Library photo immediately, without re-listing the vault.
+  (innerWidth<=740?$('mobile-cabinet'):$('cabinet-nav')).click();
+  await wait(()=>!$('cabinet-view').hidden&&document.querySelector('#cabinet-grid .contact-item'));
+  const tile=document.querySelector('#cabinet-grid .contact-item');tile.click();
+  check($('attachments-dialog').open&&!$('attachment-preview').hidden,'direct photo opened synchronously');
+  check($('attachments-dialog').classList.contains('direct-preview'),'dedicated viewer');
+  await wait(()=>document.querySelector('#attachment-preview img')?.naturalWidth>0);
+  check(getComputedStyle($('attachment-list')).display==='none','no redundant listing in photo viewer');
+  $('attachments-close').click();
+  (innerWidth<=740?$('mobile-studio'):$('studio-nav')).click();
+  await wait(()=>!$('studio-view').hidden&&$('studio-log').textContent.includes('A memory'));
   $('studio-today-link').click();
   await wait(()=>!$('today-view').hidden&&$('today-content').querySelectorAll('.daily-log-photo').length===2&&$('today-content').textContent.includes('Garden plans'));
   check($('today-content').querySelectorAll('.daily-log-list').length===1,'single daily list');
