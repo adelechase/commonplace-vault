@@ -1,4 +1,4 @@
-import {sameBook} from './book-stream.js?v=38';
+import {sameBook} from './book-stream.js?v=39';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const labels={to_read:'Want to read',reading:'Currently reading',read:'Read',dnf:'Did not finish',paused:'Paused','':'No shelf change'};
@@ -17,7 +17,7 @@ export function createReadingLog({call,active,notify,onChange}){
   function render(){if(active())onChange?.()}
   function renderRecord(r,main,buttons,item,group){
     item.dataset.readingId=r.id;item.dataset.revision=r.revision;item.dataset.queued=String(r.queued);item.dataset.reviewReady=String(r.status==='read'&&r.reviewFinished===true&&r.queued);
-    const details=[r.status?labels[r.status]:'',r.startDate?'Started '+r.startDate:'',r.finishDate?'Finished '+r.finishDate:'',...(r.formats||[]).map(f=>formatLabels[f.format]+(f.position!==null?' '+f.position+(f.unit==='percent'?'%':' '+f.unit):'')+(f.total!==null?' of '+f.total:'')),r.rating!=null?'My StoryGraph '+r.rating+' ★':'',r.goodreadsRating!=null?'My Goodreads '+r.goodreadsRating+' ★':'',r.review?(r.reviewFinished?'Review marked finished':'Private review notes saved'):''].filter(Boolean);
+    const details=[r.status?labels[r.status]:'',r.startDate?'Started '+r.startDate:'',r.finishDate?'Finished '+r.finishDate:'',...(r.formats||[]).map(f=>formatLabels[f.format]+(f.position!=null?' '+f.position+(f.unit==='percent'?'%':f.format==='audiobook'?' min listened':' '+f.unit):'')+(f.format!=='audiobook'&&f.total!=null?' of '+f.total:'')),r.rating!=null?'My StoryGraph '+r.rating+' ★':'',r.goodreadsRating!=null?'My Goodreads '+r.goodreadsRating+' ★':'',r.review?(r.reviewFinished?'Review marked finished':'Private review notes saved'):''].filter(Boolean);
     if(details.length)main.append(el('p',details.join(' · '),'reading-summary-line'));
     for(const [p,label] of Object.entries(providers))if(r.tags?.[p]?.length)main.append(el('p','My '+label+' tags to add: '+tagText(r.tags[p]),'reading-tag-line'));
     if(r.queued||Object.values(r.providers||{}).some(s=>s.state!=='draft')){
@@ -40,7 +40,7 @@ export function createReadingLog({call,active,notify,onChange}){
     $('reading-review-finished').checked=data.status==='read'&&data.reviewFinished===true;syncReviewGate();
     for(const f of Object.keys(formatLabels)){
       const v=data.formats?.find(x=>x.format===f), box=$('reading-format-'+f);box.checked=!!v;
-      $('reading-'+f+'-unit').value=v?.unit||'percent';$('reading-'+f+'-position').value=v?.position??'';$('reading-'+f+'-total').value=v?.total??'';$('reading-'+f+'-isbn').value=v?.isbn||'';toggleFormat(f);
+      $('reading-'+f+'-unit').value=v?.unit||(f==='audiobook'?'minutes':'percent');$('reading-'+f+'-position').value=v?.position??'';if(f!=='audiobook')$('reading-'+f+'-total').value=v?.total??'';$('reading-'+f+'-isbn').value=v?.isbn||'';toggleFormat(f);
     }
     $('reading-editor-status').textContent='';dialog.showModal();
   }
@@ -49,7 +49,9 @@ export function createReadingLog({call,active,notify,onChange}){
   function toggleFormat(f){
     const enabled=$('reading-format-'+f).checked;$('reading-fields-'+f).hidden=!enabled;
     for(const x of $('reading-fields-'+f).querySelectorAll('input,select'))x.disabled=!enabled;
-    const percent=$('reading-'+f+'-unit').value==='percent';$('reading-'+f+'-total').disabled=!enabled||percent;$('reading-'+f+'-total-label').hidden=percent;
+    const percent=$('reading-'+f+'-unit').value==='percent';
+    if(f==='audiobook'){$('reading-audiobook-position-label').textContent=percent?'Percent listened':'Minutes listened';$('reading-audiobook-position').inputMode=percent?'decimal':'numeric';}
+    else{$('reading-'+f+'-total').disabled=!enabled||percent;$('reading-'+f+'-total-label').hidden=percent;}
     $('reading-'+f+'-position').max=percent?'100':'100000';$('reading-'+f+'-position').step=percent?'.01':'1';
   }
   for(const f of Object.keys(formatLabels)){ $('reading-format-'+f).onchange=()=>toggleFormat(f);$('reading-'+f+'-unit').onchange=()=>toggleFormat(f);}
@@ -67,7 +69,7 @@ export function createReadingLog({call,active,notify,onChange}){
     const common=$('reading-tags-both').value;body.tags=Object.fromEntries(Object.keys(providers).map(p=>[p,[common,$('reading-tags-'+p).value].filter(Boolean).join(', ')]));
     body.reviewFinished=body.status==='read'&&$('reading-review-finished').checked;
     if(body.rating&&!body.goodreadsRating&&Number.isInteger(Number(body.rating)))body.goodreadsRating=body.rating;
-    body.formats=Object.keys(formatLabels).filter(f=>$('reading-format-'+f).checked).map(f=>({format:f,unit:$('reading-'+f+'-unit').value,position:$('reading-'+f+'-position').value,total:$('reading-'+f+'-total').disabled?'':$('reading-'+f+'-total').value,isbn:$('reading-'+f+'-isbn').value}));
+    body.formats=Object.keys(formatLabels).filter(f=>$('reading-format-'+f).checked).map(f=>({format:f,unit:$('reading-'+f+'-unit').value,position:$('reading-'+f+'-position').value,total:f==='audiobook'||$('reading-'+f+'-total').disabled?'':$('reading-'+f+'-total').value,isbn:$('reading-'+f+'-isbn').value}));
     saving=true;const token=epoch;const controls=[...form.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);$('reading-editor-status').textContent='Saving…';
     try{const data=await call('-reading-save',body);if(token!==epoch||!active())return;revision++;records=data.records;render();dialog.close();notify(queue?'Saved. Queued for Goodreads and StoryGraph.':'Reading draft saved.')}
     catch(e){if(token===epoch)$('reading-editor-status').textContent=e.message+' Your entries remain here.'}
