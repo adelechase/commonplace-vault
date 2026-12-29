@@ -4,7 +4,7 @@ import {renderMarkdown} from './markdown.js';
 import {createRichEditor} from './rich-editor.js';
 import {buildCapture,captureFolder,TYPES,projectKind,buildProjectTemplate,buildNoteDraft,recoverPendingNote} from './capture.js';
 import {dailyCandidates,summarize,dashboard,renderToday,dateString,localNoteLinks,renderMarginThreads,folderNoteCounts} from './today.js';
-import {createAttachmentUI} from './attachment-ui.js';
+import {createAttachmentUI} from './attachment-ui.js?v=22';
 import {fileType,previewKind,attachmentLink,validName,MAX_ATTACHMENT,formatSize} from './attachments.js';
 import {renderStudio,renderCabinet,renderJournal,noteExcerpt,logPhoto,renderStudioWeek} from './studio.js';
 import {makePhotoCaption,resetPhotoMetadata,setPhotoAddressEnabled} from './photo-metadata.js';
@@ -139,7 +139,7 @@ function withinFolder(id,ancestor){
 function namedRoot(names){return [...state.entries.values()].find(f=>f.mimeType===FOLDER&&f.parents?.includes(state.store?.root)&&names.includes(f.name))}
 function journalRoot(){return namedRoot(['02 Journal','Journal','Memories'])}
 function mediaURL(id){return state.store?.attachmentURL?.(id)||''}
-function openMedia(f){if(state.store?.attachments)attachmentUI.openFile(f)}
+function openMedia(f){if(state.store?.attachments){if(typeof attachmentUI.openFile==='function')attachmentUI.openFile(f);else attachmentUI.open(f.path)}}
 function savedAttachment(f){
   mediaRevision++;mediaList=[f,...mediaList.filter(x=>x.id!==f.id)];renderCreative();
 }
