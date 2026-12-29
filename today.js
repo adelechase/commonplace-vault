@@ -74,19 +74,68 @@ export function candidates(entries,root,demo=false){
   return out;
 }
 function plainTitle(s){return String(s??'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,250)}
+export function localNoteLinks(body){
+  const raw=String(body??'').replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
+  const front=raw.match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/);
+  if(/^---[ \t]*\n/.test(raw)){
+    const p=noteProperties(raw);if(!front||!p||(/(?:^|\n)privacy\s*:/i.test(front[1])&&!p.privacy)||String(p.privacy||'').toLowerCase()==='restricted')return [];
+  }
+  const clean=(front?raw.slice(front[0].length):raw).replace(/%%[\s\S]*?%%|%%[\s\S]*$/g,'').replace(/<!--[\s\S]*?-->|<!--[\s\S]*$/g,'');
+  const visible=[];let fence=null;
+  for(const line of clean.split('\n')){
+    const mark=line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if(fence){if(mark&&mark[1][0]===fence[0]&&mark[1].length>=fence.length)fence=null;continue;}
+    if(mark){fence=mark[1];continue;}
+    if(/^ {4}|^\t/.test(line))continue;
+    visible.push(line);
+  }
+  const text=visible.join('\n').replace(/`[^`\n]+`/g,'');
+  const links=[],seen=new Set();
+  for(const m of text.matchAll(/(?<!!)\[\[([^\]#|]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g)){
+    const dest=m[1].trim();if(!dest||dest.length>180||/^(?:https?:|mailto:|10 Attachments\/)/i.test(dest)||/\.(?:png|jpe?g|gif|webp|pdf|mp4|epub)$/i.test(dest)||seen.has(dest.toLowerCase()))continue;
+    seen.add(dest.toLowerCase());links.push({dest,label:plainTitle(m[2]||dest.split('/').at(-1).replace(/\.md$/i,''))});if(links.length===5)break;
+  }
+  return links;
+}
+export function folderNoteCounts(entries){
+  const counts=new Map();
+  for(const file of entries.values()){
+    if(file.mimeType===FOLDER||!file.name?.match(/\.md$/i)||file.name.startsWith('.')||file.mimeType?.startsWith('application/vnd.google-apps.'))continue;
+    let id=file.parents?.[0];const seen=new Set();while(id&&!seen.has(id)){
+      seen.add(id);counts.set(id,(counts.get(id)||0)+1);id=entries.get(id)?.parents?.[0];
+    }
+  }
+  return counts;
+}
+export function dailyCandidates(entries,root,demo,today){
+  const base=candidates(entries,root,demo),seen=new Set(base.map(f=>f.id));
+  const extra=[];
+  for(const f of entries.values()){
+    if(seen.has(f.id)||f.mimeType===FOLDER||f.mimeType?.startsWith('application/vnd.google-apps.')||!f.name?.match(/\.md$/i)||f.name.startsWith('.')||/^template\s*-/i.test(f.name))continue;
+    const top=directChildRoot(entries,root,f);if(!top&&!f.parents?.includes(root))continue;
+    if(top&&/^(?:\d{2} )?(?:System|Archive|Imports|Attachments)$/i.test(top.name))continue;
+    const d=new Date(f.modifiedTime);if(Number.isFinite(+d)&&dateString(d)===today)extra.push(f);
+  }
+  // Mix today's ordinary notes into the bounded scan, without starving tasks.
+  const result=[];for(let i=0;i<Math.max(base.length,extra.length);i++){if(base[i])result.push(base[i]);if(extra[i])result.push(extra[i]);}
+  return result;
+}
 export function summarize(note){
-  const props=noteProperties(note.body);
-  if(!props)return {kind:'ignored'};
-  const type=String(props.type??'').toLowerCase(),status=String(props.status??'').toLowerCase();
-  if(!TYPES.has(type))return {kind:'ignored'};
-  if(String(props.privacy??'').toLowerCase()==='restricted')return {kind:'restricted'};
+  const raw=String(note.body??'').replace(/^\uFEFF/,'');
+  const props=noteProperties(raw);
+  if(!props&&/^---[ \t]*\r?\n/.test(raw))return {kind:'ignored'};
+  const p=props||{};
+  if(String(p.privacy??'').toLowerCase()==='restricted')return {kind:'restricted'};
+  if(props&&/^privacy\s*:/m.test(raw)&&!p.privacy)return {kind:'ignored'};
+  const type=String(p.type??'note').toLowerCase()||'note',status=String(p.status??'').toLowerCase();
+  if(!TYPES.has(type)&&type!=='note')return {kind:'ignored'};
   // The project cover is an existing local image embed only, never an external URL.
   const cover=type==='project'?(String(note.body).match(/!\[\[((?:10 Attachments\/)[^\]#|]+\.(?:jpe?g|png|gif|webp|avif))(?:\|[^\]]*)?\]\]/i)?.[1]||''):'';
   return {kind:'record',record:{
-    id:note.file.id,type,status,cover,title:plainTitle(props.title)||plainTitle(note.file.name.replace(/\.md$/i,'')),
-    created:dateOnly(props.created),updated:dateOnly(props.updated),due:dateOnly(props.due),
-    scheduled:dateOnly(props.scheduled),targetDate:dateOnly(props.target_date),occurredOn:dateOnly(props.occurred_on),
-    completedOn:dateOnly(props.completed_on),priority:plainTitle(props.priority),modifiedTime:String(note.file.modifiedTime??'')
+    id:note.file.id,type,status,cover,title:plainTitle(p.title)||plainTitle(note.file.name.replace(/\.md$/i,'')),
+    created:dateOnly(p.created),updated:dateOnly(p.updated),due:dateOnly(p.due),
+    scheduled:dateOnly(p.scheduled),targetDate:dateOnly(p.target_date),occurredOn:dateOnly(p.occurred_on),
+    completedOn:dateOnly(p.completed_on),priority:plainTitle(p.priority),modifiedTime:String(note.file.modifiedTime??''),links:localNoteLinks(note.body)
   }};
 }
 export function dashboard(records,today){
@@ -103,8 +152,8 @@ export function dashboard(records,today){
   tasks.sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||(a.scheduled||'9999').localeCompare(b.scheduled||'9999')||(priority[a.status]??4)-(priority[b.status]??4)||a.title.localeCompare(b.title));
   dueEntries.sort((a,b)=>a.deadline.localeCompare(b.deadline)||a.title.localeCompare(b.title));
   activeProjects.sort((a,b)=>(a.targetDate||'9999').localeCompare(b.targetDate||'9999')||a.title.localeCompare(b.title));
-  const recent=records.filter(r=>r.type==='idea'||r.type==='memory').sort((a,b)=>(b.created||b.updated||b.modifiedTime).localeCompare(a.created||a.updated||a.modifiedTime)||b.modifiedTime.localeCompare(a.modifiedTime)||a.title.localeCompare(b.title)).slice(0,8);
-  return {tasks,activeProjects,dueEntries,recent,overdue:dueEntries.filter(r=>r.deadline<today).length,dueToday:dueEntries.filter(r=>r.deadline===today).length};
+  const recent=records.filter(r=>r.type==='idea'||r.type==='memory'||r.type==='note').sort((a,b)=>(b.created||b.updated||b.modifiedTime).localeCompare(a.created||a.updated||a.modifiedTime)||b.modifiedTime.localeCompare(a.modifiedTime)||a.title.localeCompare(b.title)).slice(0,8);
+  return {records,tasks,activeProjects,dueEntries,recent,overdue:dueEntries.filter(r=>r.deadline<today).length,dueToday:dueEntries.filter(r=>r.deadline===today).length};
 }
 export function relativeDate(date,today){
   if(!date)return '';
@@ -114,41 +163,72 @@ export function relativeDate(date,today){
 }
 
 function element(tag,cls,text){const obj=document.createElement(tag);if(cls)obj.className=cls;if(text!==undefined)obj.textContent=text;return obj}
-export function renderToday(container,data,today,onOpen){
-  container.replaceChildren();
-  const stats=element('div','today-stats');
-  for(const [label,n,cls] of [['Open tasks',data.tasks.length,''],['Overdue',data.overdue,data.overdue?'urgent':''],['Due today',data.dueToday,'']]){
-    const stat=element('div','today-stat '+cls);stat.append(element('strong','',String(n)),element('span','',label));stats.append(stat);
+export const JOURNAL_KEY=[['•','task'],['○','memory'],['!','idea'],['×','done'],['>','moved / scheduled'],['–','note']];
+function dayOf(value){const direct=dateOnly(value);if(direct)return direct;const d=new Date(value||'');return Number.isFinite(+d)?dateString(d):'';}
+export function dailyLogRows(data,today,{media=[],includePhotos=true,limit=Infinity}={}){
+  const rows=[],seen=new Set();
+  const add=(r,symbol,label,detail,date)=>{if(seen.has(r.id))return;seen.add(r.id);rows.push({...r,symbol,label,detail,date});};
+  for(const r of data.tasks){
+    const later=r.scheduled>today;const detail=[r.due?(r.due<today?'Overdue '+relativeDate(r.due,today):'Due '+relativeDate(r.due,today)):'',r.scheduled?'Scheduled '+relativeDate(r.scheduled,today):'',r.priority?'Priority '+r.priority:''].filter(Boolean).join(' · ');
+    add(r,later?'>':'•',later?'Scheduled task':'Open task',detail,r.scheduled||r.due||r.created||dayOf(r.modifiedTime));
   }
-  container.append(stats);
-  const grid=element('div','today-grid');
-  function card(title,rows,empty,info,detail){
-    const section=element('section','today-card');
-    const head=element('div','today-card-heading');head.append(element('h2','',title),element('span','today-count',String(rows.length)));section.append(head);
-    if(info)section.append(element('p','today-card-intro',info));
-    if(!rows.length)section.append(element('p','today-empty',empty));
-    else {
-      const list=element('ul','today-list');
-      for(const r of rows){
-        const li=element('li','');const b=element('button','today-row');b.type='button';b.onclick=()=>onOpen(r.id);
-        const main=element('span','today-row-main');main.append(element('span','today-row-title',r.title));
-        const d=detail(r);if(d)main.append(element('span','today-row-detail',d));
-        b.append(main,element('span','today-chevron','›'));li.append(b);list.append(li)
-      }
-      section.append(list);
+  for(const r of data.records||[]){
+    const completed=r.completedOn||(['done','completed'].includes(r.status)?r.updated||dayOf(r.modifiedTime):'');
+    if(r.type==='task'&&completed===today)add(r,'×','Completed task','Done',completed);
+  }
+  for(const r of data.dueEntries)if(r.type==='project')add(r,'–','Project','Target '+relativeDate(r.deadline,today),r.deadline);
+  const recentToday=(data.records||[]).filter(r=>['idea','memory','note'].includes(r.type)&&(r.created===today||r.occurredOn===today||r.updated===today||dayOf(r.modifiedTime)===today));
+  for(const r of [...recentToday,...data.recent]){
+    const date=r.type==='memory'?r.occurredOn||r.created||dayOf(r.modifiedTime):r.created||dayOf(r.modifiedTime);
+    add(r,r.type==='memory'?'○':r.type==='idea'?'!':'–',r.type==='memory'?'Memory':r.type==='idea'?'Idea':'Note',date&&date!==today?relativeDate(date,today):'',date);
+  }
+  const photos=media.filter(f=>/\.(?:jpe?g|png|webp|avif|heic|heif|gif)$/i.test(f.name)).sort((a,b)=>String(b.modifiedTime||'').localeCompare(String(a.modifiedTime||'')));
+  const todayPhotos=photos.filter(f=>dayOf(f.modifiedTime)===today);
+  if(includePhotos)for(const f of (todayPhotos.length?todayPhotos.slice(0,18):photos.slice(0,4))){
+    const date=dayOf(f.modifiedTime);add({id:'photo:'+f.id,type:'photo',file:f,title:'Photograph'},'–','Photograph',date?'Saved '+relativeDate(date,today):'',date);
+  }
+  // Entries are interleaved by their real date; unscheduled tasks are carried
+  // into the current log. Older captures retain their own date label.
+  rows.sort((a,b)=>(b.date||today).localeCompare(a.date||today)||a.title.localeCompare(b.title));
+  return rows.slice(0,limit);
+}
+export function renderMarginThreads(container,links,onLink){
+  if(!links?.length||!onLink)return;
+  const margin=element('div','margin-threads');margin.setAttribute('aria-label','Linked notes');
+  for(const l of links){const b=element('button','margin-thread','see '+l.label+' →');b.type='button';b.onclick=()=>onLink(l.dest);margin.append(b);}
+  container.append(margin);
+}
+export function renderToday(container,data,today,onOpen,opts={}){
+  let list=container.querySelector('.daily-log-list');
+  if(!list){
+    container.replaceChildren();
+    const key=element('div','journal-key');key.setAttribute('aria-label','Bullet journal key');
+    for(const [symbol,label] of JOURNAL_KEY){const item=element('span','journal-key-item');item.append(element('b','key-symbol',symbol),element('span','',label));key.append(item)}
+    const empty=element('button','journal-empty-task','Nothing to do yet. Add a task.');empty.type='button';empty.onclick=opts.onTask||(()=>{});
+    const stats=element('p','journal-log-status');
+    list=element('ul','daily-log-list');container.append(key,list,empty,stats);
+  }
+  const empty=container.querySelector('.journal-empty-task'),stats=container.querySelector('.journal-log-status');
+  empty.hidden=data.tasks.length>0||opts.loading===true;
+  const rows=dailyLogRows(data,today,opts);
+  stats.textContent=opts.loading?'Adding entries as notes load…':rows.length?'': 'No entries yet.';
+  const wanted=new Set();
+  for(const row of rows){
+    const signature=JSON.stringify([row.id,row.symbol,row.title,row.detail,row.file?.version,row.file?.modifiedTime,row.links]);
+    wanted.add(row.id);
+    let li=[...list.children].find(n=>n.dataset.logId===row.id);
+    if(!li||li.dataset.signature!==signature){
+      const next=element('li','daily-log-entry '+(row.type==='photo'?'daily-log-photo':''));
+      next.dataset.logId=row.id;next.dataset.signature=signature;
+      const mark=element('span','log-mark',row.symbol);mark.setAttribute('aria-label',row.label);
+      const b=element('button','daily-log-row');b.type='button';b.onclick=()=>row.type==='photo'?opts.onMedia?.(row.file):onOpen(row.id);
+      if(row.type==='photo'&&opts.makePhoto)b.append(opts.makePhoto(row.file));
+      else b.append(element('span','log-title',row.title));
+      if(row.detail)b.append(element('small','log-detail',row.detail));
+      next.append(mark,b);renderMarginThreads(next,row.links,opts.onLink);
+      if(li)li.replaceWith(next);li=next;
     }
-    grid.append(section)
+    list.append(li);
   }
-  card('Upcoming deadlines',data.dueEntries,'No overdue or upcoming deadlines in scanned notes.','Overdue and the next 14 days.',r=>[
-    r.deadline<today?'Overdue · '+relativeDate(r.deadline,today):'Due '+relativeDate(r.deadline,today),r.type==='project'?'Project':'Task'
-  ].join(' · '));
-  card('Open tasks',data.tasks,'No open task records in scanned notes.','Open a task to edit its status or notes.',r=>[
-    r.status||'Status not set',r.due?(r.due<today?'Overdue '+relativeDate(r.due,today):'Due '+relativeDate(r.due,today)):'No due date',
-    r.scheduled?'Scheduled '+relativeDate(r.scheduled,today):'',r.priority?'Priority: '+r.priority:''
-  ].filter(Boolean).join(' · '));
-  card('Recent captures',data.recent,'No idea or memory records in scanned notes.','Up to eight recent ideas and memories.',r=>[
-    r.type==='idea'?'Idea':'Memory',r.created?'Captured '+relativeDate(r.created,today):r.updated?'Updated '+relativeDate(r.updated,today):'Date not set'
-  ].join(' · '));
-  card('Active projects',data.activeProjects,'No projects marked active in scanned notes.','Projects with status set to active.',r=>r.targetDate?'Target '+relativeDate(r.targetDate,today):'No target date');
-  container.append(grid);
+  for(const node of [...list.children])if(!wanted.has(node.dataset.logId))node.remove();
 }

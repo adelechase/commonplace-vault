@@ -3,10 +3,10 @@ import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive
 import {renderMarkdown} from './markdown.js';
 import {createRichEditor} from './rich-editor.js';
 import {buildCapture,captureFolder,TYPES,projectKind,buildProjectTemplate,buildNoteDraft,recoverPendingNote} from './capture.js';
-import {candidates,summarize,dashboard,renderToday,dateString} from './today.js';
+import {dailyCandidates,summarize,dashboard,renderToday,dateString,localNoteLinks,renderMarginThreads,folderNoteCounts} from './today.js';
 import {createAttachmentUI} from './attachment-ui.js';
 import {fileType,previewKind,attachmentLink,validName,MAX_ATTACHMENT,formatSize} from './attachments.js';
-import {renderStudio,renderCabinet,renderJournal,noteExcerpt} from './studio.js';
+import {renderStudio,renderCabinet,renderJournal,noteExcerpt,logPhoto,renderStudioWeek} from './studio.js';
 import {makePhotoCaption,resetPhotoMetadata,setPhotoAddressEnabled} from './photo-metadata.js';
 
 const $=id=>document.getElementById(id);
@@ -29,7 +29,7 @@ function previewEditorAttachment(node,raw){
 function focusEditor(){if(state.mode==='markdown')source.focus();else if(state.mode==='edit')rich.focus()}
 
 const attachmentUI=createAttachmentUI({getStore:()=>state.store,canInsert:()=>!!state.note&&!source.readOnly,insertLink:link=>{if(!state.note||source.readOnly)return;source.value=source.value.trimEnd()+'\n\n'+link+'\n';showMode('edit');controls();focusEditor()},attachFile:attachToCurrentNote,notify:toast,onUpload:savedAttachment});
-$('attachments-nav').onclick=()=>attachmentUI.open();
+$('attachments-nav').onclick=()=>{if(state.note&&!$('editor').hidden&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''));else attachmentUI.open()};
 $('note-attach').onclick=()=>{if(state.note&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''))};
 window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()){e.preventDefault();e.returnValue=''}});
 let toastTimer, sessionLost=false;
@@ -74,7 +74,7 @@ function pumpExcerpts(){
       if(job.generation!==excerptGeneration||job.store!==state.store||sessionLost)return;
       const current=state.entries.get(job.id);
       if(!current||(current.version&&current.version!==note.file.version))return;
-      const result=noteExcerpt(note.body,note.file.name.replace(/\.md$/i,''));
+      const result={...noteExcerpt(note.body,note.file.name.replace(/\.md$/i,'')),links:localNoteLinks(note.body)};
       if(note.file.version){
         excerptCache.set(job.id,{version:note.file.version,result});
         if(excerptCache.size>48)excerptCache.delete(excerptCache.keys().next().value);
@@ -101,7 +101,7 @@ function controls(){
   updateNoteHeading();
   for(const id of ['new-folder','new-note','new-project','refresh','search','capture','capture-welcome','today-nav','today-welcome','today-capture','studio-nav','cabinet-nav','journal-nav','global-search','mobile-studio','mobile-journal','mobile-today','mobile-cabinet','mobile-search','studio-capture','studio-today-link','studio-upload','studio-projects-link','studio-library-link','studio-all-notes','journal-new','editor-new','mobile-refresh']) $(id).disabled=!active||state.loading||state.saving;
   $('attachments-nav').disabled=!active||state.demo||state.loading||state.saving||sessionLost;
-  $('cabinet-upload').disabled=$('attachments-nav').disabled;$('studio-upload').disabled=$('attachments-nav').disabled;
+  $('cabinet-upload').disabled=$('attachments-nav').disabled;$('studio-upload').disabled=$('attachments-nav').disabled;const attachContext=state.note&&!$('editor').hidden&&state.note.file.capabilities?.canEdit!==false;$('attachments-nav').title=attachContext?'Attach media to this note':'Attachments';$('attachments-nav').setAttribute('aria-label',$('attachments-nav').title);
   $('mobile-nav').hidden=!active;
   $('note-attach').disabled=!active||state.demo||!state.note||state.loading||state.saving||sessionLost||state.note?.file.capabilities?.canEdit===false;
   $('capture-welcome').hidden=!active;
@@ -146,7 +146,7 @@ function savedAttachment(f){
 function resetCreative(){
   resetPhotoMetadata();
   mediaRevision=0;mediaList=[];mediaLoaded=false;mediaPartial=false;mediaPromise=null;mediaError='';cabinetFilter='all';cabinetLimit=18;cabinetLayout='gallery';cabinetSize='2';journalLimit=12;clearExcerpts();delete $('studio-projects').dataset.selected;$('cabinet-grid-view').setAttribute('aria-pressed','true');$('cabinet-list-view').setAttribute('aria-pressed','false');$('cabinet-size').value='2';$('cabinet-size').disabled=false;
-  for(const id of ['studio-projects','studio-project-index','studio-media','studio-recent','studio-tasks','studio-deadlines','cabinet-grid','journal-entries','editor-siblings']){$(id).replaceChildren();delete $(id).dataset.key;}
+  for(const id of ['studio-projects','studio-project-index','studio-media','studio-log','studio-recent','studio-tasks','studio-deadlines','cabinet-grid','journal-entries','editor-siblings']){$(id).replaceChildren();delete $(id).dataset.key;delete $(id).dataset.featureKey;}
 }
 async function ensureMedia(force=false){
   if(!state.store?.attachments){mediaLoaded=true;return}
@@ -176,8 +176,12 @@ function renderCreative(){
   const active=todayState?.records||[],data=dashboard(active,dateString());
   if(!$('studio-view').hidden){
     const projectRoot=namedRoot(['05 Projects','Projects']);const projectFolders=projectRoot?['Pottery','Writing','Other'].map(n=>children(projectRoot.id).find(f=>f.mimeType===FOLDER&&f.name===n)).filter(Boolean):[];const collections=[...projectFolders,...['05 Projects','09 Collections','07 Media','Projects','Media'].map(n=>namedRoot([n])).filter(Boolean).filter(f=>f.id!==projectRoot?.id)].slice(0,6);
-    renderStudio({data,media:mediaList,mediaLoaded:mediaLoaded||!!mediaError,loading:!todayState?.files||todayState.running,indexReady,collections,onNote:id=>openNote(id),onFolder:openCollection,onMedia:openMedia,url:mediaURL,today:dateString(),onUpload:()=>state.store?.attachments?attachmentUI.open():toast('Attach files after connecting Drive.'),onCapture:captureDialog,preview:notePreview});
+    renderStudio({data,media:mediaList,mediaLoaded:mediaLoaded||!!mediaError,loading:!todayState?.files||todayState.running,indexReady,collections,onNote:id=>openNote(id),onFolder:openCollection,onMedia:openMedia,url:mediaURL,today:dateString(),onUpload:()=>state.store?.attachments?attachmentUI.open():toast('Attach files after connecting Drive.'),onCapture:captureDialog,preview:notePreview,onTask:()=>captureDialog('task'),onLink:followLink,counts:folderNoteCounts(state.entries)});
     if(mediaError&&!mediaList.length){$('studio-media').textContent='Attachments could not load. Refresh to try again.';delete $('studio-media').dataset.key}
+  }
+  if(!$('today-view').hidden){
+    renderStudioWeek($('today-week'),dateString());
+    renderToday($('today-content'),data,dateString(),id=>openNote(id),{media:mediaList,includePhotos:true,makePhoto:f=>logPhoto(f,mediaURL),onMedia:openMedia,onLink:followLink,onTask:()=>captureDialog('task'),loading:!todayState?.files||todayState.running});
   }
   if(!$('cabinet-view').hidden){
     renderCabinet({notes:visibleNotes(),media:mediaList,filter:cabinetFilter,query:$('cabinet-search').value,sort:$('cabinet-sort').value,limit:cabinetLimit,ready:indexReady,mediaLoaded:mediaLoaded||!!mediaError,partial:mediaPartial,onNote:id=>openNote(id),onMedia:openMedia,url:mediaURL,path,layout:cabinetLayout,size:cabinetSize,preview:notePreview});
@@ -185,9 +189,9 @@ function renderCreative(){
   }
   if(!$('journal-view').hidden){
     const root=journalRoot(),entries=root?visibleNotes().filter(f=>withinFolder(f.id,root.id)):[];
-    $('journal-status').textContent=root?root.name.replace(/^\d{2}\s+/,'')+' · '+entries.length+' '+(entries.length===1?'entry':'entries')+' · Last modified'+(!indexReady?' · Loading more…':''):'No Journal folder found. Use Folders to select a notebook.';
+    $('journal-status').textContent=root?root.name.replace(/^\d{2}\s+/,'')+' · '+entries.length+' '+(entries.length===1?'entry':'entries')+' · Last modified'+(!indexReady?' · Loading more…':''):'No Journal folder found. Use the Index to select a notebook.';
     $('journal-new').disabled=!root||state.loading||state.saving;
-    renderJournal($('journal-entries'),entries,id=>openNote(id),null,indexReady,{limit:journalLimit,preview:notePreview,media:mediaList,url:mediaURL});
+    renderJournal($('journal-entries'),entries,id=>openNote(id),null,indexReady,{limit:journalLimit,preview:notePreview,media:mediaList,url:mediaURL,onLink:followLink});
   }
   if(!$('editor').hidden&&state.note){
     const currentFolder=state.note.file.parents?.[0],label=state.entries.get(currentFolder)?.name||'Notes';
@@ -238,14 +242,23 @@ function nav(){
   if(!root)return;
   const kind=projectKind(state.entries,state.folder,state.store.root);$('new-project').hidden=!kind;$('new-project-label').textContent=kind?'New '+kind.toLowerCase()+' project':'New project';
   const up=state.entries.get(state.folder)?.parents?.[0];
-  const rootB=itemBtn('tree-btn','⌂',root.name,state.folder===root.id,()=>goFolder(root.id));tree.append(rootB);
+  const counts=folderNoteCounts(state.entries);
+  const indexRow=(f,current)=>{
+    const b=document.createElement('button');b.type='button';b.className='tree-btn ruled-index-row'+(current?' selected':'');
+    b.setAttribute('aria-label',f.name);if(current)b.setAttribute('aria-current','location');
+    const name=document.createElement('span');name.className='index-name';name.textContent=f.name.replace(/^\d{2}\s+/,'');
+    const dots=document.createElement('span');dots.className='index-dots';dots.setAttribute('aria-hidden','true');
+    const count=document.createElement('span');count.className='index-count';const n=counts.get(f.id)||0;count.textContent=indexReady?String(n):n?n+'+':'…';b.title=f.name+' · '+n+(indexReady?' notes':' notes indexed so far');
+    b.append(name,dots,count);b.onclick=()=>goFolder(f.id);return b;
+  };
+  tree.append(indexRow(root,state.folder===root.id));
   if(up&&state.folder!==root.id){tree.append(itemBtn('tree-btn','↑','Up one level',false,()=>goFolder(up)))}
   const dirs=foldersInDisplayOrder(state.folder);
-  for(const d of dirs)tree.append(itemBtn('tree-btn','▱',d.name,false,()=>goFolder(d.id)));
+  for(const d of dirs)tree.append(indexRow(d,false));
   const q=$('search').value.trim().toLowerCase();
   const notes=(q?[...state.entries.values()].filter(f=>isNote(f)&&path(f.id).toLowerCase().includes(q)):children(state.folder).filter(isNote)).sort(byName);
   for(const f of notes){
-    const b=itemBtn('file-btn','▤',f.name.replace(/\.md$/i,''),state.note?.file.id===f.id,()=>openNote(f.id));
+    const b=itemBtn('file-btn','–',f.name.replace(/\.md$/i,''),state.note?.file.id===f.id,()=>openNote(f.id));
     if(q){const small=document.createElement('span');small.className='smallpath';small.textContent=path(f.parents?.[0])||root.name;b.lastChild.append(small)}
     files.append(b);
   }
@@ -341,6 +354,7 @@ function drawPreview(){
     const photo=n.tagName==='P'&&n.children.length===1&&n.firstElementChild?.matches('.note-attachment[data-preview-kind="image"]')&&[...n.childNodes].every(c=>c.nodeType!==3||!c.textContent.trim());
     if(photo)group.push(n);else flush();
   }flush();
+  renderMarginThreads(preview,localNoteLinks(source.value),followLink);
 }
 async function attachToCurrentNote(file){
   if(!state.note||source.readOnly){toast('File uploaded to 10 Attachments. Open a writable note to attach it.',true);return}
@@ -600,9 +614,9 @@ async function captureAttachmentLinks(){
   return captureFiles.map(f=>'!'+attachmentLink(f.saved.path));
 }
 
-function captureDialog(){
+function captureDialog(type){
   if(!state.store||state.loading||state.saving)return;
-  captureDraftTime=new Date();$('capture-form').reset();resetCaptureFiles();$('capture-options')?.removeAttribute('open');
+  captureDraftTime=new Date();$('capture-form').reset();if(typeof type==='string'&&Object.hasOwn(TYPES,type))$('capture-type').value=type;resetCaptureFiles();$('capture-options')?.removeAttribute('open');
   $('capture-error').hidden=true;captureTypeChanged();
   const canAttach=!!state.store?.uploadAttachment&&!state.demo;$('capture-files').disabled=!canAttach;$('capture-camera').disabled=!canAttach;
   $('capture-dialog').showModal();
@@ -656,7 +670,7 @@ function renderDashboard(){
   if(!todayState||!todayState.files)return;
   const {files,cursor,records,errors,excluded,running}=todayState;
   const current=dateString();
-  renderToday($('today-content'),dashboard(records,current),current,id=>openNote(id));
+
   const remaining=files.length-cursor;
   const message=[(running?'Checking ':'Checked ')+cursor+' of '+files.length+' candidate notes'];
   if(errors)message.push(errors+' could not be read');
@@ -703,11 +717,11 @@ async function showToday(reuseIndex=false,view='today-view'){
   $('today-status').textContent='Indexing the vault in the background. You can browse or capture now.';
   $('studio-date').textContent=new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});$('studio-status').textContent=$('today-status').textContent;$('today-content').replaceChildren();$('today-more').hidden=true;
   closeSidebar();$('main').focus({preventScroll:true});controls();
-  if(view==='studio-view'){ensureMedia();renderCreative()}
+  ensureMedia();renderCreative();
   try{
     await ensureIndex(!reuseIndex);
     if(todayState!==scan||state.store!==store||sessionLost)return;
-    scan.files=candidates(state.entries,store.root,state.demo);
+    scan.files=dailyCandidates(state.entries,store.root,state.demo,dateString());
     await scanToday();
   }catch(e){if(todayState===scan&&state.store===store){$('today-status').textContent='Could not finish loading the vault. Refresh to try again.';$('studio-status').textContent=$('today-status').textContent}}
 }

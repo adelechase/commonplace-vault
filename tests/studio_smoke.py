@@ -50,7 +50,8 @@ with sync_playwright() as p:
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.route('**/api/**',api)
         page.goto(url)
         expect(page.locator('#studio-heading')).to_be_visible();expect(page.locator('#studio-projects')).to_contain_text('Pierced vessels')
-        expect(page.locator('#studio-media img')).to_have_count(2);expect(page.locator('#studio-projects img')).to_have_count(1)
+        expect(page.locator('#studio-media img')).to_have_count(1);expect(page.locator('#studio-projects img')).to_have_count(1)
+        assert len(set(page.locator('#studio-view img.creative-cover').evaluate_all('(imgs)=>imgs.map(i=>i.src)')))==2
         page.wait_for_function("Array.from(document.querySelectorAll('#studio-media img')).every(i=>i.naturalWidth>0)")
         expect(page.locator('#studio-projects')).to_contain_text('Record the changes in the pattern study.')
         page.locator('#studio-project-index').get_by_role('button',name='Surface research',exact=False).click()

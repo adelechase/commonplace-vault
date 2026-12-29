@@ -71,7 +71,7 @@ with sync_playwright() as p:
         expect(page.locator('#attachment-preview img')).to_be_visible()
         page.locator('#attachments-close').click()
         # Keep the existing draft, then attach an existing file directly from the note.
-        page.locator('#note-attach').click()
+        page.locator('#attachments-nav').click()
         expect(page.locator('#attachment-context')).to_have_text('Attaching to: Note')
         page.locator('#attachment-list').locator('button').filter(has=page.get_by_text('Cover.png',exact=True)).click()
         page.get_by_role('button',name='Attach to this note').click()
@@ -82,7 +82,7 @@ with sync_playwright() as p:
         page.locator('#save').click();expect(page.locator('#save-state')).to_have_text('Saved in Drive')
         assert len(note_saves)==1 and '![[10 Attachments/Photos/Cover.png]]' in note_body[0]
         # New photo auto-uploads and saves into an already clean note.
-        page.locator('#note-attach').click();expect(page.locator('#camera-label')).to_have_text('Take & attach photo')
+        page.locator('#attachments-nav').click();expect(page.locator('#camera-label')).to_have_text('Take & attach photo')
         expect(page.locator('#attachment-status')).to_contain_text('supported files')
         page.locator('#attachment-camera').set_input_files({'name':'image.png','mimeType':'image/png','buffer':png})
         expect(page.locator('#attachments-dialog')).to_be_hidden()
@@ -96,7 +96,7 @@ with sync_playwright() as p:
         page.locator('#file-list').get_by_role('button',name='Note').click()
         expect(page.locator('#preview .note-attachment img')).to_have_count(2)
         # A conflicting save keeps the attachment link in the draft.
-        conflict[0]=True;page.locator('#note-attach').click()
+        conflict[0]=True;page.locator('#attachments-nav').click()
         expect(page.locator('#attachment-status')).to_contain_text('supported files')
         page.locator('#attachment-camera').set_input_files({'name':'image.png','mimeType':'image/png','buffer':png})
         expect(page.locator('#attachments-dialog')).to_be_hidden()

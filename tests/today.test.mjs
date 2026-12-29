@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {noteProperties,candidates,summarize,dashboard,dateOnly,addDays} from '../today.js';
+import {noteProperties,candidates,summarize,dashboard,dateOnly,addDays,dailyLogRows,localNoteLinks,folderNoteCounts,dailyCandidates} from '../today.js';
 const FOLDER='application/vnd.google-apps.folder';
 const note=(id,props,body='Text')=>({file:{id,name:id+'.md',mimeType:'text/markdown'},body:'---\n'+props+'\n---\n'+body});
 const record=(id,props)=>summarize(note(id,props)).record;
@@ -11,7 +11,7 @@ test('recognizes Commonplace and Obsidian scalar frontmatter without reading nes
   assert.equal(noteProperties('---\ntype: task\nstatus: done\nstatus: inbox\n---\n'),null);
   assert.equal(summarize(note('restricted','type: memory\nprivacy: restricted')).kind,'restricted');
   assert.equal(summarize(note('nav','type: navigation')).kind,'ignored');
-  assert.equal(summarize({file:{id:'x',name:'x.md'},body:'# Unstructured'}).kind,'ignored');
+  assert.equal(summarize({file:{id:'x',name:'x.md'},body:'# Unstructured'}).record.type,'note');
   assert.equal(dateOnly('2027-02-30'),'');assert.equal(addDays('2026-12-27',14),'2027-01-10');
 });
 test('only relevant direct-root folders and descendants, not template/system/import/archive',()=>{
@@ -46,4 +46,23 @@ test('builds tasks, overdue and upcoming deadlines across year boundary, recent 
   assert.equal(d.overdue,1);assert.equal(d.dueToday,1);
   assert.deepEqual(d.activeProjects.map(r=>r.id),['active']);
   assert.deepEqual(d.recent.map(r=>r.id),['idea','memory']);
+});
+
+test('commonplace daily log uses a single set of distinct journal entries and symbols',()=>{
+ const date='2026-12-27';
+ const records=[record('task','type: task\nstatus: inbox'),record('scheduled','type: task\nstatus: next\nscheduled: 2026-12-28'),record('done','type: task\nstatus: done\ncompleted_on: 2026-12-27'),record('memory','type: memory\ncreated: 2026-12-26'),record('idea','type: idea\ncreated: 2026-12-27'),record('note','type: note\ncreated: 2026-12-27')];
+ const rows=dailyLogRows(dashboard(records,date),date,{media:[{id:'img',name:'test.jpg',modifiedTime:'2026-12-27T12:00:00Z'}]});
+ assert.equal(new Set(rows.map(r=>r.id)).size,7);
+ assert.deepEqual(Object.fromEntries(rows.map(r=>[r.id,r.symbol])),{task:'•',scheduled:'>',done:'×',memory:'○',idea:'!',note:'–','photo:img':'–'});
+ assert.equal(rows.find(r=>r.id==='memory').date,'2026-12-26');
+});
+test('margin links exclude privacy-restricted notes, hidden comments, code and media',()=>{
+ assert.deepEqual(localNoteLinks('[[Garden plans]] ![[10 Attachments/photo.jpg]] %% [[hidden]] %% `[[example]]`'),[{dest:'Garden plans',label:'Garden plans'}]);
+ assert.deepEqual(localNoteLinks('---\nprivacy: restricted\n---\n[[Secret]]'),[]);
+ assert.deepEqual(localNoteLinks('~~~\n[[code link]]\n~~~\n[[visible]]'),[{dest:'visible',label:'visible'}]);
+ assert.deepEqual(localNoteLinks('[[Garden plans|Garden]] [[Garden plans]]'),[{dest:'Garden plans',label:'Garden'}]);
+});
+test('folder counts include nested Markdown descendants without counting folders',()=>{
+ const entries=new Map([['root',{id:'root',name:'root',mimeType:FOLDER}],['folder',{id:'folder',name:'folder',mimeType:FOLDER,parents:['root']}],['note',{id:'note',name:'note.md',mimeType:'text/markdown',parents:['folder']}]]);
+ assert.equal(folderNoteCounts(entries).get('root'),1);assert.equal(folderNoteCounts(entries).get('folder'),1);
 });

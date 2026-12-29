@@ -123,7 +123,7 @@ test('OAuth, refresh, private sessions, vault isolation, save conflict, and logo
     const index=await (await request('/api/index',{method:'POST',body:{},cookie:first})).json();assert(index.files.some(f=>f.id===note));
     const shallow=await request('/api/index',{method:'POST',cookie:first,body:{shallow:true}});assert.equal(shallow.status,200);
     const batch=await request('/api/today',{method:'POST',cookie:first,body:{ids:[note,outside]}});
-    assert.equal(batch.status,200);const batchResults=(await batch.json()).results;assert.equal(batchResults[0].summary.kind,'ignored');assert.equal(batchResults[1].error,true);assert(!JSON.stringify(batchResults).includes('Original'));
+    assert.equal(batch.status,200);const batchResults=(await batch.json()).results;assert.equal(batchResults[0].summary.record.type,'note');assert.equal(batchResults[1].error,true);assert(!JSON.stringify(batchResults).includes('Original'));
     assert.equal((await request('/api/today',{method:'POST',cookie:first,body:{ids:[note,note]}})).status,400);
     assert.equal((await request('/api/today',{method:'POST',body:{ids:[note]}})).status,401);
     assert.equal((await request('/api/folder',{method:'POST',cookie:first,body:{id:outside}})).status,400);

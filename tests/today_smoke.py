@@ -68,12 +68,12 @@ with sync_playwright() as p:
         page=browser.new_page(viewport={'width':width,'height':height},is_mobile=width<500,has_touch=width<500,service_workers='block')
         errors=[];page.on('pageerror',lambda err:errors.append(str(err)));page.route('**/api/**',api)
         page.goto(url);expect(page.locator('#studio-heading')).to_be_visible();expect(page.locator('#today-status')).to_contain_text('Checked ');page.locator('#studio-today-link').click();expect(page.locator('#today-status')).to_contain_text('Checked ')
-        expect(page.get_by_role('heading',name='Today',exact=True)).to_be_visible()
-        expect(page.locator('.today-stat strong')).to_have_text(['3','1','1'])
-        expect(page.get_by_role('heading',name='Upcoming deadlines')).to_be_visible()
+        expect(page.locator('#today-heading')).to_be_visible()
+        expect(page.locator('#today-content .log-mark[aria-label="Open task"]')).to_have_count(3)
+        expect(page.locator('#today-content .daily-log-list')).to_have_count(1)
         assert page.locator('#today-content').get_by_text('Display idea',exact=True).count()==1
         assert page.locator('#today-content').get_by_text('First memory',exact=True).count()==1
-        for hidden in ['Private memory','System task','Completed task','Paused project','Tasks navigation']:
+        for hidden in ['Private memory','System task','Paused project','Tasks navigation']:
             assert hidden not in page.locator('#today-content').inner_text()
         assert 'system-note' not in batch_calls
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -127,7 +127,7 @@ with sync_playwright() as p:
     big.locator('#today-more').click()
     expect(big.locator('#today-status')).to_contain_text('Checked 55 of 55')
     expect(big.locator('#today-more')).to_be_hidden()
-    expect(big.locator('.today-stat strong')).to_have_text(['47','1','1'])
+    expect(big.locator('#today-content .log-mark[aria-label="Open task"]')).to_have_count(47)
     big.close()
     # Hold the full vault index response. Root navigation and Capture remain available;
     # opening a folder lazily and a note must not wait for the full scan.

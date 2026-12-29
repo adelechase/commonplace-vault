@@ -1,0 +1,96 @@
+"""End-to-end journal layout test against an entirely synthetic vault."""
+from pathlib import Path
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from functools import partial
+from threading import Event, Thread
+from subprocess import Popen, DEVNULL
+from tempfile import TemporaryDirectory
+from datetime import date
+import json, os, base64
+root=Path(__file__).resolve().parents[1]
+today=date.today().isoformat()
+stamp=today+'T12:00:00Z'
+folder='application/vnd.google-apps.folder'
+entries=[{'id':'root','name':'Vault','mimeType':folder,'parents':[]}]
+for id,name in [('tasks','04 Tasks'),('ideas','03 Ideas'),('memories','01 Memories'),('journal','02 Journal'),('projects','05 Projects'),('attachments','10 Attachments')]:
+    entries.append({'id':id,'name':name,'parents':['root'],'mimeType':folder,'capabilities':{'canEdit':True}})
+notes={}
+def add(id,name,parent,record,body):
+    file={'id':id,'name':name+'.md','mimeType':'text/markdown','parents':[parent],'modifiedTime':stamp,'version':'1','capabilities':{'canEdit':True}}
+    entries.append(file);notes[id]={'file':file,'body':'# '+name+'\n\n'+body,'summary':{'kind':'record','record':dict({'id':id,'title':name,'created':today,'updated':today,'due':'','scheduled':'','targetDate':'','occurredOn':'','completedOn':'','priority':'','status':'','cover':'','modifiedTime':stamp,'links':[]},**record)}}
+add('one','Open task','tasks',{'type':'task','status':'next'},'Details')
+add('two','Moved task','tasks',{'type':'task','status':'next','scheduled':'2099-01-01'},'Details')
+add('three','Done task','tasks',{'type':'task','status':'done','completedOn':today},'Details')
+add('memory-note','A memory','memories',{'type':'memory'},'I remember.')
+add('idea-note','An idea','ideas',{'type':'idea','links':[{'dest':'Garden plans','label':'Garden plans'}]},'[[Garden plans]]')
+add('garden','Garden plans','journal',{'type':'note'},'Plant list.')
+add('project','Pottery project','projects',{'type':'project','status':'active','cover':'10 Attachments/First.png'},'An original project.')
+media=[{'id':'photoA','name':'First.png','path':'10 Attachments/First.png','mimeType':'image/png','modifiedTime':stamp,'version':'1','size':68},{'id':'photoB','name':'Second.png','path':'10 Attachments/Second.png','mimeType':'image/png','modifiedTime':stamp,'version':'1','size':68}]
+png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/8L8AAAAASUVORK5CYII=')
+js="""const $=id=>document.getElementById(id);
+const wait=async pred=>{for(let i=0;i<250;i++){if(pred())return;await new Promise(r=>setTimeout(r,80));}throw Error('wait timed out')};
+const check=(v,msg)=>{if(!v)throw Error(msg)};
+try{
+  await wait(()=>!$('studio-view').hidden&&$('studio-log').textContent.includes('A memory')&&document.querySelectorAll('#studio-view img.creative-cover').length===2&&$('today-status').textContent.startsWith('Checked'));
+  check(document.querySelector('.side-heading .eyebrow').textContent==='Index','Index label');
+  check([...$('folder-nav').querySelectorAll('.ruled-index-row')].some(b=>b.getAttribute('aria-label')==='04 Tasks'&&b.querySelector('.index-count').textContent==='3'),'index counts');
+  const srcs=[...document.querySelectorAll('#studio-view img.creative-cover')].map(x=>x.src);
+  check(new Set(srcs).size===2,'duplicate photograph');
+  check($('studio-log').querySelectorAll('.daily-log-list').length===1,'Studio daily log');
+  check([...$('studio-log').querySelectorAll('.log-mark')].some(x=>x.textContent==='×'),'completed mark');
+  check(getComputedStyle($('studio-upload')).display==='none','duplicate clip');
+  check(document.querySelector('#capture .ink-icon path').getAttribute('fill')==='none','line art');
+  check(getComputedStyle($('mobile-refresh')).display==='none','duplicate refresh');
+  check(getComputedStyle($('refresh')).display!=='none','refresh active');
+  check(getComputedStyle($('studio-nav'),'::before').clipPath!=='none','bookmark');
+  $('studio-today-link').click();
+  await wait(()=>!$('today-view').hidden&&$('today-content').querySelectorAll('.daily-log-photo').length===2&&$('today-content').textContent.includes('Garden plans'));
+  check($('today-content').querySelectorAll('.daily-log-list').length===1,'single daily list');
+  const marks=[...$('today-content').querySelectorAll('.log-mark')].map(x=>x.textContent);
+  check(['•','○','!','×','>','–'].every(x=>marks.includes(x)),'journal symbols');
+  check(document.documentElement.scrollWidth<=innerWidth,'horizontal overflow');
+  const thread=[...$('today-content').querySelectorAll('.margin-thread')].find(x=>x.textContent.includes('Garden plans'));check(!!thread,'margin link');
+  thread.click();await wait(()=>$('note-title').textContent==='Garden plans'&&!$('editor').hidden&&!$('attachments-nav').disabled);
+  check($('attachments-nav').getAttribute('aria-label')==='Attach media to this note','global attach in editor');
+  $('capture').click();await wait(()=>$('capture-dialog').open);
+  check([...$('capture-type').options].map(x=>x.textContent).join(' ').includes('• Task'),'capture symbols');
+  $('capture-cancel').click();
+  await fetch('/qa-done',{method:'POST',body:JSON.stringify({ok:true,viewport:innerWidth})});
+}catch(e){await fetch('/qa-done',{method:'POST',body:JSON.stringify({ok:false,error:e.message})})}""".encode()
+done=Event();results=[]
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self,*args):pass
+    def out(self,data,mime='application/json'):
+        buf=json.dumps(data).encode() if mime=='application/json' else data
+        self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(buf)
+    def do_GET(self):
+        if self.path=='/':
+            self.out((root/'dist/index.html').read_text().replace('</body>','<script type="module" src="/qa-test.js"></script></body>').encode(),'text/html');return
+        if self.path=='/qa-test.js':self.out(js,'text/javascript');return
+        if self.path=='/api/session':self.out({'connected':True,'root':'root'});return
+        if self.path.startswith('/api/attachment-content'):self.out(png,'image/png');return
+        super().do_GET()
+    def do_POST(self):
+        body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}')
+        if self.path=='/qa-done':results.append(body);self.out({});done.set();return
+        action=self.path.rsplit('/',1)[-1]
+        if action=='index':result={'files':[f for f in entries if not body.get('shallow') or f['id']=='root' or 'root' in f.get('parents',[])]}
+        elif action=='folder':result={'files':[f for f in entries if f['id']==body['id'] or body['id'] in f.get('parents',[])]}
+        elif action=='attachments':result={'files':media,'partial':False}
+        elif action=='today':result={'results':[{'id':id,'version':'1','summary':notes[id]['summary']} for id in body['ids']]}
+        elif action=='read':result={k:v for k,v in notes[body['id']].items() if k!='summary'}
+        else:raise AssertionError(action)
+        self.out(result)
+server=ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=root/'dist'))
+Thread(target=server.serve_forever,daemon=True).start()
+chrome=os.environ.get('CHROMIUM_PATH','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+for width in [1280,550]:
+    done.clear();results.clear()
+    with TemporaryDirectory() as profile:
+        browser=Popen([chrome,'--headless','--disable-gpu','--disable-background-networking','--no-first-run','--no-default-browser-check','--user-data-dir='+profile,'--window-size='+str(width)+',850',f'http://127.0.0.1:{server.server_port}/'],stdout=DEVNULL,stderr=DEVNULL)
+        try:
+            assert done.wait(30),results
+            assert results[0]['ok'],results
+            print('PASS commonplace log, index counts, deduplicated photos, symbols, margin navigation, capture, attachment and bookmark, viewport',results[0]['viewport'])
+        finally:browser.terminate();browser.wait(timeout=10)
+server.shutdown()
