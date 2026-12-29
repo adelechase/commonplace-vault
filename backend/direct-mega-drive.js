@@ -7,6 +7,9 @@ import {MEGA_ROOT} from './mega-drive.js';
 import {scopeMegaTree} from './mega-tree.js';
 
 const PREFIX = 'mega_path_';
+export const MEDIA_ARCHIVE='Media Archive';
+const archiveName=/^(book|movie)-[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/i;
+const archivePath=parts=>parts[0]===MEDIA_ARCHIVE;
 const MAX_NOTE = 5_000_000;
 const segment = name => typeof name === 'string' && Boolean(name) && !name.startsWith('.') && !/[\\/\u0000-\u001f\u007f]/u.test(name);
 const idFor = parts => parts.length ? PREFIX + Buffer.from(parts.join('/')).toString('base64url') : MEGA_ROOT;
@@ -94,14 +97,14 @@ export class DirectMegaDrive {
     return {parts,node,value:entry(parts,node)};
   }
 
-  async verifyInVault(id) { return this.find(id); }
+  async verifyInVault(id) { const found=this.find(id);if(archivePath(found.parts))throw Error("Select an ordinary vault file.");return found; }
 
   async listFolder(id) {
     const {parts,node,value} = this.find(id);
-    if (!node.directory) throw Error('Select a vault folder.');
+    if (!node.directory || archivePath(parts)) throw Error('Select a vault folder.');
     const entries = [value];
     for (const item of node.children || []) {
-      if (!segment(item.name) || (node.children || []).filter(n=>n.name===item.name).length!==1) continue;
+      if ((!parts.length && item.name===MEDIA_ARCHIVE) || !segment(item.name) || (node.children || []).filter(n=>n.name===item.name).length!==1) continue;
       const file = entry([...parts,item.name],item);
       if (file.mimeType===FOLDER || isNote(file)) entries.push(file);
     }
@@ -124,7 +127,8 @@ export class DirectMegaDrive {
   }
 
   async read(id, verified = null) {
-    const {node,value} = verified || this.find(id);
+    const {node,value,parts} = verified || this.find(id);
+    if(archivePath(parts))throw Error("Select an ordinary vault note.");
     if (!isNote(value) || value.size>MAX_NOTE) throw Error('Select a supported Markdown note.');
     const body = (await node.downloadBuffer({forceHttps:true})).toString('utf8');
     return {file:value,body};
@@ -135,7 +139,7 @@ export class DirectMegaDrive {
   async save(note, body) {
     const {parts,node,value} = this.find(note.file.id);
     const bytes = Buffer.from(body);
-    if (!isNote(value) || bytes.length>MAX_NOTE) throw Error('Select a supported Markdown note.');
+    if (archivePath(parts)||!isNote(value) || bytes.length>MAX_NOTE) throw Error('Select a supported Markdown note.');
     if (value.version!==note.file.version) throw Error('The note changed in MEGA. Your draft is intact.');
     const replacement = await upload(node.parent,node.name,bytes,node);
     return {file:entry(parts,replacement),body};
@@ -143,7 +147,7 @@ export class DirectMegaDrive {
 
   async create(parent,name,folder,initialBody) {
     const {parts,node} = this.find(parent);
-    if (!node.directory || !segment(name)) throw Error('Cannot create in that folder.');
+    if (archivePath(parts)||(!parts.length&&name===MEDIA_ARCHIVE)||!node.directory || !segment(name)) throw Error('Cannot create in that folder.');
     if ((node.children || []).some(item=>item.name===name)) throw Error('A file with this name already exists.');
     const created = folder ? await node.mkdir(name) : await upload(node,name,Buffer.from(initialBody ?? '# '+name.replace(/\.md$/i,'')+'\n'));
     return entry([...parts,name],created);
@@ -183,9 +187,55 @@ export class DirectMegaDrive {
     return {...entry(parts,node),path:parts.join('/')};
   }
 
-  async downloadAttachment(id,range) {
+  async archiveDir(create=false) {
+    const matches=(this.rootNode.children||[]).filter(n=>n.name===MEDIA_ARCHIVE);
+    if(matches.length===1&&matches[0].directory)return matches[0];
+    if(matches.length)throw Error('The selected Media Archive folder is unavailable.');
+    return create ? this.rootNode.mkdir(MEDIA_ARCHIVE) : null;
+  }
+
+  async listMediaArchive() {
+    const folder=await this.archiveDir();
+    if(!folder)return [];
+    const children=folder.children||[];
+    const names=new Set(children.map(n=>n.name));
+    return children.filter(n=>!n.directory&&archiveName.test(n.name)&&children.filter(x=>x.name===n.name).length===1)
+      .map(n=>({...entry([MEDIA_ARCHIVE,n.name],n),kind:n.name.split('-')[0],hasDetails:names.has(n.name+'.json')}))
+      .sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime)||b.name.localeCompare(a.name));
+  }
+
+  async uploadMediaArchive(name,blob) {
+    if(!archiveName.test(name))throw Error('Invalid archive filename.');
+    const folder=await this.archiveDir(true);
+    const existing=(folder.children||[]).filter(n=>n.name===name);
+    if(existing.length===1&&!existing[0].directory)return entry([MEDIA_ARCHIVE,name],existing[0]);
+    if(existing.length)throw Error('The selected file is unavailable.');
+    const node=await upload(folder,name,Buffer.from(await blob.arrayBuffer()));
+    return entry([MEDIA_ARCHIVE,name],node);
+  }
+
+  async archiveDetails(id) {
+    const {parts,node,value}=this.find(id);
+    if(parts.length!==2||!archivePath(parts)||!archiveName.test(node.name)||node.directory)throw Error('Select a media archive image.');
+    const matches=(node.parent.children||[]).filter(n=>n.name===node.name+'.json');
+    if(!matches.length)return {file:value,details:null};
+    if(matches.length!==1||matches[0].directory||matches[0].size>32000)throw Error('The selected archive details are unavailable.');
+    const details=JSON.parse((await matches[0].downloadBuffer({forceHttps:true})).toString('utf8'));
+    return {file:value,details:details.version===value.version?details:null};
+  }
+
+  async saveArchiveDetails(id,version,details) {
+    const {parts,node,value}=this.find(id);
+    if(parts.length!==2||!archivePath(parts)||!archiveName.test(node.name)||version!==value.version)throw Error('The selected archive image changed.');
+    const name=node.name+'.json',matches=(node.parent.children||[]).filter(n=>n.name===name);
+    if(matches.length>1||matches[0]?.directory)throw Error('The selected archive details are unavailable.');
+    await upload(node.parent,name,Buffer.from(JSON.stringify({...details,version})),matches[0]);
+    return {...details,version};
+  }
+
+  async downloadAttachment(id,range,archive=false) {
     const {node,value:file,parts} = this.find(id);
-    if (parts[0]!==ATTACHMENT_FOLDER || !attachmentType(file)) throw Error('Select a supported attachment in the vault.');
+    if ((archive ? !(archivePath(parts)&&parts.length===2&&archiveName.test(file.name)) : parts[0]!==ATTACHMENT_FOLDER) || !attachmentType(file)) throw Error('Select a supported attachment in the vault.');
     const headers = new Headers({'Accept-Ranges':'bytes','Content-Length':String(file.size)});
     const options = {forceHttps:true};
     let status = 200;

@@ -1258,3 +1258,19 @@ dialog h2{font-size:28px;line-height:1.15}
 .daily-log-entry:has(.bee-task-mark[data-completed="true"]) .log-title{text-decoration:line-through;color:var(--muted)}
 .bee-task-toggle{font-size:12px;min-height:36px}
 @media(max-width:740px){.bee-task-mark{width:24px}}
+
+/* Dedicated non-indexed book and film archive. */
+.side-heading .eyebrow{margin-inline-start:0;text-align:left;align-self:flex-start}
+.media-archive-capture{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:18px 0}
+.media-archive-capture button{min-height:44px}
+.archive-storygraph-info{font-size:13px;max-width:70ch}
+.archive-entries{display:flex;flex-direction:column;max-width:900px}
+.archive-entry{display:grid;grid-template-columns:minmax(85px,140px) minmax(0,1fr);gap:18px;padding:18px 0;border-bottom:1px dotted var(--journal-rule);align-items:start}
+.archive-entry img{width:100%;height:auto;max-height:205px;object-fit:contain;background:#303e35;padding:7px;box-sizing:border-box}
+.archive-entry h2{font-size:21px;margin:0 0 5px;overflow-wrap:anywhere}
+.archive-entry p{margin:5px 0;overflow-wrap:anywhere}
+.archive-entry-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:9px}
+.archive-entry-actions a,.archive-entry-actions button{min-height:44px;display:inline-flex;align-items:center;padding:5px 7px}
+#archive-exceptions{color:var(--accent);font-weight:600}
+#archive-edit-dialog label{display:flex;flex-direction:column;margin:10px 0;gap:4px}
+@media(max-width:480px){.archive-entry{grid-template-columns:92px minmax(0,1fr);gap:10px}.archive-entry h2{font-size:17px}.archive-entry-actions{gap:3px}.archive-entry img{padding:4px}.media-archive-capture .primary{flex:1 1 125px}}

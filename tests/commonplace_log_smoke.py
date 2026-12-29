@@ -41,7 +41,7 @@ try{
   if(mobile){$('browse-toggle').click();await wait(()=>$('sidebar').classList.contains('open'));}
   const heading=document.querySelector('.side-heading .eyebrow'),folderIcon=$('new-folder').querySelector('path');
   const headingX=heading.getBoundingClientRect().left,folderRight=folderIcon.getBoundingClientRect().right;
-  check(Math.abs(headingX-folderRight)<2,'folder right edge aligned with Index: '+headingX+' vs '+folderRight);
+  check(Math.abs(headingX-document.querySelector('.side-heading').getBoundingClientRect().left)<2,'Index title left-aligned');
   check(Math.abs($('new-folder').getBoundingClientRect().top-$('new-note').getBoundingClientRect().top)<1,'icons aligned horizontally');
   if(mobile)$('browse-toggle').click();
   const studioFrame=document.querySelector('.studio-media .studio-photo');
@@ -123,8 +123,25 @@ try{
   $('capture').click();await wait(()=>$('capture-dialog').open);
   check([...$('capture-type').options].map(x=>x.textContent).join(' ').includes('• Task'),'capture symbols');
   $('capture-cancel').click();
+  if(mobile){$('browse-toggle').click();await wait(()=>$('sidebar').classList.contains('open'));}
+  check($('media-archive-nav').previousElementSibling.id==='cabinet-nav','Media Archive under Library');
+  $('media-archive-nav').click();
+  await wait(()=>!$('media-archive-view').hidden&&$('archive-entries').textContent.includes('Synthetic book'));
+  check(![...$('folder-nav').children].some(n=>n.textContent==='Media Archive'),'archive is separate from Index');
+  check($('archive-entries').querySelector('a[href*="thestorygraph.com/browse"]').href.includes('9780307743664'),'verified lookup URL format');
+  check($('archive-exceptions').hidden,'no false StoryGraph failure alert');
+  const dt=new DataTransfer();dt.items.add(new File([new Uint8Array([137,80,78,71,13,10,26,10])],'cover.png',{type:'image/png'}));
+  $('archive-book-file').click();$('archive-file-input').files=dt.files;$('archive-file-input').dispatchEvent(new Event('change'));
+  await wait(()=>$('archive-entries').textContent.includes('Saved · identifying automatically'));
+  check(document.documentElement.scrollWidth<=innerWidth,'Media Archive mobile overflow');
+  (mobile?$('mobile-cabinet'):$('cabinet-nav')).click();
+  await wait(()=>!$('cabinet-view').hidden);
+  check(!$('cabinet-grid').textContent.includes('Synthetic book'),'archive absent from Library');
   await fetch('/qa-done',{method:'POST',body:JSON.stringify({ok:true,viewport:innerWidth})});
 }catch(e){await fetch('/qa-done',{method:'POST',body:JSON.stringify({ok:false,error:e.message})})}""".encode()
+archive_file={'id':'archive-synthetic','name':'book-synthetic.png','kind':'book','version':'1','hasDetails':True,'modifiedTime':stamp}
+archive_details={'version':'1','kind':'book','title':'Synthetic book','creator':'Synthetic author','isbn':'9780307743664','state':'identified','storygraph':'unverified'}
+archive_uploads=[]
 done=Event();results=[]
 class Handler(SimpleHTTPRequestHandler):
     def log_message(self,*args):pass
@@ -136,14 +153,22 @@ class Handler(SimpleHTTPRequestHandler):
             self.out((root/'dist/index.html').read_text().replace('</body>','<script type="module" src="/qa-test.js"></script></body>').encode(),'text/html');return
         if self.path=='/qa-test.js':self.out(js,'text/javascript');return
         if self.path=='/api/session':self.out({'connected':True,'root':'root'});return
-        if self.path.startswith('/api/attachment-content'):self.out(png,'image/png');return
+        if self.path.startswith('/api/attachment-content') or self.path.startswith('/api/media-archive-image'):self.out(png,'image/png');return
         super().do_GET()
     def do_POST(self):
-        body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}')
+        raw=self.rfile.read(int(self.headers.get('Content-Length',0)))
+        if self.path=='/api/media-archive-upload':
+            assert self.headers.get('X-Commonplace-Filename').startswith('book-')
+            assert raw.startswith(b'\x89PNG')
+            new={'id':'archive-uploaded','name':'book-uploaded.png','kind':'book','version':'2','hasDetails':False,'modifiedTime':stamp}
+            archive_uploads.append(new);self.out({'file':new});return
+        body=json.loads(raw or b'{}')
         if self.path=='/qa-done':results.append(body);self.out({});done.set();return
         action=self.path.rsplit('/',1)[-1]
         if action=='index':result={'files':[f for f in entries if not body.get('shallow') or f['id']=='root' or 'root' in f.get('parents',[])]}
         elif action=='folder':result={'files':[f for f in entries if f['id']==body['id'] or body['id'] in f.get('parents',[])]}
+        elif action=='media-archive':result={'files':[archive_file]+archive_uploads}
+        elif action=='media-archive-details':result={'details':archive_details,'storygraphURL':'https://app.thestorygraph.com/browse?search_term=9780307743664'}
         elif action=='attachments':result={'files':media,'partial':False}
         elif action=='today':result={'results':[{'id':id,'version':'1','summary':notes[id]['summary']} for id in body['ids']]}
         elif action=='read':result={k:v for k,v in notes[body['id']].items() if k!='summary'}
@@ -168,12 +193,14 @@ server=ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=root/'dist'
 Thread(target=server.serve_forever,daemon=True).start()
 chrome=os.environ.get('CHROMIUM_PATH','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 for width in [1280,550]:
-    done.clear();results.clear()
+    done.clear();results.clear();archive_uploads.clear()
     with TemporaryDirectory() as profile:
         browser=Popen([chrome,'--headless','--disable-gpu','--disable-background-networking','--no-first-run','--no-default-browser-check','--user-data-dir='+profile,'--window-size='+str(width)+',850',f'http://127.0.0.1:{server.server_port}/'],stdout=DEVNULL,stderr=DEVNULL)
         try:
             assert done.wait(30),results
             assert results[0]['ok'],results
             print('PASS commonplace log, index counts, deduplicated photos, symbols, margin navigation, capture, attachment, Bee full-text search, AI photo search/corrections/similarity and bookmark, viewport',results[0]['viewport'])
-        finally:browser.terminate();browser.wait(timeout=10)
+        finally:
+            browser.terminate();browser.wait(timeout=10)
+            import time;time.sleep(1)
 server.shutdown()

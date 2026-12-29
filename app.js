@@ -1,3 +1,4 @@
+import {createMediaArchive} from './media-archive.js?v=31';
 import {DemoDrive,FOLDER,isNote} from './drive.js';
 import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js?v=30';
 import {renderMarkdown} from './markdown.js';
@@ -37,7 +38,8 @@ function linkedBeeTask(body){const p=noteProperties(body);return p?.type==='task
 let toastTimer, sessionLost=false;
 let indexReady=false,indexPromise=null,folderReady=new Set(),folderPending=new Map(),localRevision=0,localChanges=new Map();
 let mediaRevision=0,mediaList=[],mediaLoaded=false,mediaPartial=false,mediaPromise=null,mediaError='',cabinetFilter='all',cabinetLimit=18,cabinetLayout='gallery',cabinetSize='2',journalLimit=12;
-const views=['welcome','studio-view','today-view','cabinet-view','journal-view','editor'];
+const views=['welcome','studio-view','today-view','cabinet-view','journal-view','media-archive-view','editor'];
+const archiveUI=createMediaArchive({getStore:()=>state.demo||sessionLost?null:state.store,notify:toast});
 let studioStickerIndex=0;
 function rotateStudioSticker(){
   const items=[...document.querySelectorAll('#studio-sticker-rotation .studio-sticker-item')];
@@ -105,7 +107,8 @@ function controls(){
   $('bee-task-toggle').disabled=!!beeTask&&(dirty()||state.saving||state.loading||beeTogglePending.has(state.note.file.id));
   if(beeTask)$('bee-task-toggle').textContent=beeTask.completed?'Reopen in Bee':'Mark complete in Bee';
   updateNoteHeading();
-  for(const id of ['new-folder','new-note','new-project','refresh','search','capture','capture-welcome','today-nav','today-welcome','today-capture','studio-nav','cabinet-nav','journal-nav','global-search','mobile-studio','mobile-journal','mobile-today','mobile-cabinet','mobile-search','studio-capture','studio-today-link','studio-upload','studio-projects-link','studio-library-link','studio-all-notes','journal-new','editor-new','mobile-refresh']) $(id).disabled=!active||state.loading||state.saving;
+  for(const id of ['new-folder','new-note','new-project','refresh','search','capture','capture-welcome','today-nav','today-welcome','today-capture','studio-nav','cabinet-nav','media-archive-nav','journal-nav','global-search','mobile-studio','mobile-journal','mobile-today','mobile-cabinet','mobile-search','studio-capture','studio-today-link','studio-upload','studio-projects-link','studio-library-link','studio-all-notes','journal-new','editor-new','mobile-refresh']) $(id).disabled=!active||state.loading||state.saving;
+  $('media-archive-nav').disabled=!active||state.demo||state.loading||state.saving||sessionLost;
   $('attachments-nav').disabled=!active||state.demo||state.loading||state.saving||sessionLost;
   $('cabinet-upload').disabled=$('attachments-nav').disabled;$('studio-upload').disabled=$('attachments-nav').disabled;const attachContext=state.note&&!$('editor').hidden&&state.note.file.capabilities?.canEdit!==false;$('attachments-nav').title=attachContext?'Attach media to this note':'Attachments';$('attachments-nav').setAttribute('aria-label',$('attachments-nav').title);
   $('mobile-nav').hidden=!active;
@@ -132,9 +135,10 @@ function setView(id){
   if(id!=='editor')rich.clear();
   for(const v of views)$(v).hidden=v!==id;
   const selected=id==='editor'?'journal-view':id;
-  for(const [v,nav] of [['studio-view','studio-nav'],['today-view','today-nav'],['cabinet-view','cabinet-nav'],['journal-view','journal-nav'],['studio-view','mobile-studio'],['today-view','mobile-today'],['cabinet-view','mobile-cabinet'],['journal-view','mobile-journal']]){
+  for(const [v,nav] of [['studio-view','studio-nav'],['today-view','today-nav'],['cabinet-view','cabinet-nav'],['media-archive-view','media-archive-nav'],['journal-view','journal-nav'],['studio-view','mobile-studio'],['today-view','mobile-today'],['cabinet-view','mobile-cabinet'],['journal-view','mobile-journal']]){
     if(v===selected)$(nav).setAttribute('aria-current','page');else $(nav).removeAttribute('aria-current');
   }
+  if(id!=='media-archive-view')archiveUI.stop();
   $('main').focus({preventScroll:true});controls();
 }
 function withinFolder(id,ancestor){
@@ -150,6 +154,7 @@ function savedAttachment(f){
   mediaRevision++;mediaList=[f,...mediaList.filter(x=>x.id!==f.id)];renderCreative();
 }
 function resetCreative(){
+  archiveUI.reset();
   resetPhotoSearch();cancelNoteFind(sidebarNoteFind);lastNoteListing=0;resetPhotoMetadata();
   mediaRevision=0;mediaList=[];mediaLoaded=false;mediaPartial=false;mediaPromise=null;mediaError='';cabinetFilter='all';cabinetLimit=18;cabinetLayout='gallery';cabinetSize='2';journalLimit=12;clearExcerpts();delete $('studio-projects').dataset.selected;$('cabinet-grid-view').setAttribute('aria-pressed','true');$('cabinet-list-view').setAttribute('aria-pressed','false');$('cabinet-size').value='2';$('cabinet-size').disabled=false;
   for(const id of ['studio-projects','studio-project-index','studio-media','studio-log','studio-recent','studio-tasks','studio-deadlines','cabinet-grid','journal-entries','editor-siblings']){$(id).replaceChildren();delete $(id).dataset.key;delete $(id).dataset.featureKey;}
@@ -800,6 +805,10 @@ async function showToday(reuseIndex=false,view='today-view'){
 }
 $('studio-nav').onclick=()=>showToday(false,'studio-view');$('mobile-studio').onclick=$('studio-nav').onclick;
 $('brand-home').onclick=e=>{if(state.store){e.preventDefault();showToday(false,'studio-view')}};
+$('media-archive-nav').onclick=()=>{
+  if(!state.store||state.demo||state.loading||state.saving||!allowDiscard())return;
+  state.note=null;source.value='';setView('media-archive-view');closeSidebar();archiveUI.start();
+};
 $('cabinet-nav').onclick=()=>showCabinet();$('mobile-cabinet').onclick=$('cabinet-nav').onclick;
 $('global-search').onclick=()=>showCabinet(true);$('mobile-search').onclick=$('global-search').onclick;
 $('journal-nav').onclick=showJournal;$('mobile-journal').onclick=showJournal;

@@ -1,3 +1,4 @@
+import {MAX_COVER,processArchive,storygraphURL,validISBN} from './media-archive.js';
 import {syncBeeTodos,beeTodoStatus,toggleBeeTodo} from './bee-todos.js';
 import {syncNoteIndex,noteIndexStatus,queryNoteIndex} from './note-search.js';
 import {syncPhotos,photoStatus,queryPhotos,getPhotoAI,editPhotoAI,updatePhotoLocation} from './photo-ai.js';
@@ -219,24 +220,26 @@ async function vaultOperation(req,env,s,action){
     fail(404,'Not found.');
   });
 }
-async function uploadAttachment(req,env,s){
+async function uploadAttachment(req,env,s,archive=false){
   let name;
   try{name=decodeURIComponent(req.headers.get('X-Commonplace-Filename')||'')}catch{fail(400,'Invalid filename.')}
+  if(archive&&!/^(book|movie)-[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/i.test(name))fail(400,'Invalid media archive filename.');
+  const limit=archive?MAX_COVER:MAX_ATTACHMENT;
   if(!validName(name))fail(400,'Use a supported media filename without slashes, brackets or # characters.');
   if(req.headers.get('Content-Type')!=='application/octet-stream')fail(415,'Expected a media file.');
-  if(Number(req.headers.get('Content-Length')||0)>MAX_ATTACHMENT)fail(413,'Files must be 25 MB or smaller.');
+  if(Number(req.headers.get('Content-Length')||0)>limit)fail(413,archive?'Cover photos must be 12 MB or smaller.':'Files must be 25 MB or smaller.');
   const reader=req.body?.getReader();if(!reader)fail(400,'Choose a file.');
   const parts=[];let size=0;
-  for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_ATTACHMENT){await reader.cancel();fail(413,'Files must be 25 MB or smaller.')}parts.push(value)}
+  for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();fail(413,archive?'Cover photos must be 12 MB or smaller.':'Files must be 25 MB or smaller.')}parts.push(value)}
   const blob=new Blob(parts);
   if(!size||!validSignature(fileType(name),new Uint8Array(await blob.slice(0,32).arrayBuffer())))fail(415,'The file content does not match the selected media format.');
-  return withDrive(env,s,drive=>drive.uploadAttachment(name,blob));
+  return withDrive(env,s,drive=>archive?drive.uploadMediaArchive(name,blob):drive.uploadAttachment(name,blob));
 }
-async function mediaResponse(req,env,s,url){
+async function mediaResponse(req,env,s,url,archive=false){
   const id=url.searchParams.get('id'),range=req.headers.get('Range');
   if(!goodId(id))fail(400,'Invalid attachment.');
   if(range&&!/^bytes=(?:[0-9]+-[0-9]*|-[0-9]+)$/.test(range))fail(416,'Only a single byte range is supported.');
-  const {file,response}=await withDrive(env,s,drive=>drive.downloadAttachment(id,range));
+  const {file,response}=await withDrive(env,s,drive=>drive.downloadAttachment(id,range,archive));
   const type=attachmentType(file);
   const inline=url.searchParams.get('download')!=='1'&&previewKind(file.name)!=='download';
   const name=encodeURIComponent(file.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
@@ -386,9 +389,11 @@ const BEE_INTERNAL_URL='https://commonplace-internal.invalid/bee-sync';
 const BEE_TASKS_INTERNAL_URL='https://commonplace-internal.invalid/bee-tasks-sync';
 const beeTaskPaths=new Set(['/api/bee-todo-status','/api/bee-todo-now','/api/bee-todo-toggle']);
 const NOTE_INTERNAL_URL='https://commonplace-internal.invalid/note-sync';
+const MEDIA_INTERNAL_URL='https://commonplace-internal.invalid/media-archive-sync';
+const archivePaths=new Set(['/api/media-archive','/api/media-archive-upload','/api/media-archive-image','/api/media-archive-details','/api/media-archive-retry','/api/media-archive-edit']);
 const notePaths=new Set(['/api/note-search','/api/note-search-status','/api/note-search-now']);
 export class MegaCompute {
-  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;this.todoRun=null;this.todoAction=null;}
+  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;this.todoRun=null;this.todoAction=null;this.archiveRun=null;}
   async syncBee(force=false){
     if(!this.state?.storage||!this.env.BEE_API_TOKEN||!usesDirectMega(this.env))return {configured:false,phase:'not_started',counts:{}};
     if(this.beeRun)return {...await beeImportStatus(this.state.storage,true),running:true};
@@ -419,8 +424,58 @@ export class MegaCompute {
     this.todoRun=syncBeeTodos({storage,token:env.BEE_API_TOKEN,openDrive:()=>megaDrive(env)});
     try{return await this.todoRun;}finally{this.todoRun=null;}
   }
+  async syncArchive(id=null,force=false){
+    if(!usesDirectMega(this.env)||!this.env.AI||!this.state.storage)return {processed:0};
+    if(this.archiveRun)return {processed:0,running:true};
+    this.archiveRun=(async()=>{
+      const storage=this.state.storage;
+      if(!force&&!id&&(!(await storage.get('archive-active'))||(await storage.get('archive-next')||0)>Date.now()))return {processed:0,idle:true};
+      const result=await processArchive({drive:await megaDrive(this.env),storage,ai:this.env.AI,id});
+      await storage.put('archive-next',result.idle?Date.now()+1800000:Date.now());
+      return result;
+    })();
+    try{return await this.archiveRun}finally{this.archiveRun=null}
+  }
   async fetch(req){
     const url=new URL(req.url),env=this.env;
+    if(req.method==='POST'&&req.url===MEDIA_INTERNAL_URL)return json(await this.syncArchive().catch(()=>({processed:0,retry:true})));
+    if(archivePaths.has(url.pathname)){
+      if(!configured(env)||!usesDirectMega(env))return json({error:'Media Archive unavailable.'},503);
+      if(url.origin!==env.APP_ORIGIN||req.headers.get('Sec-Fetch-Site')==='cross-site'||(req.method==='POST'&&req.headers.get('Origin')!==env.APP_ORIGIN))return json({error:'Cross-site request blocked.'},403);
+      try{
+        const s=await session(req,env),path=url.pathname;
+        if(path==='/api/media-archive-image'){
+          if(req.method!=='GET')fail(405,'Method not allowed.');
+          return await mediaResponse(req,env,s,url,true);
+        }
+        if(req.method!=='POST')fail(405,'Method not allowed.');
+        if(path==='/api/media-archive-upload'){
+          const file=await uploadAttachment(req,env,s,true);
+          await this.state.storage.put('archive-active',true);await this.state.storage.put('archive-next',0);
+          this.state.waitUntil(this.syncArchive(null,true).catch(()=>{}));
+          return json({file},200,[await touch(env,s)]);
+        }
+        const body=await jsonBody(req),drive=await megaDrive(env);
+        if(path==='/api/media-archive')return json({files:await drive.listMediaArchive()});
+        if(!goodId(body.id))fail(400,'Select an archive image.');
+        const {file,details}=await drive.archiveDetails(body.id);
+        if(path==='/api/media-archive-details')return json({details,storygraphURL:details?storygraphURL(details):''});
+        if(path==='/api/media-archive-retry'){
+          if(this.archiveRun)return json({processed:0,running:true});
+          return json(await this.syncArchive(body.id));
+        }
+        if(path==='/api/media-archive-edit'){
+          if(this.archiveRun)fail(409,'Identification is running; try again shortly.');
+          if(body.version!==file.version)fail(409,'The photograph changed.');
+          const kind=file.name.split('-')[0],str=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
+          const title=str(body.title,240),creator=str(body.creator,200),isbn=kind==='book'?validISBN(body.isbn):'',year=kind==='movie'?str(body.year,4):'';
+          if(!title&&!isbn)fail(400,'Enter the title or a valid ISBN.');
+          const storygraph=kind==='book'&&['unverified','added','no_match'].includes(body.storygraph)?body.storygraph:kind==='book'?'unverified':null;
+          const updated=await drive.saveArchiveDetails(body.id,file.version,{kind,title,creator,isbn,year,state:'identified',storygraph});
+          return json({details:updated,storygraphURL:storygraphURL(updated)});
+        }
+      }catch(e){return json({error:e instanceof Problem?e.message:e.status===401?'Please sign in to Commonplace.':'Media Archive temporarily unavailable.'},e.status||503);}
+    }
     if(req.method==='POST'&&req.url===BEE_TASKS_INTERNAL_URL)return json(await this.syncTasks());
     if(beeTaskPaths.has(url.pathname)){
       if(req.method!=='POST')return json({error:'Method not allowed.'},405);
@@ -510,13 +565,14 @@ export default {
     if(env.BEE_API_TOKEN){const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault'));work.push(stub.fetch(new Request(BEE_INTERNAL_URL,{method:'POST'})));if(env.SESSION_KEY)work.push(stub.fetch(new Request(BEE_TASKS_INTERNAL_URL,{method:'POST'})));}
     if(env.SESSION_KEY)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-note-index')).fetch(new Request(NOTE_INTERNAL_URL,{method:'POST'})));
     if(env.AI)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-photo-index')).fetch(new Request(PHOTO_INTERNAL_URL,{method:'POST'})));
+    if(env.AI&&env.SESSION_KEY)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-media-archive')).fetch(new Request(MEDIA_INTERNAL_URL,{method:'POST'})));
     await Promise.all(work);
   },
   async fetch(req,env){
     const path=new URL(req.url).pathname;
     if(usesDirectMega(env)&&(path.startsWith('/api/')||path.startsWith('/auth/'))){
       if(env.MEGA_COMPUTE){
-        const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName(notePaths.has(path)?'private-note-index':photoPaths.has(path)?'private-photo-index':'private-vault'));
+        const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName(archivePaths.has(path)?'private-media-archive':notePaths.has(path)?'private-note-index':photoPaths.has(path)?'private-photo-index':'private-vault'));
         return stub.fetch(req);
       }
       if(env.MEGA_COMPUTE_REQUIRED==='true')return json({error:'MEGA compute is not configured.'},503);
