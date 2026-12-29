@@ -1304,3 +1304,18 @@ dialog h2{font-size:28px;line-height:1.15}
 .reading-format-fields[hidden],#reading-log-dialog label[hidden]{display:none}
 #reading-log-dialog .dialog-actions{position:sticky;bottom:-24px;padding:10px 0;background:var(--paper);border-top:1px dotted var(--journal-rule)}
 @media(max-width:480px){.reading-log-entry{display:block}.reading-log-actions{flex-direction:row;flex-wrap:wrap}.reading-two,.reading-format-fields{grid-template-columns:1fr}#reading-log-dialog input,#reading-log-dialog select,#reading-log-dialog textarea{font-size:16px}#reading-log-dialog{padding:16px}.reading-log-heading h2{font-size:22px}}
+/* Reading journal: a single chronological notebook, not stacked cards. */
+.book-stream-header{margin:20px 0 8px;padding-top:10px}
+.reading-filter{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px}
+.reading-filter select,.reading-filter input{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);padding:10px;min-height:44px;border-radius:4px}
+.reading-filter input{flex:1 1 235px;min-width:0}
+.book-cover-placeholder{width:100%;min-height:120px;display:grid;place-items:center;border:1px dotted var(--journal-rule);color:var(--muted);font:normal 13px var(--serif);letter-spacing:.13em}
+.book-updated{font-size:12px}
+.book-public-metadata{margin:10px 0;line-height:1.5;font-size:.92rem}
+.book-provider-link{font-weight:600;margin-right:10px}
+.book-public-metadata .book-appeal{white-space:pre-wrap;margin:3px 0 6px}
+#book-metadata-dialog{width:min(95vw,650px);max-height:calc(100dvh - 24px);overflow:auto}
+#book-metadata-dialog label{display:flex;flex-direction:column;gap:5px;margin:10px 0}
+#book-metadata-dialog textarea{font:inherit;width:100%;background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:10px}
+#book-metadata-dialog fieldset{min-width:0;margin:12px 0;border:1px dotted var(--journal-rule);padding:10px}
+@media(max-width:480px){.reading-filter input{flex-basis:100%}.book-public-metadata{font-size:.83rem}.book-provider-link{display:block}.book-cover-placeholder{min-height:100px}#book-metadata-dialog input,#book-metadata-dialog textarea,.reading-filter input,.reading-filter select{font-size:16px}}

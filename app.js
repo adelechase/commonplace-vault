@@ -1,5 +1,5 @@
 import {rememberView,restoreView,clearView} from './view-state.js?v=34';
-import {createMediaArchive} from './media-archive.js?v=34';
+import {createMediaArchive} from './media-archive.js?v=35';
 import {DemoDrive,FOLDER,isNote} from './drive.js';
 import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js?v=30';
 import {renderMarkdown} from './markdown.js';

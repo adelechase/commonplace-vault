@@ -1,4 +1,5 @@
-import {createReadingLog} from './reading-log.js?v=33';
+import {createReadingLog} from './reading-log.js?v=35';
+import {bookStream,monthOf,searchStream} from './book-stream.js?v=35';
 // Dedicated archive, deliberately independent of attachments, notes and search.
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text)node.textContent=text;return node};
@@ -11,26 +12,49 @@ export function createMediaArchive({getStore,notify}){
   const active=()=>!!getStore()&&!$('media-archive-view').hidden;
   const call=(path,body)=>getStore().call('media-archive'+path,body);
   const status=s=>$('archive-status').textContent=s;
-  const readingLog=createReadingLog({call,active,notify});
+  const readingLog=createReadingLog({call,active,notify,onChange:()=>render()});
+  let selectedMonth=monthOf(new Date().toISOString());
+  const monthLabel=m=>new Intl.DateTimeFormat('en-US',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(m+'-01T12:00:00Z'));
   function btn(label,fn){let b=el('button','text-action',label);b.type='button';b.onclick=fn;return b}
   function render(){
     if(!active())return;
-    const grid=$('archive-entries'),wanted=files.slice(0,limit);
-    const previous=new Map([...grid.children].map(n=>[n.dataset.id,n]));
-    const nodes=wanted.map(f=>{
-      const result=loaded.get(f.id),signature=JSON.stringify([f.version,result||null,f.hasDetails]);
-      const old=previous.get(f.id);if(old?.dataset.signature===signature)return old;
-      const item=el('article','archive-entry');item.dataset.id=f.id;item.dataset.signature=signature;item.dataset.kind=f.kind;
-      const photo=el('img');photo.src='/api/media-archive-image?id='+encodeURIComponent(f.id);photo.alt=f.kind==='book'?'Book cover':'Film poster';photo.loading='lazy';photo.decoding='async';item.append(photo);
-      const info=el('div'),d=result?.details;
-      info.append(el('h2','',d?.title||d?.isbn||(f.kind==='book'?'Book cover':'Film poster')));
-      if(d?.creator)info.append(el('p','muted archive-creator',d.creator));if(d?.isbn||d?.year)info.append(el('p','muted archive-isbn-year',d.isbn||d.year));
-      if(!d)info.append(el('p','muted',f.hasDetails?'Loading details…':'Saved · identifying automatically'));
-      else if(d.state==='review')info.append(el('p','muted','Could not identify confidently. Edit details or retry.'));
-      else if(f.kind==='book')info.append(el('p','muted archive-identified','Identified · reading-list sync'));
-      else info.append(el('p','muted','Identified and saved'));
+    const grid=$('archive-entries'),filmGrid=$('film-entries'),records=readingLog.getRecords();
+    const groups=bookStream(records,files.filter(f=>f.kind==='book'&&(!f.hasDetails||loaded.has(f.id))).map(file=>({file,result:loaded.get(file.id)})));
+    const films=bookStream([],files.filter(f=>f.kind==='movie').map(file=>({file,result:loaded.get(file.id)})));
+    const currentMonth=monthOf(new Date().toISOString()),month=$('reading-month'),query=$('reading-search').value.trim();
+    const months=[...new Set([currentMonth,...groups.map(g=>g.month).filter(Boolean)])].sort().reverse();
+    const pending=g=>{
+      const r=g.record,d=g.primary?.result?.details;
+      return !!(r?.queued&&Object.values(r.providers||{}).some(s=>s.state==='pending')||d?.state==='identified'&&(!r?.status||r.status==='to_read')&&!r?.queued&&['storygraph','goodreads'].some(p=>!d[p]||d[p]==='unverified'));
+    };
+    const needsMetadata=g=>!!(g.identity.title&&g.identity.creator&&(g.primary?.result?.details?.state==='identified'||g.record)&&['storygraph','goodreads'].some(p=>!['no_match','ambiguous'].includes(g.primary?.result?.details?.[p])&&(!g.record?.metadata?.[p]?.checkedAt||g.record.metadata[p].checkedAt<g.updatedAt)));
+    const options=[...months.map(m=>[m,monthLabel(m)+(m===currentMonth?' · current':'')]),['pending','Pending sync'],['metadata','Book information pending']];
+    if(!options.some(([m])=>m===selectedMonth))selectedMonth=currentMonth;
+    const optionSig=JSON.stringify(options);if(month.dataset.signature!==optionSig){month.replaceChildren(...options.map(([value,label])=>{const o=el('option','',label);o.value=value;return o}));month.dataset.signature=optionSig;}
+    month.value=selectedMonth;
+    const visible=query?searchStream(groups,query):selectedMonth==='pending'?groups.filter(pending):selectedMonth==='metadata'?groups.filter(needsMetadata):groups.filter(g=>g.month===selectedMonth);
+    $('reading-clear-search').hidden=!query;
+    $('reading-log-status').textContent=visible.length+' '+(visible.length===1?'book':'books')+(query?' found across months':selectedMonth==='pending'?' waiting to sync':selectedMonth==='metadata'?' awaiting book information':' in '+monthLabel(selectedMonth))+(visible.length?'':'.');
+    const makeNode=(g,previous)=>{
+      const primary=g.primary,f=primary?.file,result=primary?.result,d=result?.details,r=g.record,identity=g.identity;
+      const signature=JSON.stringify([g.captures.map(c=>[c.file.id,c.file.version,c.result]),r||null,g.updatedAt]);
+      const old=previous.get(g.key);if(old?.dataset.signature===signature)return old;
+      const item=el('article','archive-entry');item.dataset.id=f?.id||g.key;item.dataset.bookKey=g.key;item.dataset.signature=signature;item.dataset.kind=f?.kind||'book';item.dataset.month=g.month;item.dataset.metadataPending=String(needsMetadata(g));
+      const cover=r?.metadata?.storygraph?.cover||r?.metadata?.goodreads?.cover||'';
+      const original=f?'/api/media-archive-image?id='+encodeURIComponent(f.id):'';
+      if(cover||original){const photo=el('img');photo.src=cover||original;photo.alt=(identity.title||'Book cover');photo.loading='lazy';photo.decoding='async';photo.referrerPolicy='no-referrer';
+        if(cover&&original&&cover!==original)photo.onerror=()=>{photo.onerror=null;photo.src=original;};
+        item.append(photo);
+      }else item.append(el('div','book-cover-placeholder','BOOK'));
+      const info=el('div');const official=r?.metadata?.storygraph||r?.metadata?.goodreads;
+      info.append(el('h2','',official?.title||identity.title||identity.isbn||(f?.kind==='movie'?'Film poster':'Book cover')));
+      if(official?.creator||identity.creator)info.append(el('p','muted archive-creator',official?.creator||identity.creator));if(identity.isbn||identity.year)info.append(el('p','muted archive-isbn-year',identity.isbn||identity.year));
+      if(g.updatedAt)info.append(el('p','muted book-updated','Updated '+new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeZone:'America/New_York'}).format(new Date(g.updatedAt))));
       const actions=el('div','archive-entry-actions');
-      if(f.kind==='book'&&d?.state==='identified'){
+      if(f&&!d)info.append(el('p','muted',f.hasDetails?'Loading details…':'Saved · identifying automatically'));
+      else if(d?.state==='review')info.append(el('p','muted','Could not identify confidently. Edit details or retry.'));
+      else if(f?.kind==='movie')info.append(el('p','muted','Identified and saved'));
+      if(d?.state==='identified'&&f?.kind==='book'){
         const providers=el('div','archive-providers');
         for(const [provider,label] of Object.entries(providerLabels)){
           const row=el('div','archive-provider');row.dataset.provider=provider;
@@ -38,19 +62,35 @@ export function createMediaArchive({getStore,notify}){
           const select=el('select');select.setAttribute('aria-label',label+' sync status');select.dataset.provider=provider;
           for(const [value,name] of Object.entries(readingStates)){const option=el('option','',name);option.value=value;select.append(option)}
           select.value=readingStates[d[provider]]?d[provider]:'unverified';control.append(select);row.append(control);
-          const url=result?.[provider+'URL'];if(url){const a=el('a','text-action','Open in '+label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';row.append(a)}
+          const url=r?.metadata?.[provider]?.url||result?.[provider+'URL'];if(url){const a=el('a','text-action','Open in '+label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';row.append(a)}
           select.onchange=()=>saveStatus(f,provider,select.value,select);providers.append(row);
         }
-        info.append(providers);actions.append(btn('Log reading',()=>readingLog.open(d)));
+        info.append(providers);
+        if(!r?.status)info.append(el('p','reading-summary-line',['storygraph','goodreads'].some(p=>d[p]==='read')?'Already read': ['storygraph','goodreads'].some(p=>d[p]==='added')?'Want to read':'Captured book'));
       }
-      actions.append(btn('Edit details',()=>edit(f,d)),...(d?.state==='review'?[btn('Retry identification',()=>retry(f))]:[]));
-      const original=el('a','text-action','View photo');original.href=photo.src;original.target='_blank';original.rel='noopener noreferrer';actions.append(original);
+      if(r){
+        for(const [provider,label] of Object.entries(providerLabels)){
+          const m=r.metadata?.[provider];if(!m)continue;
+          const meta=el('div','book-public-metadata');const counts=[m.rating!=null?m.rating+' ★':'',m.ratings!=null?m.ratings.toLocaleString()+' ratings':'',m.reviews!=null?m.reviews.toLocaleString()+' reviews':''].filter(Boolean);
+          const a=el('a','book-provider-link',label);a.href=m.url;a.target='_blank';a.rel='noopener noreferrer';meta.append(a);
+          if(counts.length)meta.append(el('span','',counts.join(' · ')));
+          if(m.appeal)meta.append(el('p','book-appeal',m.appeal));
+          info.append(meta);
+        }
+        readingLog.renderRecord(r,info,actions,item,g);
+      }else if(d?.state==='identified'&&f?.kind==='book')actions.append(btn('Log reading',()=>readingLog.open({...d,captureDefault:true,captureIds:g.captures.map(c=>c.file.id)})));
+      if((r||d?.state==='identified'&&f?.kind==='book')&&identity.title&&identity.creator)actions.append(btn('Book information',()=>readingLog.openMetadata(g)));
+      if(f){actions.append(btn('Edit details',()=>edit(f,d)),...(d?.state==='review'?[btn('Retry identification',()=>retry(f))]:[]));
+        g.captures.forEach((c,i)=>{const originalLink=el('a','text-action',g.captures.length>1?'View photo '+(i+1):'View captured photo');originalLink.href='/api/media-archive-image?id='+encodeURIComponent(c.file.id);originalLink.target='_blank';originalLink.rel='noopener noreferrer';actions.append(originalLink);});
+      }
       info.append(actions);item.append(info);return item;
-    });
-    grid.replaceChildren(...nodes);
-    const held=files.filter(f=>['storygraph','goodreads'].some(p=>['read','held_read','no_match','ambiguous'].includes(loaded.get(f.id)?.details?.[p]))).length;
-    $('archive-exceptions').hidden=!held;$('archive-exceptions').textContent=held?held+' book '+(held===1?'needs':'need')+' your attention.':'';
-    $('archive-more').hidden=files.length<=limit;
+    };
+    const old=new Map([...grid.children].map(n=>[n.dataset.bookKey,n]));
+    grid.replaceChildren(...visible.map(g=>makeNode(g,old)));
+    const oldFilms=new Map([...filmGrid.children].map(n=>[n.dataset.bookKey,n]));
+    filmGrid.replaceChildren(...films.map(g=>makeNode(g,oldFilms)));$('film-heading').hidden=!films.length;
+    const held=groups.filter(g=>['storygraph','goodreads'].some(p=>['read','held_read','no_match','ambiguous'].includes(g.primary?.result?.details?.[p]))).length;
+    $('archive-exceptions').hidden=!held;$('archive-exceptions').textContent=held?held+' book'+(held===1?' needs':'s need')+' your attention.':'';
   }
   async function refresh(){
     if(active())readingLog.refresh();
@@ -62,7 +102,7 @@ export function createMediaArchive({getStore,notify}){
       for(const f of files){const old=loaded.get(f.id);if(old&&(old.version!==f.version||old.hasDetails!==f.hasDetails||old.detailVersion!==(f.detailVersion||'')))loaded.delete(f.id)}
       if(!uploading)status(files.length?files.length+' '+(files.length===1?'capture':'captures'):'Nothing saved yet. Photograph a book or film to start.');
       render();
-      const queue=files.slice(0,limit).filter(f=>f.hasDetails&&!loaded.has(f.id));
+      const queue=files.filter(f=>f.hasDetails&&!loaded.has(f.id));
       for(let i=0;i<queue.length;i+=2){
         await Promise.all(queue.slice(i,i+2).map(async f=>{
           try{const d=await call('-details',{id:f.id});if(token===epoch&&active()&&d.details)loaded.set(f.id,{...d,version:f.version,hasDetails:true,detailVersion:d.detailVersion||f.detailVersion||''})}catch{}
@@ -89,7 +129,8 @@ export function createMediaArchive({getStore,notify}){
     $('archive-'+k+'-file').onclick=()=>select(k,'archive-file-input');
   }
   $('archive-camera-input').onchange=e=>upload(e.target);$('archive-file-input').onchange=e=>upload(e.target);
-  $('archive-more').onclick=()=>{limit+=12;refresh()};$('archive-refresh').onclick=()=>{loaded.clear();refresh()};
+  $('reading-month').onchange=e=>{selectedMonth=e.target.value;$('reading-search').value='';render()};
+  $('reading-search').oninput=render;$('reading-clear-search').onclick=()=>{$('reading-search').value='';render()};$('archive-refresh').onclick=()=>{loaded.clear();refresh()};
   function edit(f,d){
     editing={file:f,detailVersion:loaded.get(f.id)?.detailVersion||f.detailVersion||''};$('archive-edit-title').value=d?.title||'';$('archive-edit-title').required=f.kind==='movie';$('archive-edit-creator').value=d?.creator||'';
     $('archive-edit-isbn').value=d?.isbn||'';$('archive-edit-year').value=d?.year||'';
@@ -117,6 +158,6 @@ export function createMediaArchive({getStore,notify}){
   };
   async function retry(f){try{status('Identifying photograph…');await call('-retry',{id:f.id});loaded.delete(f.id);refresh()}catch(e){status(e.message)}}
   function stop(){clearInterval(poll);poll=null}
-  function reset(){readingLog.reset();stop();epoch++;files=[];loaded.clear();limit=12;loading=false;uploading=false;editing=null;$('archive-entries').replaceChildren();if($('archive-edit-dialog').open)$('archive-edit-dialog').close()}
+  function reset(){readingLog.reset();stop();epoch++;files=[];loaded.clear();limit=12;loading=false;uploading=false;editing=null;$('archive-entries').replaceChildren();$('film-entries').replaceChildren();$('reading-search').value='';selectedMonth=monthOf(new Date().toISOString());if($('archive-edit-dialog').open)$('archive-edit-dialog').close()}
   return {start(){stop();refresh();poll=setInterval(refresh,20000)},async reload(){loaded.clear();await refresh()},stop,reset};
 }

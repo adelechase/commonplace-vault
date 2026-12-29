@@ -34,3 +34,12 @@ test('reading log is private, isolated and its endpoints route to the archive',a
  for(const path of ['log','save','result'])await worker.fetch(new Request(origin+'/api/media-archive-reading-'+path,{method:'POST'}),env);
  assert.ok(paths.every(([scope])=>scope==='private-media-archive'));assert.equal(paths.length,3);
 });
+test('review remains private until the book and review are explicitly finished',()=>{
+ const [reading]=updateReadingEntry([], {...req,reviewFinished:true});
+ assert.equal(reading.reviewFinished,false);assert.equal(reading.review,req.review);
+ const [finished]=updateReadingEntry([reading],{...req,revision:reading.revision,status:'read',reviewFinished:true});
+ assert.equal(finished.reviewFinished,true);
+ const [edited]=updateReadingEntry([finished],{...req,revision:finished.revision,status:'read',review:'more private notes',reviewFinished:false});
+ assert.equal(edited.reviewFinished,false);
+ assert.throws(()=>updateReadingEntry([],{id,title:'X',creator:'Y',queue:true,review:'private notes'}),/at least one/);
+});
