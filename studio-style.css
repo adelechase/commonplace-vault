@@ -1022,3 +1022,15 @@ dialog h2{font-size:28px;line-height:1.15}
 
 /* The illustrated vase has decorative margins in the page title, not in a menu. */
 #sidebar .workspace-link .menu-sticker,.mobile-nav button .menu-sticker{margin:0}
+
+/* Hand-drawn, color-matched controls share the same size and visual center. */
+.control-sticker,.iconbtn .control-sticker,.attachment-button .control-sticker,
+.topbar .capture-top .control-sticker,.plus-button .control-sticker,#today-capture .control-sticker{
+  display:block;width:30px;height:30px;flex:0 0 30px;margin:0;overflow:visible;align-self:center;
+}
+.illustrated-text-action{display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.illustrated-text-action .control-sticker{width:22px;height:22px;flex:0 0 22px;margin:0}
+.new-project-button.illustrated-text-action{display:flex}
+@media(max-width:740px){
+ .topbar .control-sticker,.mobile-only .control-sticker{width:29px;height:29px;flex-basis:29px}
+}

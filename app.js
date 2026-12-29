@@ -236,7 +236,7 @@ function nav(){
   const tree=$('folder-nav'),files=$('file-list');tree.replaceChildren();files.replaceChildren();if(!state.store)return;
   const root=state.entries.get(state.store.root);
   if(!root)return;
-  const kind=projectKind(state.entries,state.folder,state.store.root);$('new-project').hidden=!kind;$('new-project').textContent=kind?'+ New '+kind.toLowerCase()+' project':'+ New project';
+  const kind=projectKind(state.entries,state.folder,state.store.root);$('new-project').hidden=!kind;$('new-project-label').textContent=kind?'New '+kind.toLowerCase()+' project':'New project';
   const up=state.entries.get(state.folder)?.parents?.[0];
   const rootB=itemBtn('tree-btn','⌂',root.name,state.folder===root.id,()=>goFolder(root.id));tree.append(rootB);
   if(up&&state.folder!==root.id){tree.append(itemBtn('tree-btn','↑','Up one level',false,()=>goFolder(up)))}
