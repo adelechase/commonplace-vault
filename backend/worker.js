@@ -1,3 +1,4 @@
+import {updateReadingEntry,updateProviderResult} from './reading-log.js';
 import {MAX_COVER,processArchive,storygraphURL,goodreadsURL,readingState,READING_STATES,validISBN} from './media-archive.js';
 import {syncBeeTodos,beeTodoStatus,toggleBeeTodo} from './bee-todos.js';
 import {syncNoteIndex,noteIndexStatus,queryNoteIndex} from './note-search.js';
@@ -390,7 +391,7 @@ const BEE_TASKS_INTERNAL_URL='https://commonplace-internal.invalid/bee-tasks-syn
 const beeTaskPaths=new Set(['/api/bee-todo-status','/api/bee-todo-now','/api/bee-todo-toggle']);
 const NOTE_INTERNAL_URL='https://commonplace-internal.invalid/note-sync';
 const MEDIA_INTERNAL_URL='https://commonplace-internal.invalid/media-archive-sync';
-const archivePaths=new Set(['/api/media-archive','/api/media-archive-upload','/api/media-archive-image','/api/media-archive-details','/api/media-archive-retry','/api/media-archive-edit','/api/media-archive-reading-status']);
+const archivePaths=new Set(['/api/media-archive','/api/media-archive-upload','/api/media-archive-image','/api/media-archive-details','/api/media-archive-retry','/api/media-archive-edit','/api/media-archive-reading-status','/api/media-archive-reading-log','/api/media-archive-reading-save','/api/media-archive-reading-result']);
 const notePaths=new Set(['/api/note-search','/api/note-search-status','/api/note-search-now']);
 export class MegaCompute {
   constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;this.todoRun=null;this.todoAction=null;this.archiveRun=null;this.archiveAction=false;}
@@ -457,12 +458,18 @@ export class MegaCompute {
           return json({file},200,[await touch(env,s)]);
         }
         const body=await jsonBody(req);
-        if(path==='/api/media-archive-reading-status'||path==='/api/media-archive-edit'){
+        if(['/api/media-archive-reading-status','/api/media-archive-edit','/api/media-archive-reading-save','/api/media-archive-reading-result'].includes(path)){
           if(this.archiveRun||this.archiveAction)fail(409,'Another archive operation is running; try again shortly.');
           this.archiveAction=true;writeLocked=true;
         }
         const drive=await megaDrive(env);
         if(path==='/api/media-archive')return json({files:await drive.listMediaArchive()});
+        if(path==='/api/media-archive-reading-log')return json(await drive.readReadingLog());
+        if(path==='/api/media-archive-reading-save'||path==='/api/media-archive-reading-result'){
+          const current=await drive.readReadingLog();let next;
+          try{next=path.endsWith('-save')?updateReadingEntry(current.records,body):updateProviderResult(current.records,body)}catch(e){fail(/changed/.test(e.message)?409:400,e.message);}
+          return json(await drive.saveReadingLog(next,current.version));
+        }
         if(!goodId(body.id))fail(400,'Select an archive image.');
         const {file,details,detailVersion}=await drive.archiveDetails(body.id);
         const response=(d,dv)=>({details:d,detailVersion:dv,storygraphURL:d?storygraphURL(d):'',goodreadsURL:d?goodreadsURL(d):''});

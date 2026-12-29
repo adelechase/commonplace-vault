@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {normalizeReadingEntry,updateReadingEntry,updateProviderResult} from '../backend/reading-log.js';
+import worker from '../backend/worker.js';
+import {DirectMegaDrive,MEDIA_ARCHIVE} from '../backend/direct-mega-drive.js';
+const id='04e2f2d3-a662-4b0e-a28b-ca1f063e5665';
+const req={id,title:'Example',creator:'Author',status:'reading',startDate:'2026-12-29',finishDate:'',rating:'4.25',goodreadsRating:'4',review:'Private reading review',formats:[{format:'ebook',isbn:'',unit:'pages',position:53,total:240},{format:'audiobook',isbn:'',unit:'minutes',position:90,total:600}],queue:true};
+test('one queued reading update retains distinct format positions, ratings and review',()=>{
+ const [r]=updateReadingEntry([],req);
+ assert.equal(r.formats.length,2);assert.deepEqual(r.formats.map(f=>f.position),[53,90]);assert.equal(r.rating,4.25);assert.equal(r.goodreadsRating,4);assert.equal(r.providers.goodreads.state,'pending');assert.equal(r.providers.storygraph.state,'pending');
+ assert.equal(r.review,req.review);
+ const results=updateProviderResult([r],{id,revision:r.revision,provider:'goodreads',state:'partial',note:'Progress supported; other format unavailable'});assert.equal(results[0].providers.storygraph.state,'pending');assert.equal(results[0].providers.goodreads.state,'partial');assert.equal(results[0].formats.length,2);
+ assert.throws(()=>updateProviderResult(results,{id,revision:'old',provider:'storygraph',state:'synced'}),/changed/);
+ const [draft]=updateReadingEntry(results,{...req,revision:r.revision,queue:false});assert.equal(draft.queued,false);assert.equal(draft.providers.goodreads.state,'draft');
+});
+test('validation rejects duplicates, invalid positions, dates and unrequested empty sync',()=>{
+ const [r]=updateReadingEntry([],req);
+ assert.throws(()=>updateReadingEntry([r],{...req,id:'25e2f2d3-a662-4b0e-a28b-ca1f063e5665'}),/already has/);
+ assert.throws(()=>updateReadingEntry([r],req),/changed/);
+ assert.throws(()=>normalizeReadingEntry({...req,goodreadsRating:4.25}),/valid number/);
+ assert.throws(()=>normalizeReadingEntry({...req,finishDate:'2026-12-28'}),/precede/);
+ assert.throws(()=>normalizeReadingEntry({...req,formats:[{format:'ebook',unit:'pages',position:99,total:10}]}),/exceed/);
+ assert.throws(()=>normalizeReadingEntry({...req,formats:[{format:'ebook'},{format:'ebook'}]}),/once/);
+ assert.throws(()=>updateReadingEntry([],{id,title:'X',creator:'Y',queue:true}),/at least one/);
+});
+test('reading log is private, isolated and its endpoints route to the archive',async()=>{
+ const r=updateReadingEntry([],req)[0];const bytes=Buffer.from(JSON.stringify({records:[r]}));
+ const file={name:'reading-log.json',nodeId:'private-version',size:bytes.length,downloadBuffer:async()=>bytes};
+ const makeFolder=(name,children)=>{const n={directory:true,name,nodeId:name,children};children.forEach(c=>c.parent=n);return n};
+ const drive=new DirectMegaDrive(makeFolder('Vault',[makeFolder(MEDIA_ARCHIVE,[file])]));
+ const log=await drive.readReadingLog();assert.equal(log.records[0].title,'Example');assert.equal(log.version,'private-version');
+ assert.equal((await drive.listMediaArchive()).length,0);assert.ok(![...(await drive.index()).values()].some(x=>x.name===MEDIA_ARCHIVE||x.name===file.name));
+ const paths=[];const origin='https://app.example';const env={APP_ORIGIN:origin,STORAGE_PROVIDER:'mega-direct',MEGA_COMPUTE:{idFromName:n=>n,get:n=>({fetch:async r=>{paths.push([n,new URL(r.url).pathname]);return new Response('{}')}})}};
+ for(const path of ['log','save','result'])await worker.fetch(new Request(origin+'/api/media-archive-reading-'+path,{method:'POST'}),env);
+ assert.ok(paths.every(([scope])=>scope==='private-media-archive'));assert.equal(paths.length,3);
+});

@@ -1,4 +1,4 @@
-import {createMediaArchive} from './media-archive.js?v=32';
+import {createMediaArchive} from './media-archive.js?v=33';
 import {DemoDrive,FOLDER,isNote} from './drive.js';
 import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js?v=30';
 import {renderMarkdown} from './markdown.js';

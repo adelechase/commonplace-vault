@@ -11,8 +11,8 @@
 <link rel="icon" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./studio-style.css?v=32">
-<script type="module" src="./app.js?v=32"></script>
+<link rel="stylesheet" href="./studio-style.css?v=33">
+<script type="module" src="./app.js?v=33"></script>
 </head>
 <body>
 <header class="topbar">
@@ -96,7 +96,7 @@
     <div id="cabinet-grid" class="cabinet-grid" data-size="2"></div><div class="page-decoration sticker-note" aria-hidden="true"><svg class="mini-sticker ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M16 3Q27 3 26 14Q25 20 21 22l-1 4h-8l-1-4Q4 18 5 12Q5 3 16 3Z M12 29h8 M16 22v-7m-4-3 4 3 4-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>little things worth keeping</span></div><button id="cabinet-more" type="button" class="secondary" hidden>Load more</button>
   </section>
   <section id="media-archive-view" class="creative-view" hidden aria-labelledby="media-archive-heading">
-    <header class="archive-heading"><div class="spread-title"><h1 id="media-archive-heading">Media Archive</h1><span class="spread-subtitle">books &amp; films to remember</span></div><svg class="nav-icon menu-sticker ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M3 8h26v19H3Z M3 13h26 M9 8l3 5m6-5 3 5m5-5 3 5 M12 17l8 4-8 4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></header>
+    <header class="archive-heading"><div class="spread-title"><h1 id="media-archive-heading">Media Archive</h1><span class="spread-subtitle">books, reading &amp; films</span></div><svg class="nav-icon menu-sticker ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M3 8h26v19H3Z M3 13h26 M9 8l3 5m6-5 3 5m5-5 3 5 M12 17l8 4-8 4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></header>
     <p class="muted">Photograph a book cover, barcode, or film poster. Identification runs automatically. These images stay separate from notes, attachments, photo search, and the Index.</p>
     <div class="media-archive-capture">
       <button type="button" class="primary" id="archive-book-camera">+ Book cover</button>
@@ -106,11 +106,34 @@
       <input type="file" hidden id="archive-camera-input" accept="image/jpeg,image/png,image/webp" capture="environment">
       <input type="file" hidden id="archive-file-input" accept="image/jpeg,image/png,image/webp">
     </div>
+    <section class="reading-log" aria-labelledby="reading-log-heading">
+      <div class="reading-log-heading"><h2 id="reading-log-heading">Reading log</h2><button type="button" id="reading-log-new" class="primary">+ Reading update</button></div>
+      <p class="muted">One entry per book, even when you read and listen to different editions. Save a draft or queue an update for both reading services. Blank fields will not change existing data. Sync runs in the background; the result for each service is shown below.</p>
+      <p id="reading-log-status" class="muted" role="status" aria-live="polite"></p>
+      <div id="reading-log-entries"></div>
+    </section>
+    <h2 class="archive-captures-heading">Captured covers &amp; posters</h2>
     <p id="archive-status" role="status" aria-live="polite" class="muted"></p>
     <p id="archive-exceptions" role="status" hidden></p><button type="button" class="text-action" id="archive-refresh">Refresh status</button>
     <p class="muted archive-storygraph-info">Books are queued for Goodreads and StoryGraph after identification. Sync checks both shelves before adding anything. A book already read, an ambiguous match, or a missing match is flagged for review.</p>
     <div id="archive-entries" class="archive-entries"></div><button id="archive-more" type="button" class="secondary" hidden>Earlier captures</button>
   </section>
+  <dialog id="reading-log-dialog"><form id="reading-log-form">
+    <div class="dialog-heading"><h2>Reading update</h2><button id="reading-log-close" type="button" class="iconbtn" aria-label="Close reading update">×</button></div>
+    <label>Book title<input id="reading-title" required maxlength="240"></label>
+    <label>Author<input id="reading-creator" required maxlength="200"></label>
+    <label>ISBN (optional)<input id="reading-isbn" maxlength="20"></label>
+    <label>Reading status<select id="reading-status"><option value="">No shelf change</option><option value="to_read">Want to read</option><option value="reading">Currently reading</option><option value="read">Read</option><option value="dnf">Did not finish</option><option value="paused">Paused</option></select></label>
+    <div class="reading-two"><label>Start date<input id="reading-startDate" type="date"></label><label>Finish date<input id="reading-finishDate" type="date"></label></div>
+    <fieldset><legend>Formats &amp; progress</legend><p class="muted">Select any formats. Track each edition's position independently; do not add percentages together.</p><div class="reading-format"><label class="reading-check"><input type="checkbox" id="reading-format-print"> Print</label><div id="reading-fields-print" class="reading-format-fields" hidden><label>Edition ISBN (optional)<input id="reading-print-isbn" maxlength="20"></label><label>Progress unit<select id="reading-print-unit"><option value="percent">Percent</option><option value="pages">Pages</option></select></label><label>Position<input id="reading-print-position" type="number" min="0" step=".01"></label><label id="reading-print-total-label" hidden>Total pages<input id="reading-print-total" type="number" min="1" step="1"></label></div></div><div class="reading-format"><label class="reading-check"><input type="checkbox" id="reading-format-ebook"> Ebook</label><div id="reading-fields-ebook" class="reading-format-fields" hidden><label>Edition ISBN (optional)<input id="reading-ebook-isbn" maxlength="20"></label><label>Progress unit<select id="reading-ebook-unit"><option value="percent">Percent</option><option value="pages">Pages</option></select></label><label>Position<input id="reading-ebook-position" type="number" min="0" step=".01"></label><label id="reading-ebook-total-label" hidden>Total pages<input id="reading-ebook-total" type="number" min="1" step="1"></label></div></div><div class="reading-format"><label class="reading-check"><input type="checkbox" id="reading-format-audiobook"> Audiobook</label><div id="reading-fields-audiobook" class="reading-format-fields" hidden><label>Edition ISBN (optional)<input id="reading-audiobook-isbn" maxlength="20"></label><label>Progress unit<select id="reading-audiobook-unit"><option value="percent">Percent</option><option value="minutes">Minutes</option></select></label><label>Position<input id="reading-audiobook-position" type="number" min="0" step=".01"></label><label id="reading-audiobook-total-label" hidden>Total minutes<input id="reading-audiobook-total" type="number" min="1" step="1"></label></div></div></fieldset>
+    <div class="reading-two"><label>Rating (StoryGraph)<input type="number" id="reading-rating" min=".25" max="5" step=".25" placeholder="0.25–5"></label><label>Goodreads stars<input type="number" id="reading-goodreadsRating" min="1" max="5" step="1" placeholder="1–5"></label></div>
+    <p class="muted">Goodreads uses whole stars. Choose its rating for fractional StoryGraph ratings; an integer rating copies automatically when Goodreads is blank.</p>
+    <label>Review<textarea id="reading-review" rows="6" maxlength="12000" placeholder="Your review"></textarea></label>
+    <p class="muted">Sync submits the nonblank updates to your accounts, including publishing the review if entered. Existing read books and conflicting data may require review. Saving as a draft replaces any pending request for this entry.</p>
+    <p class="muted" id="reading-editor-status" role="status" aria-live="polite"></p>
+    <div class="dialog-actions"><button type="submit" value="draft" class="secondary">Save draft</button><button type="submit" value="sync" class="primary">Sync both</button></div>
+  </form></dialog>
+  <dialog id="reading-result-dialog"><form id="reading-result-form"><div class="dialog-heading"><h2>Sync results</h2><button type="button" id="reading-result-close" class="iconbtn" aria-label="Close sync results">×</button></div><p id="reading-result-title"></p><p class="muted">Record only verified outcomes, including any unsupported fields.</p><fieldset><legend>Goodreads</legend><label>Outcome<select id="reading-result-goodreads-state"><option value="pending">Queued for sync</option><option value="synced">Synced</option><option value="partial">Partially synced</option><option value="needs_review">Needs attention</option></select></label><label>Verified details or issue<textarea id="reading-result-goodreads-note" maxlength="1200" rows="3"></textarea></label><button type="submit" value="goodreads" class="secondary">Save Goodreads result</button></fieldset><fieldset><legend>StoryGraph</legend><label>Outcome<select id="reading-result-storygraph-state"><option value="pending">Queued for sync</option><option value="synced">Synced</option><option value="partial">Partially synced</option><option value="needs_review">Needs attention</option></select></label><label>Verified details or issue<textarea id="reading-result-storygraph-note" maxlength="1200" rows="3"></textarea></label><button type="submit" value="storygraph" class="secondary">Save StoryGraph result</button></fieldset><p id="reading-result-status" role="status" class="muted"></p></form></dialog>
   <dialog id="archive-edit-dialog"><form id="archive-edit-form">
     <div class="dialog-heading"><h2>Media details</h2><button type="button" id="archive-edit-close" aria-label="Close" class="iconbtn">×</button></div>
     <label>Title <input id="archive-edit-title" required maxlength="240"></label>

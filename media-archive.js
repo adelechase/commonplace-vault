@@ -1,3 +1,4 @@
+import {createReadingLog} from './reading-log.js?v=33';
 // Dedicated archive, deliberately independent of attachments, notes and search.
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text)node.textContent=text;return node};
@@ -10,6 +11,7 @@ export function createMediaArchive({getStore,notify}){
   const active=()=>!!getStore()&&!$('media-archive-view').hidden;
   const call=(path,body)=>getStore().call('media-archive'+path,body);
   const status=s=>$('archive-status').textContent=s;
+  const readingLog=createReadingLog({call,active,notify});
   function btn(label,fn){let b=el('button','text-action',label);b.type='button';b.onclick=fn;return b}
   function render(){
     if(!active())return;
@@ -39,7 +41,7 @@ export function createMediaArchive({getStore,notify}){
           const url=result?.[provider+'URL'];if(url){const a=el('a','text-action','Open in '+label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';row.append(a)}
           select.onchange=()=>saveStatus(f,provider,select.value,select);providers.append(row);
         }
-        info.append(providers);
+        info.append(providers);actions.append(btn('Log reading',()=>readingLog.open(d)));
       }
       actions.append(btn('Edit details',()=>edit(f,d)),...(d?.state==='review'?[btn('Retry identification',()=>retry(f))]:[]));
       const original=el('a','text-action','View photo');original.href=photo.src;original.target='_blank';original.rel='noopener noreferrer';actions.append(original);
@@ -51,6 +53,7 @@ export function createMediaArchive({getStore,notify}){
     $('archive-more').hidden=files.length<=limit;
   }
   async function refresh(){
+    if(active())readingLog.refresh();
     if(!active()||loading)return;loading=true;const token=epoch;
     if(!files.length&&!uploading)status('Opening Media Archive…');
     try{
@@ -114,6 +117,6 @@ export function createMediaArchive({getStore,notify}){
   };
   async function retry(f){try{status('Identifying photograph…');await call('-retry',{id:f.id});loaded.delete(f.id);refresh()}catch(e){status(e.message)}}
   function stop(){clearInterval(poll);poll=null}
-  function reset(){stop();epoch++;files=[];loaded.clear();limit=12;loading=false;uploading=false;editing=null;$('archive-entries').replaceChildren();if($('archive-edit-dialog').open)$('archive-edit-dialog').close()}
+  function reset(){readingLog.reset();stop();epoch++;files=[];loaded.clear();limit=12;loading=false;uploading=false;editing=null;$('archive-entries').replaceChildren();if($('archive-edit-dialog').open)$('archive-edit-dialog').close()}
   return {start(){stop();refresh();poll=setInterval(refresh,20000)},stop,reset};
 }

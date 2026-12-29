@@ -1280,3 +1280,27 @@ dialog h2{font-size:28px;line-height:1.15}
 .archive-provider-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
 .archive-provider-status select{min-height:40px;max-width:100%;font:inherit}
 .archive-provider .text-action{font-size:13px;min-height:40px}
+
+/* Reading log: a single notebook list, not another card grid. */
+.reading-log{max-width:900px;margin:24px 0 28px;border-top:1px dotted var(--journal-rule);padding-top:18px}
+.reading-log-heading{display:flex;align-items:center;gap:15px;justify-content:space-between;flex-wrap:wrap}
+.reading-log-heading h2,.archive-captures-heading{font:normal 25px var(--serif);margin:0 0 8px}
+.reading-log .muted{max-width:74ch}
+.reading-log-entry{display:flex;align-items:flex-start;gap:12px;justify-content:space-between;padding:15px 0;border-bottom:1px dotted var(--journal-rule)}
+.reading-log-entry h3{font:normal 20px var(--serif);margin:0 0 5px;overflow-wrap:anywhere}
+.reading-log-entry p{margin:5px 0;overflow-wrap:anywhere}
+.reading-results{display:flex;gap:12px;flex-wrap:wrap;font-size:13px}
+.reading-log-actions{display:flex;flex-direction:column;min-width:150px;gap:2px}
+.reading-log-actions button{min-height:44px;text-align:left}
+#reading-log-dialog,#reading-result-dialog{width:min(95vw,650px);max-height:calc(100dvh - 24px);overflow:auto;border-radius:6px}
+#reading-log-dialog form,#reading-result-dialog form{min-width:0}
+#reading-log-dialog label,#reading-result-dialog label{display:flex;flex-direction:column;gap:5px;margin:10px 0}
+#reading-log-dialog select,#reading-result-dialog select,#reading-log-dialog textarea,#reading-result-dialog textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink);font:inherit}
+#reading-log-dialog fieldset,#reading-result-dialog fieldset{margin:14px 0;padding:10px 12px;border:1px dotted var(--journal-rule);min-width:0}
+#reading-log-dialog legend,#reading-result-dialog legend{padding:0 6px;font-weight:600}
+#reading-log-dialog .reading-check{display:flex;flex-direction:row;align-items:center;gap:8px;min-height:40px}
+#reading-log-dialog .reading-check input{width:auto}
+.reading-two,.reading-format-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.reading-format-fields[hidden],#reading-log-dialog label[hidden]{display:none}
+#reading-log-dialog .dialog-actions{position:sticky;bottom:-24px;padding:10px 0;background:var(--paper);border-top:1px dotted var(--journal-rule)}
+@media(max-width:480px){.reading-log-entry{display:block}.reading-log-actions{flex-direction:row;flex-wrap:wrap}.reading-two,.reading-format-fields{grid-template-columns:1fr}#reading-log-dialog input,#reading-log-dialog select,#reading-log-dialog textarea{font-size:16px}#reading-log-dialog{padding:16px}.reading-log-heading h2{font-size:22px}}
