@@ -1004,3 +1004,18 @@ dialog h2{font-size:28px;line-height:1.15}
 .workspace-link .menu-sticker{width:29px;height:29px;flex:0 0 29px;display:block;overflow:visible;filter:none}
 .workspace-link{gap:10px}
 .mobile-nav button .menu-sticker{width:27px;height:27px;flex-basis:27px;display:block;overflow:visible;filter:none}
+
+/* Keep selected and unselected nav text on precisely the same vertical guide. */
+#sidebar .workspace-link,#sidebar .workspace-link[aria-current=page],#sidebar .workspace-link.today-nav[aria-pressed=true]{box-sizing:border-box;border:0;border-left:2px solid transparent;padding:8px 8px;gap:10px;align-items:center;justify-content:flex-start}
+#sidebar .workspace-link[aria-current=page],#sidebar .workspace-link.today-nav[aria-pressed=true]{border-left-color:var(--accent)}
+.side-actions .side-create{min-height:42px;padding:2px 0;gap:0}
+.photo-details{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;white-space:normal;overflow-wrap:anywhere;text-overflow:clip;font-size:12px;font-weight:400;line-height:1.35}
+.photo-details .photo-date,.photo-details .photo-location{display:block;max-width:100%;overflow-wrap:anywhere}
+.photo-caption.photo-details,.contact-caption.photo-details{color:#29392d;padding:7px 2px 3px}
+.excerpt-caption,.feature-photo-caption,.archive-photo-caption,.note-photo-caption{color:var(--muted);padding-top:4px}
+.feature-photo-caption{font-size:15px;color:var(--ink)}
+.archive-photo-caption{font-size:14px;color:var(--ink)}
+.note-photo-caption{margin:7px 0 5px}
+
+.project-image,.project-feature.has-image .project-image{background:var(--cream);max-height:none}
+.project-image .feature-photo-caption{color:#29392d;width:100%;max-width:100%;padding:7px 0 0;font-size:12px}

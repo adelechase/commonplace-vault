@@ -6,3 +6,6 @@ await mkdir('dist/icons',{recursive:true});await mkdir('dist/fonts',{recursive:t
 for(const path of files)await copyFile(path,'dist/'+path);
 
 await build({entryPoints:['rich-markdown.js'],bundle:true,format:'esm',platform:'browser',target:'es2022',outfile:'dist/rich-markdown.js',minify:true,legalComments:'linked'});
+
+await build({entryPoints:['photo-metadata.js'],bundle:true,format:'esm',platform:'browser',target:'es2022',outfile:'dist/photo-metadata.js',minify:true,legalComments:'linked'});
+await copyFile('node_modules/exifreader/LICENSE','dist/ExifReader-LICENSE.txt');

@@ -1,6 +1,7 @@
 // Presentation: content from the authenticated vault, never sample artwork or external URLs.
 import {previewKind,fileType} from './attachments.js';
 import {relativeDate,noteProperties} from './today.js';
+import {makePhotoCaption} from './photo-metadata.js';
 export const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
 const button=(cls,fn)=>{const b=el('button',cls);b.type='button';b.onclick=fn;return b};
@@ -11,7 +12,7 @@ const newer=(a,b)=>(b.modifiedTime||'').localeCompare(a.modifiedTime||'')||a.nam
 // Avoid multiple near-limit original downloads as background thumbnails.
 // The surrounding clickable row still opens the original on demand.
 export const autoPhotoPreview=f=>!Number.isFinite(Number(f.size))||Number(f.size)<=8*1024*1024;
-const cover=(f,url)=>{if(!autoPhotoPreview(f))return el('span','media-fallback','Open full-size photograph');const img=el('img','creative-cover');img.alt=f.name;img.loading='lazy';img.decoding='async';img.src=url(f.id);img.addEventListener('error',()=>{img.replaceWith(el('span','media-fallback','Preview unavailable'))},{once:true});return img};
+const cover=(f,url)=>{if(!autoPhotoPreview(f))return el('span','media-fallback','Open full-size photograph');const img=el('img','creative-cover');img.alt='Photograph';img.loading='lazy';img.decoding='async';img.src=url(f.id);img.addEventListener('error',()=>{img.replaceWith(el('span','media-fallback','Preview unavailable'))},{once:true});return img};
 function line(title,detail,fn,cls=''){
   const b=button('creative-line '+cls,fn),content=el('span','line-copy');content.append(el('strong','',title));if(detail)content.append(el('small','',detail));b.append(content);return b;
 }
@@ -45,7 +46,7 @@ function addExcerpt(node,id,preview,media,url,{allowPhoto=false}={}){
   if(!preview)return;
   preview(id,node,result=>{
     if(result.text)node.append(el('span','note-excerpt',result.text));
-    if(allowPhoto){const pic=exactPicture(media,result.cover);if(pic){const mat=el('span','excerpt-photo');mat.append(cover(pic,url));node.append(mat)}}
+    if(allowPhoto){const pic=exactPicture(media,result.cover);if(pic){const mat=el('span','excerpt-photo');mat.append(cover(pic,url));node.append(mat,makePhotoCaption(pic,url(pic.id),'excerpt-caption'))}}
   });
 }
 export function renderStudioWeek(container,today){
@@ -74,12 +75,12 @@ export function renderStudio({data,media,mediaLoaded,loading,indexReady,collecti
       for(const b of index.querySelectorAll('[data-project]'))b.setAttribute('aria-pressed',String(b.dataset.project===r?.id));
       if(r){
         const main=button('project-feature',()=>onNote(r.id));const picture=exactPicture(media,r.cover);
-        if(picture){main.classList.add('has-image');const frame=el('span','project-image');frame.append(cover(picture,url));main.append(frame)}
+        if(picture){main.classList.add('has-image');const frame=el('span','project-image');frame.append(cover(picture,url),makePhotoCaption(picture,url(picture.id),'feature-photo-caption'));main.append(frame)}
         const copy=el('span','feature-copy');copy.append(el('span','feature-label','In progress'),el('strong','feature-title',r.title));
         if(r.targetDate)copy.append(el('span','feature-meta','Target '+relativeDate(r.targetDate,today)));
         const excerpt=el('span','feature-excerpt');copy.append(excerpt);addExcerpt(excerpt,r.id,preview,media,url,{allowPhoto:!picture});copy.append(el('span','feature-open','Open project'));main.append(copy);projects.append(main);
       }else if(visuals.length){
-        const f=visuals[0],main=button('project-feature has-image',()=>onMedia(f)),frame=el('span','project-image');frame.append(cover(f,url));const copy=el('span','feature-copy');copy.append(el('span','feature-label','Latest photograph'),el('strong','feature-title',f.name),el('span','feature-open','Open photograph'));main.append(frame,copy);projects.append(main);
+        const f=visuals[0],main=button('project-feature has-image',()=>onMedia(f)),frame=el('span','project-image');frame.append(cover(f,url),makePhotoCaption(f,url(f.id),'feature-photo-caption'));const copy=el('span','feature-copy');copy.append(el('span','feature-label','Latest photograph'),el('span','feature-open','Open photograph'));main.append(frame,copy);projects.append(main);
       }else if(data?.recent?.length){
         const r=data.recent[0],main=button('project-feature',()=>onNote(r.id)),copy=el('span','feature-copy');copy.append(el('span','feature-label','Recent note'),el('strong','feature-title',r.title));const excerpt=el('span','feature-excerpt');copy.append(excerpt);addExcerpt(excerpt,r.id,preview,media,url,{allowPhoto:true});copy.append(el('span','feature-open','Open note'));main.append(copy);projects.append(main);
       }else{
@@ -95,7 +96,7 @@ export function renderStudio({data,media,mediaLoaded,loading,indexReady,collecti
   }
   const photoKey=JSON.stringify([visuals.map(f=>[f.id,f.name,f.modifiedTime]),mediaLoaded]);
   if(photos.dataset.key!==photoKey){photos.dataset.key=photoKey;photos.replaceChildren();
-    if(visuals.length){for(const f of visuals){const b=button('studio-photo',()=>onMedia(f));b.append(cover(f,url),el('span','photo-caption',f.name));photos.append(b)}}
+    if(visuals.length){for(const f of visuals){const b=button('studio-photo',()=>onMedia(f));b.append(cover(f,url),makePhotoCaption(f,url(f.id),'photo-caption'));photos.append(b)}}
     else empty(photos,mediaLoaded?'No photographs saved yet.':'Loading photographs…');
   }
   for(const node of [recent,tasks,deadlines])node.replaceChildren();
@@ -123,7 +124,7 @@ export function renderCabinet({notes,media,filter,query,sort,limit,ready,mediaLo
     const rest=layout==='gallery'?shown.filter(f=>!photoItems.includes(f)):shown;
     if(photoItems.length){
       const grid=el('div','contact-grid');
-      for(const f of photoItems){const b=button('cabinet-item contact-item',()=>onMedia(f));b.append(cover(f,url),el('span','contact-caption',f.displayName));grid.append(b)}
+      for(const f of photoItems){const b=button('cabinet-item contact-item',()=>onMedia(f));b.append(cover(f,url),makePhotoCaption(f,url(f.id),'contact-caption'));grid.append(b)}
       container.append(grid);
     }
     if(rest.length){
@@ -131,9 +132,12 @@ export function renderCabinet({notes,media,filter,query,sort,limit,ready,mediaLo
       for(const f of rest){
         const b=button('cabinet-item archive-file',()=>f.category==='note'?onNote(f.id):onMedia(f));
         if(f.category==='photo'&&previewKind(f.name)==='image')b.append(cover(f,url));else b.append(el('span','file-type',labels[f.category]||'File'));
-        const copy=el('span','archive-file-copy');copy.append(el('strong','',f.displayName));const folder=(f.path||'').replace(/(?:\/|\s\/\s)[^/]*$/,'').trim();
-        if(folder&&folder!==f.displayName&&folder!==f.name)copy.append(el('small','file-location',folder));
-        b.append(copy,el('time','archive-file-date',dayLabel(f.modifiedTime)));list.append(b);
+        const copy=el('span','archive-file-copy');
+        if(f.category==='photo'){copy.append(makePhotoCaption(f,url(f.id),'archive-photo-caption'));b.append(copy);}
+        else{copy.append(el('strong','',f.displayName));const folder=(f.path||'').replace(/(?:\/|\s\/\s)[^/]*$/,'').trim();
+          if(folder&&folder!==f.displayName&&folder!==f.name)copy.append(el('small','file-location',folder));
+          b.append(copy,el('time','archive-file-date',dayLabel(f.modifiedTime)));}
+        list.append(b);
       }
       container.append(list);
     }

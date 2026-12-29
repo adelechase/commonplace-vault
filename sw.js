@@ -1,6 +1,6 @@
 // Cache only a fixed list of public app-shell assets, never Drive requests or notes.
-const CACHE='commonplace-shell-persistent-mega-journal-v13';
-const SHELL=['./','./index.html','./styles.css','./studio-style.css','./studio.js','./fonts/fraunces.woff','./fonts/dm-sans.woff','./fonts/dm-sans-bold.woff','./app.js','./capture.js','./today.js','./attachments.js','./attachment-ui.js','./drive.js','./markdown.js','./rich-markdown.js','./rich-editor.js','./session-drive.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png'];
+const CACHE='commonplace-shell-persistent-mega-journal-v14';
+const SHELL=['./','./index.html','./styles.css','./studio-style.css','./studio.js','./photo-metadata.js','./fonts/fraunces.woff','./fonts/dm-sans.woff','./fonts/dm-sans-bold.woff','./app.js','./capture.js','./today.js','./attachments.js','./attachment-ui.js','./drive.js','./markdown.js','./rich-markdown.js','./rich-editor.js','./session-drive.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('commonplace-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

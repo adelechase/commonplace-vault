@@ -7,6 +7,7 @@ import {candidates,summarize,dashboard,renderToday,dateString} from './today.js'
 import {createAttachmentUI} from './attachment-ui.js';
 import {fileType,previewKind,attachmentLink,validName,MAX_ATTACHMENT,formatSize} from './attachments.js';
 import {renderStudio,renderCabinet,renderJournal,noteExcerpt} from './studio.js';
+import {makePhotoCaption,resetPhotoMetadata} from './photo-metadata.js';
 
 const $=id=>document.getElementById(id);
 const state={store:null,entries:new Map(),folder:null,note:null,saving:false,loading:false,mode:'read',demo:false,serial:0};
@@ -143,6 +144,7 @@ function savedAttachment(f){
   mediaRevision++;mediaList=[f,...mediaList.filter(x=>x.id!==f.id)];renderCreative();
 }
 function resetCreative(){
+  resetPhotoMetadata();
   mediaRevision=0;mediaList=[];mediaLoaded=false;mediaPartial=false;mediaPromise=null;mediaError='';cabinetFilter='all';cabinetLimit=18;cabinetLayout='gallery';cabinetSize='2';journalLimit=12;clearExcerpts();delete $('studio-projects').dataset.selected;$('cabinet-grid-view').setAttribute('aria-pressed','true');$('cabinet-list-view').setAttribute('aria-pressed','false');$('cabinet-size').value='2';$('cabinet-size').disabled=false;
   for(const id of ['studio-projects','studio-project-index','studio-media','studio-recent','studio-tasks','studio-deadlines','cabinet-grid','journal-entries','editor-siblings']){$(id).replaceChildren();delete $(id).dataset.key;}
 }
@@ -314,9 +316,9 @@ function drawPreview(){
       detail.remove();
       if(['image','video','audio'].includes(kind)){
         const media=document.createElement(kind==='image'?'img':kind);
-        if(kind==='image'){media.alt=file.name;media.loading='lazy'}else{media.controls=true;media.preload='metadata';if(kind==='video')media.playsInline=true}
+        if(kind==='image'){media.alt=label&&!/^\d+(?:x\d+)?$/.test(label)?label:'Photograph';media.loading='lazy';if(!label||/^\d+(?:x\d+)?$/.test(label))title.remove();}else{media.controls=true;media.preload='metadata';if(kind==='video')media.playsInline=true}
         media.addEventListener('error',()=>{detail.textContent='Preview unavailable. Download the original.';box.append(detail)},{once:true});
-        media.src=href;box.append(media);
+        media.src=href;box.append(media);if(kind==='image')box.append(makePhotoCaption(file,href,'note-photo-caption'));
       }
       const actions=document.createElement('span');actions.className='note-attachment-actions';
       if(kind==='pdf'){const open=document.createElement('a');open.href=href;open.target='_blank';open.rel='noopener noreferrer';open.textContent='Open PDF';actions.append(open)}
