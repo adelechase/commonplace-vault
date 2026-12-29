@@ -53,3 +53,57 @@ export function buildCapture(input,now=new Date()){
   if(input.type==='memory')body+=details+'\n\n## Why I want to remember it\n\n\n## Related notes / source\n';
   return {name:base+' — '+date+' '+time+'.md',body:'---\n'+yaml+'\n---\n'+body};
 }
+
+// New notes within the three project folders open with a useful editable structure.
+// The templates remain ordinary Markdown with Obsidian-compatible Properties.
+export function projectKind(entries,id,root){
+  const category=entries.get(id);
+  const parent=entries.get(category?.parents?.[0]);
+  if(!parent?.parents?.includes(root)||!(/^(05 )?Projects$/i.test(parent.name)))return '';
+  return ['Pottery','Writing','Other'].includes(category.name)?category.name:'';
+}
+export function buildProjectTemplate(kind,title,now=new Date()){
+  const clean=cleanLine(title)||'Untitled project',date=localDate(now);
+  const props={type:'project',schema_version:1,title:clean,created:date,updated:date,status:'active',privacy:'personal',tags:[],project_type:kind.toLowerCase(),target_date:''};
+  const content={
+    Pottery:'## Photo\n\nAdd or take a photograph with the attachment button.\n\n## Clay type\n\n\n## Glaze information\n\n- Glaze name / combination:\n- Application notes:\n\n## Project notes\n\n\n## Next steps\n\n- [ ] ',
+    Writing:'## Premise / idea\n\n\n## Draft\n\n\n## Notes and references\n\n\n## Revision questions\n\n\n## Next steps\n\n- [ ] ',
+    Other:'## Overview\n\n\n## Goal / finished outcome\n\n\n## References and attachments\n\n\n## Notes and decisions\n\n\n## Next steps\n\n- [ ] '
+  }[kind];
+  if(!content)throw Error('Choose a project folder.');
+  const yaml=Object.entries(props).map(([key,value])=>key+': '+(typeof value==='number'?value:scalar(value))).join('\n');
+  return '---\n'+yaml+'\n---\n# '+clean+'\n\n'+content+'\n';
+}
+
+// A draft is local until Save; preserve content and template frontmatter.
+export function buildNoteDraft(titleInput,rawBody,kind=''){
+  const title=String(titleInput??'').trim().replace(/\.md$/i,'').trim();
+  if(!title||title.length>175||title.startsWith('.')||/[\\/\u0000-\u001f\u007f]/.test(title))throw Error('Enter a valid note title before saving.');
+  const name=title+'.md';
+  // Preserve the user's body edits and any project frontmatter; add exactly one title.
+  const raw=String(rawBody??'');
+  const front=raw.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  let prefix='',content=raw;
+  if(front){
+    let props=front[1];
+    if(kind){if(/^title:/m.test(props))props=props.replace(/^title:.*$/m,()=> 'title: '+JSON.stringify(title));else props+='\ntitle: '+JSON.stringify(title);}
+    prefix='---\n'+props+'\n---\n';content=raw.slice(front[0].length);
+  }
+  const cleanTitle=title.replace(/([\\#*_\[\]`<>])/g,'\\$1');
+  const heading='# '+cleanTitle;
+  // A user may have already started the draft with exactly its title in Markdown.
+  if(content.trimStart().split(/\r?\n/)[0]===heading)content=content.trimStart().slice(heading.length).replace(/^\s*\n/,'');
+  const body=prefix+heading+'\n\n'+content.replace(/^(?:[ \t]*\r?\n)+/,'');
+  return {name,body};
+}
+// A missing or ambiguous write response requires exact folder/name/body verification.
+export async function recoverPendingNote(store,parent,pending,expected,listing=null){
+  if(!store.folder)throw Error('Check the destination folder before retrying.');
+  const entries=listing??await store.folder(parent);
+  const found=entries.filter(f=>f.name===pending.name&&f.mimeType!=='application/vnd.google-apps.folder');
+  if(found.length>1)throw Error('More than one matching note exists. Review the folder before retrying.');
+  if(!found.length)return null;
+  const saved=await store.read(found[0].id);
+  if(saved.body!==pending.body||saved.body!==expected.body||saved.file.name!==expected.name)throw Error('A previous save already created a note. Review it before creating another copy.');
+  return found[0];
+}

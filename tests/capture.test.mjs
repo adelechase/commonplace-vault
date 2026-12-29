@@ -43,3 +43,36 @@ test('folder resolves only unique direct-root writable folders',async()=>{
   await assert.rejects(d.create(target.id,t.name,false,t.body),/exists/);
   assert.equal(captureFolder(entries,d.root,'constructor',true),null);
 });
+
+import {buildNoteDraft,projectKind,buildProjectTemplate,recoverPendingNote} from '../capture.js';
+test('project types require a direct project subfolder, and templates contain the approved fields',async()=>{
+ const d=new DemoDrive(),list=await d.index(),root=d.root;
+ const projects={id:'p',name:'05 Projects',mimeType:FOLDER,parents:[root]};
+ list.set('p',projects);
+ for(const name of ['Pottery','Writing','Other']){list.set(name,{id:name,name,mimeType:FOLDER,parents:['p']});assert.equal(projectKind(list,name,root),name)}
+ assert.equal(projectKind(list,'p',root),'');
+ const pottery=buildProjectTemplate('Pottery','Vessel',now);
+ for(const field of ['## Photo','## Clay type','## Glaze information'])assert(pottery.includes(field));
+ assert(!/firing temperature/i.test(pottery));
+ assert.match(buildProjectTemplate('Writing','Story',now),/## Premise \/ idea[\s\S]*## Revision questions/);
+ assert.match(buildProjectTemplate('Other','Idea',now),/## Goal \/ finished outcome[\s\S]*## Notes and decisions/);
+});
+test('new draft saves title-only, embeds, and template metadata without duplicate title',()=>{
+ assert.deepEqual(buildNoteDraft('New note',''),{name:'New note.md',body:'# New note\n\n'});
+ assert.equal(buildNoteDraft('New note','# New note\n\nWords.').body,'# New note\n\nWords.');
+ assert.throws(()=>buildNoteDraft('bad/name',''),/valid note title/);
+ const body=buildNoteDraft('Blue vessel','---\ntype: "project"\ntitle: ""\n---\n## Photo\n\n![[10 Attachments/blue.png]]\n\n## Clay type\n', 'Pottery').body;
+ assert.match(body,/title: "Blue vessel"\n---\n# Blue vessel\n\n## Photo/);
+ assert(body.includes('![[10 Attachments/blue.png]]'));
+ assert.equal((body.match(/^# Blue vessel$/gm)||[]).length,1);
+});
+test('uncertain create verifies exact same saved note; never overwrites a mismatching note',async()=>{
+ const drive=new DemoDrive(),note=buildNoteDraft('Draft test','words'),parent=drive.root;
+ drive.folder=async id=>[...(await drive.index()).values()].filter(f=>f.parents?.includes(id));
+ assert.equal(await recoverPendingNote(drive,parent,note,note),null);
+ const saved=await drive.create(parent,note.name,false,note.body);
+ assert.equal((await recoverPendingNote(drive,parent,note,note)).id,saved.id);
+ await assert.rejects(recoverPendingNote(drive,parent,note,{...note,body:'changed'}),/previous save/);
+ await assert.rejects(recoverPendingNote(drive,parent,note,note,[saved,{...saved,id:'dup'}]),/More than one/);
+ await assert.rejects(drive.create(parent,note.name,false,note.body),/exists/);
+});

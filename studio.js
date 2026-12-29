@@ -45,10 +45,22 @@ function addExcerpt(node,id,preview,media,url,{allowPhoto=false}={}){
   if(!preview)return;
   preview(id,node,result=>{
     if(result.text)node.append(el('span','note-excerpt',result.text));
-    if(allowPhoto){const pic=exactPicture(media,result.cover);if(pic)node.append(cover(pic,url))}
+    if(allowPhoto){const pic=exactPicture(media,result.cover);if(pic){const mat=el('span','excerpt-photo');mat.append(cover(pic,url));node.append(mat)}}
   });
 }
+export function renderStudioWeek(container,today){
+  if(!container || !/^\d{4}-\d{2}-\d{2}$/.test(today||'') || container.dataset.today===today)return;
+  const date=new Date(today+'T12:00:00Z');if(Number.isNaN(+date))return;
+  const monday=new Date(date);monday.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7);
+  container.dataset.today=today;container.replaceChildren();
+  for(let i=0;i<7;i++){const d=new Date(monday);d.setUTCDate(monday.getUTCDate()+i);const iso=d.toISOString().slice(0,10);
+    const cell=el('span','week-day');cell.append(el('span','week-name',d.toLocaleDateString(undefined,{weekday:'short',timeZone:'UTC'})),el('span','week-number',String(d.getUTCDate())));
+    if(iso===today){cell.setAttribute('aria-current','date');cell.classList.add('week-current')}
+    cell.setAttribute('aria-label',d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'}));container.append(cell);
+  }
+}
 export function renderStudio({data,media,mediaLoaded,loading,indexReady,collections,onNote,onFolder,onMedia,url,today,onUpload,onCapture,preview}){
+  renderStudioWeek($('studio-week'),today);
   const projects=$('studio-projects'),index=$('studio-project-index'),recent=$('studio-recent'),photos=$('studio-media'),tasks=$('studio-tasks'),deadlines=$('studio-deadlines');
   const active=(data?.activeProjects||[]).slice().sort((a,b)=>String(b.modifiedTime||'').localeCompare(String(a.modifiedTime||''))||a.title.localeCompare(b.title));
   const visuals=media.filter(f=>previewKind(f.name)==='image').slice().sort(newer).slice(0,5);
@@ -56,6 +68,7 @@ export function renderStudio({data,media,mediaLoaded,loading,indexReady,collecti
   if(projects.dataset.key!==key){
     projects.dataset.key=key;index.replaceChildren();
     const chosen=active.find(r=>r.id===projects.dataset.selected)||active[0];
+    $('studio-feature-heading').textContent=chosen?'Current project':visuals.length?'Latest photograph':data?.recent?.length?'Recent note':'Studio notes';
     function draw(r){
       projects.replaceChildren();projects.dataset.selected=r?.id||'';
       for(const b of index.querySelectorAll('[data-project]'))b.setAttribute('aria-pressed',String(b.dataset.project===r?.id));
@@ -70,14 +83,14 @@ export function renderStudio({data,media,mediaLoaded,loading,indexReady,collecti
       }else if(data?.recent?.length){
         const r=data.recent[0],main=button('project-feature',()=>onNote(r.id)),copy=el('span','feature-copy');copy.append(el('span','feature-label','Recent note'),el('strong','feature-title',r.title));const excerpt=el('span','feature-excerpt');copy.append(excerpt);addExcerpt(excerpt,r.id,preview,media,url,{allowPhoto:true});copy.append(el('span','feature-open','Open note'));main.append(copy);projects.append(main);
       }else{
-        const block=el('div','studio-empty');block.append(el('h2','','Start with what you have'),el('p','creative-empty',loading?'Loading your projects…':'Add a photograph, or open a folder to begin.'));const b=button('text-action',onUpload);b.textContent='Add media';block.append(b);projects.append(block);
+        const block=el('div','studio-empty');block.append(el('h2','','Start with what you have'),el('p','creative-empty',loading?'Loading your projects…':'Add a photograph, or open a folder to begin.'));const b=button('primary attachment-button',onUpload);b.setAttribute('aria-label','Add media');b.title='Add media';b.innerHTML='<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 12 6-6a4 4 0 0 1 5.7 5.7L11 20a5 5 0 0 1-7-7l9-9M7.5 15.5a1.9 1.9 0 0 0 2.7 2.7l7-7"/></svg>';block.append(b);projects.append(block);
       }
     }
     for(const [i,r] of active.slice(0,12).entries()){
       const b=button('project-index-row',()=>{draw(r);if(matchMedia('(max-width:740px)').matches)projects.scrollIntoView({block:'start'})});b.dataset.project=r.id;b.append(el('span','index-number',String(i+1).padStart(2,'0')),el('span','index-title',r.title));index.append(b);
     }
     if(!active.length)empty(index,loading?'Loading projects…':'No active projects.');
-    if(collections.length){const dirs=el('div','index-folders');for(const f of collections.filter(f=>!active.length||!/^\d*\s*Projects$/i.test(f.name))){const b=button('folder-index-row',()=>onFolder(f.id));b.textContent=f.name.replace(/^\d{2}\s+/,'');dirs.append(b)}index.append(dirs)}
+    if(collections.length){const dirs=el('div','index-folders');for(const f of collections.filter(f=>!active.length||!/^\d*\s*Projects$/i.test(f.name))){const b=button('folder-index-row',()=>onFolder(f.id));b.innerHTML='<svg class="folder-sticker" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M3 11V7q0-2 2-2h8l3 4h11q2 0 2 2v14q0 2-2 2H5q-2 0-2-2Z" fill="#c6b4e3" stroke="#f6e2bd" stroke-width="1.5" stroke-linejoin="round"/><path d="M3 13h26v12q0 2-2 2H5q-2 0-2-2Z" fill="#a9c8d7" stroke="#344b3f" stroke-width="1.2" stroke-linejoin="round"/><rect x="11" y="17" width="10" height="5" rx="1.4" fill="#f9de74"/><path d="M13 19.5h6" stroke="#344b3f" stroke-width="1.1" stroke-linecap="round"/></svg>';b.append(el('span','',f.name.replace(/^\d{2}\s+/,'')));dirs.append(b)}index.append(dirs)}
     draw(chosen);
   }
   const photoKey=JSON.stringify([visuals.map(f=>[f.id,f.name,f.modifiedTime]),mediaLoaded]);
@@ -91,6 +104,7 @@ export function renderStudio({data,media,mediaLoaded,loading,indexReady,collecti
   else{empty(recent,loading?'Loading notes…':'No recent captures.');const b=button('text-action',onCapture);b.textContent='New capture';recent.append(b)}
   if(data?.tasks.length){for(const r of data.tasks.slice(0,4))tasks.append(line(r.title,r.due?'Due '+relativeDate(r.due,today):'',()=>onNote(r.id)))}
   else empty(tasks,loading?'Loading tasks…':'No open tasks in scanned notes.');
+  $('studio-upcoming').hidden=!data?.dueEntries.length;
   if(data?.dueEntries.length)for(const r of data.dueEntries.slice(0,3)){
     const b=button('deadline-line',()=>onNote(r.id));b.append(el('span','deadline-stamp',relativeDate(r.deadline,today)),el('span','',r.title));if(r.deadline<today)b.classList.add('overdue');deadlines.append(b);
   }

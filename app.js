@@ -2,16 +2,16 @@ import {DemoDrive,FOLDER,isNote} from './drive.js';
 import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js';
 import {renderMarkdown} from './markdown.js';
 import {createRichEditor} from './rich-editor.js';
-import {buildCapture,captureFolder,TYPES} from './capture.js';
+import {buildCapture,captureFolder,TYPES,projectKind,buildProjectTemplate,buildNoteDraft,recoverPendingNote} from './capture.js';
 import {candidates,summarize,dashboard,renderToday,dateString} from './today.js';
 import {createAttachmentUI} from './attachment-ui.js';
-import {fileType,previewKind,attachmentLink} from './attachments.js';
+import {fileType,previewKind,attachmentLink,validName,MAX_ATTACHMENT,formatSize} from './attachments.js';
 import {renderStudio,renderCabinet,renderJournal,noteExcerpt} from './studio.js';
 
 const $=id=>document.getElementById(id);
 const state={store:null,entries:new Map(),folder:null,note:null,saving:false,loading:false,mode:'read',demo:false,serial:0};
 const source=$('source');
-const dirty=()=>!!state.note && source.value!==state.note.body;
+const dirty=()=>!!state.note && (source.value!==state.note.body||(state.note.draft&&!!$('draft-title').value.trim()));
 const allowDiscard=()=>!dirty() || confirm('Discard unsaved changes to this note?');
 const rich=createRichEditor({onChange:text=>{source.value=text;controls()},onAtom:previewEditorAttachment});
 function previewEditorAttachment(node,raw){
@@ -35,6 +35,15 @@ let toastTimer, sessionLost=false;
 let indexReady=false,indexPromise=null,folderReady=new Set(),folderPending=new Map(),localRevision=0,localChanges=new Map();
 let mediaRevision=0,mediaList=[],mediaLoaded=false,mediaPartial=false,mediaPromise=null,mediaError='',cabinetFilter='all',cabinetLimit=18,cabinetLayout='gallery',cabinetSize='2',journalLimit=12;
 const views=['welcome','studio-view','today-view','cabinet-view','journal-view','editor'];
+let studioStickerIndex=0;
+function rotateStudioSticker(){
+  const items=[...document.querySelectorAll('#studio-sticker-rotation .studio-sticker-item')];
+  if(!items.length||$('studio-view').hidden||!matchMedia('(max-width:740px)').matches||document.visibilityState==='hidden')return;
+  studioStickerIndex=(studioStickerIndex+1)%items.length;
+  items.forEach((el,index)=>el.classList.toggle('is-current',index===studioStickerIndex));
+}
+setInterval(rotateStudioSticker,8000);
+
 const summaryCache=new Map();
 // Excerpts are fetched only for visible project/journal entries, at most two at a time.
 // Keep short rendered excerpts in memory only; never persist note bodies or previews.
@@ -75,9 +84,21 @@ function pumpExcerpts(){
 }
 function toast(s,error=false){$('toast').textContent=s;$('toast').classList.toggle('error',error);$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,error?8500:4200)}
 function busy(flag){state.loading=flag;controls()}
+function leadingHeading(text){
+  const body=String(text||'').replace(/^\uFEFF/,'').replace(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/,'').trimStart();
+  return /^#(?:[ \t]+)\S/.test(body);
+}
+function updateNoteHeading(){
+  const draft=!!state.note?.draft;
+  $('draft-title').hidden=!draft;
+  $('draft-title').readOnly=state.saving||state.loading;
+  $('note-title').hidden=draft||(!!state.note&&state.mode!=='markdown'&&leadingHeading(source.value));
+  $('note-title').parentElement.classList.toggle('single-title',!draft&&$('note-title').hidden);
+}
 function controls(){
   const active=!!state.store;
-  for(const id of ['new-folder','new-note','refresh','search','capture','capture-welcome','today-nav','today-welcome','today-capture','studio-nav','cabinet-nav','journal-nav','global-search','mobile-studio','mobile-journal','mobile-capture','mobile-cabinet','mobile-search','studio-capture','studio-today-link','studio-upload','studio-projects-link','studio-library-link','studio-all-notes','journal-new','editor-new','mobile-refresh']) $(id).disabled=!active||state.loading||state.saving;
+  updateNoteHeading();
+  for(const id of ['new-folder','new-note','new-project','refresh','search','capture','capture-welcome','today-nav','today-welcome','today-capture','studio-nav','cabinet-nav','journal-nav','global-search','mobile-studio','mobile-journal','mobile-today','mobile-cabinet','mobile-search','studio-capture','studio-today-link','studio-upload','studio-projects-link','studio-library-link','studio-all-notes','journal-new','editor-new','mobile-refresh']) $(id).disabled=!active||state.loading||state.saving;
   $('attachments-nav').disabled=!active||state.demo||state.loading||state.saving||sessionLost;
   $('cabinet-upload').disabled=$('attachments-nav').disabled;$('studio-upload').disabled=$('attachments-nav').disabled;
   $('mobile-nav').hidden=!active;
@@ -93,7 +114,7 @@ function controls(){
   $('save').textContent=state.saving?'Saving…':'Save note';
   source.readOnly=state.saving||state.loading||state.note?.file.capabilities?.canEdit===false;
   rich.setReadOnly(source.readOnly||!state.note);
-  $('save-state').textContent=dirty()?'Unsaved changes':state.note?(state.demo?'Sample · memory only':'Saved to '+(state.provider||'Google Drive')):'';
+  $('save-state').textContent=dirty()?'Unsaved changes':state.note?.draft?'New note · not yet saved':state.note?(state.demo?'Sample · memory only':'Saved to '+(state.provider||'Google Drive')):'';
   $('disconnect').hidden=!active;
   $('connect').hidden=active&&!state.demo&&!sessionLost;
   $('connect-welcome').hidden=active&&!state.demo&&!sessionLost;
@@ -104,7 +125,7 @@ function setView(id){
   if(id!=='editor')rich.clear();
   for(const v of views)$(v).hidden=v!==id;
   const selected=id==='editor'?'journal-view':id;
-  for(const [v,nav] of [['studio-view','studio-nav'],['today-view','today-nav'],['cabinet-view','cabinet-nav'],['journal-view','journal-nav'],['studio-view','mobile-studio'],['cabinet-view','mobile-cabinet'],['journal-view','mobile-journal']]){
+  for(const [v,nav] of [['studio-view','studio-nav'],['today-view','today-nav'],['cabinet-view','cabinet-nav'],['journal-view','journal-nav'],['studio-view','mobile-studio'],['today-view','mobile-today'],['cabinet-view','mobile-cabinet'],['journal-view','mobile-journal']]){
     if(v===selected)$(nav).setAttribute('aria-current','page');else $(nav).removeAttribute('aria-current');
   }
   $('main').focus({preventScroll:true});controls();
@@ -152,7 +173,7 @@ function renderCreative(){
   if(!state.store||sessionLost)return;
   const active=todayState?.records||[],data=dashboard(active,dateString());
   if(!$('studio-view').hidden){
-    const collections=['05 Projects','09 Collections','07 Media','Projects','Media'].map(n=>namedRoot([n])).filter(Boolean).slice(0,4);
+    const projectRoot=namedRoot(['05 Projects','Projects']);const projectFolders=projectRoot?['Pottery','Writing','Other'].map(n=>children(projectRoot.id).find(f=>f.mimeType===FOLDER&&f.name===n)).filter(Boolean):[];const collections=[...projectFolders,...['05 Projects','09 Collections','07 Media','Projects','Media'].map(n=>namedRoot([n])).filter(Boolean).filter(f=>f.id!==projectRoot?.id)].slice(0,6);
     renderStudio({data,media:mediaList,mediaLoaded:mediaLoaded||!!mediaError,loading:!todayState?.files||todayState.running,indexReady,collections,onNote:id=>openNote(id),onFolder:openCollection,onMedia:openMedia,url:mediaURL,today:dateString(),onUpload:()=>state.store?.attachments?attachmentUI.open():toast('Attach files after connecting Drive.'),onCapture:captureDialog,preview:notePreview});
     if(mediaError&&!mediaList.length){$('studio-media').textContent='Attachments could not load. Refresh to try again.';delete $('studio-media').dataset.key}
   }
@@ -190,7 +211,7 @@ function path(id){
   return names.join(' / ');
 }
 function itemBtn(cls,symbol,title,current,fn){
-  const b=document.createElement('button');b.type='button';b.className=cls+(current?' selected':'');const icon=document.createElement('span');icon.textContent=symbol;icon.setAttribute('aria-hidden','true');const text=document.createElement('span');text.textContent=title;b.append(icon,text);b.onclick=fn;return b;
+  const b=document.createElement('button');b.type='button';b.className=cls+(current?' selected':'');const icon=document.createElement('span');if(symbol==='▱'||symbol==='⌂'){icon.innerHTML='<svg class="folder-sticker" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M3 11V7q0-2 2-2h8l3 4h11q2 0 2 2v14q0 2-2 2H5q-2 0-2-2Z" fill="#c6b4e3" stroke="#f6e2bd" stroke-width="1.5" stroke-linejoin="round"/><path d="M3 13h26v12q0 2-2 2H5q-2 0-2-2Z" fill="#a9c8d7" stroke="#344b3f" stroke-width="1.2" stroke-linejoin="round"/><rect x="11" y="17" width="10" height="5" rx="1.4" fill="#f9de74"/><path d="M13 19.5h6" stroke="#344b3f" stroke-width="1.1" stroke-linecap="round"/></svg>';}else icon.textContent=symbol;icon.setAttribute('aria-hidden','true');const text=document.createElement('span');text.textContent=title;b.append(icon,text);b.onclick=fn;return b;
 }
 const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'});
 const children=id=>[...state.entries.values()].filter(f=>f.parents?.includes(id)).sort(byName);
@@ -213,6 +234,7 @@ function nav(){
   const tree=$('folder-nav'),files=$('file-list');tree.replaceChildren();files.replaceChildren();if(!state.store)return;
   const root=state.entries.get(state.store.root);
   if(!root)return;
+  const kind=projectKind(state.entries,state.folder,state.store.root);$('new-project').hidden=!kind;$('new-project').textContent=kind?'+ New '+kind.toLowerCase()+' project':'+ New project';
   const up=state.entries.get(state.folder)?.parents?.[0];
   const rootB=itemBtn('tree-btn','⌂',root.name,state.folder===root.id,()=>goFolder(root.id));tree.append(rootB);
   if(up&&state.folder!==root.id){tree.append(itemBtn('tree-btn','↑','Up one level',false,()=>goFolder(up)))}
@@ -273,6 +295,7 @@ function loadFolder(id){
 function showMode(mode){
   state.mode=mode;$('read-tab').setAttribute('aria-pressed',String(mode==='read'));$('edit-tab').setAttribute('aria-pressed',String(mode==='edit'));$('markdown-tab').setAttribute('aria-pressed',String(mode==='markdown'));source.hidden=mode!=='markdown';$('rich-edit-view').hidden=mode!=='edit';$('preview').hidden=mode!=='read';
   if(mode==='read'){rich.clear();drawPreview()}else if(mode==='markdown'){rich.clear()}else if(mode==='edit'){rich.load(source.value);rich.setReadOnly(source.readOnly||!state.note)}
+  updateNoteHeading();
 }
 function attachmentReference(dest){return !!fileType(dest)&&(/^10 Attachments\//i.test(dest)||!dest.includes('/'))}
 function drawPreview(){
@@ -307,10 +330,8 @@ function drawPreview(){
     // Replace just the selected line's marker; preserve line endings.
     const rows=source.value.split('\n');rows[idx]=rows[idx].replace(/^(\s*(?:[-*+]|\d+[.)])\s+\[)[ xX](\])/,(_,a,b)=>a+(checked?'x':' ')+b);source.value=rows.join('\n');controls();
   },embed);
-  // The note title is already visible in the editor header. Avoid repeating an
-  // identical leading Markdown heading in Read mode; preserve the source.
-  const preview=$('preview'),first=[...preview.children].find(n=>!n.classList.contains('property-list'));
-  if(first?.tagName==='H1'&&first.textContent.trim()===$('note-title').textContent.trim())first.hidden=true;
+  // A leading heading is displayed once in the content, not duplicated in the header.
+  const preview=$('preview');
   // Consecutive standalone image embeds form a responsive photo spread.
   const nodes=[...preview.children];let group=[];
   const flush=()=>{if(group.length>1){const grid=document.createElement('div');grid.className='note-photo-spread';group[0].before(grid);for(const n of group)grid.append(n)}group=[]};
@@ -322,9 +343,14 @@ function drawPreview(){
 async function attachToCurrentNote(file){
   if(!state.note||source.readOnly){toast('File uploaded to 10 Attachments. Open a writable note to attach it.',true);return}
   const wasDirty=dirty(),link='!'+attachmentLink(file.path);
-  if(!source.value.split(/\r?\n/).includes(link))source.value+=(source.value.endsWith('\n')?'\n':'\n\n')+link+'\n';
+  if(!source.value.split(/\r?\n/).includes(link)){
+    const photoPlaceholder='Add or take a photograph with the attachment button.';
+    if(previewKind(file.name)==='image'&&projectKind(state.entries,state.note.file.parents?.[0],state.store.root)==='Pottery'&&source.value.includes(photoPlaceholder))source.value=source.value.replace(photoPlaceholder,link);
+    else source.value+=(source.value.endsWith('\n')?'\n':'\n\n')+link+'\n';
+  }
   controls();
-  if(!wasDirty){const saved=await saveNote();showMode('read');if(saved)toast('Attachment saved in this note.');else toast('File uploaded; note was not saved. Your attachment link is in the draft.',true)}
+  if(state.note.draft){showMode('edit');toast('Attachment added to your draft. Save the note when ready.');}
+  else if(!wasDirty){const saved=await saveNote();showMode('read');if(saved)toast('Attachment saved in this note.');else toast('File uploaded; note was not saved. Your attachment link is in the draft.',true)}
   else{showMode('read');toast('Attachment added to your unsaved draft. Select Save note to keep your changes.')}
 }
 function followLink(dest){
@@ -337,9 +363,9 @@ function followLink(dest){
 function openSidebar(){$('sidebar').classList.add('open');$('browse-toggle').setAttribute('aria-expanded','true')}
 function closeSidebar(){$('sidebar').classList.remove('open');$('browse-toggle').setAttribute('aria-expanded','false')}
 function presentNote(note,mode='read'){
-  state.note=note;source.value=note.body;state.entries.set(note.file.id,note.file);
+  state.note=note;source.value=note.body;if(!note.draft)state.entries.set(note.file.id,note.file);$('draft-title').value='';
   state.folder=note.file.parents?.[0]||state.store.root;
-  $('breadcrumbs').textContent=state.entries.get(state.store.root).name+' / '+(path(state.folder)?path(state.folder)+' / ':'')+note.file.name;
+  $('breadcrumbs').textContent=state.entries.get(state.store.root).name+(path(state.folder)?' / '+path(state.folder):'');
   $('note-title').textContent=note.file.name.replace(/\.md$/i,'');
   setView('editor');showMode(mode);nav();closeSidebar();$('main').focus({preventScroll:true});
 }
@@ -422,8 +448,38 @@ $('demo').onclick=async()=>{if(!allowDiscard())return;busy(true);try{await activ
 $('browse-toggle').onclick=()=>{if($('sidebar').classList.contains('open'))closeSidebar();else openSidebar()};
 $('search').oninput=nav;$('refresh').onclick=refresh;
 $('read-tab').onclick=()=>showMode('read');$('edit-tab').onclick=()=>{showMode('edit');focusEditor()};$('markdown-tab').onclick=()=>{showMode('markdown');focusEditor()};source.oninput=controls;
+$('draft-title').oninput=controls;
+$('draft-title').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();showMode('edit');focusEditor()}};
 $('save').onclick=()=>saveNote();
+async function saveDraftNote(){
+  const draft=state.note;
+  if(!draft?.draft||state.loading||state.saving)return false;
+  let finalized;
+  try{finalized=buildNoteDraft($('draft-title').value,source.value,draft.kind);}
+  catch(error){toast(error.message+' Your draft is intact.',true);$('draft-title').focus();return false;}
+  const {name,body}=finalized,parent=draft.file.parents[0];
+  state.saving=true;controls();
+  try{
+    let file;
+    if(draft.pending){
+      file=await recoverPendingNote(state.store,parent,draft.pending,{name,body});
+      if(!file)draft.pending=null;
+    }
+    if(!file){
+      draft.pending={name,body};
+      try{file=await state.store.create(parent,name,false,body)}
+      catch(error){if(!error.uncertain)draft.pending=null;throw error}
+    }
+    recordLocal(file);
+    const mode=state.mode;
+    presentNote({file,body},mode);
+    toast(state.demo?'Saved in sample memory.':'Note saved to '+(state.provider||'your vault')+'.');
+    return true;
+  }catch(error){toast(error.message+' Your draft is intact.',true);return false}
+  finally{state.saving=false;controls()}
+}
 async function saveNote(){
+  if(state.note?.draft)return saveDraftNote();
   if(!dirty())return true;
   if(state.saving||state.loading||source.readOnly)return false;
   state.saving=true;controls();const body=source.value;
@@ -440,47 +496,50 @@ async function saveNote(){
     toast(e.message,true);return false
   }finally{state.saving=false;controls()}
 }
-let createFolder=false;
-function createDialog(folder){createFolder=folder;$('create-heading').textContent=folder?'New folder':'New note';$('create-name').value='';$('create-location').textContent='Location: '+(path(state.folder)||state.entries.get(state.store.root).name);$('create-dialog').showModal();$('create-name').focus()}
-$('new-note').onclick=()=>createDialog(false);$('new-folder').onclick=()=>createDialog(true);
+function startNoteDraft(parent=state.folder){
+  if(!state.store||state.saving||state.loading||!allowDiscard())return;
+  const folder=state.entries.get(parent);
+  if(!folder||folder.capabilities?.canEdit===false){toast('Choose a writable folder.',true);return;}
+  const kind=projectKind(state.entries,parent,state.store.root);
+  // New notes exist only as a draft until Save. No placeholders in the real vault.
+  const placeholder='Commonplace draft title';
+  const body=kind?buildProjectTemplate(kind,placeholder).replace('# '+placeholder+'\n\n','').replace('title: "'+placeholder+'"','title: ""'):'';
+  const file={id:'draft-'+crypto.randomUUID(),name:'Untitled note.md',parents:[parent],mimeType:'text/markdown',capabilities:{canEdit:true}};
+  presentNote({file,body,draft:true,kind,pending:null},'edit');
+  window.scrollTo({top:0,behavior:'auto'});$('draft-title').focus({preventScroll:true});
+}
+function createDialog(folder){
+  if(!folder){startNoteDraft();return;}
+  $('create-heading').textContent='New folder';$('create-template').hidden=true;
+  $('create-name').value='';$('create-location').textContent='Location: '+(path(state.folder)||state.entries.get(state.store.root).name);
+  $('create-dialog').showModal();$('create-name').focus();
+}
+$('new-note').onclick=()=>startNoteDraft();$('new-project').onclick=()=>startNoteDraft();$('new-folder').onclick=()=>createDialog(true);
 $('create-form').onsubmit=async e=>{
   e.preventDefault();if(state.loading||state.saving)return;
-  let name=$('create-name').value.trim();if(!name||name.startsWith('.')||/[\\/\u0000-\u001f]/.test(name)){toast('Enter a visible name without slashes or control characters.',true);return}
-  if(!createFolder&&!/\.md$/i.test(name))name+='.md';
-  if(!createFolder&&!allowDiscard())return;
-  const folder=createFolder,parent=state.folder;
-  const initialBody=folder?undefined:'# '+name.replace(/\.md$/i,'')+'\n';
-  $('create-submit').disabled=true;busy(true);
+  const name=$('create-name').value.trim();
+  if(!name||name.startsWith('.')||/[\\/\u0000-\u001f]/.test(name)){toast('Enter a visible folder name without slashes or control characters.',true);return}
+  const parent=state.folder;$('create-submit').disabled=true;busy(true);
   try{
     let file;
-    try{file=await state.store.create(parent,name,folder,initialBody)}
+    try{file=await state.store.create(parent,name,true)}
     catch(error){
       if(!error.uncertain||!state.store.folder)throw error;
-      // The create may have committed before the response was lost. Check
-      // the destination without repeating a write that could create a duplicate.
       const entries=await state.store.folder(parent).catch(()=>[]);
-      const matches=entries.filter(item=>item.parents?.includes(parent)&&item.name===name&&
-        (folder?item.mimeType===FOLDER:isNote(item)));
-      if(matches.length!==1)throw Error('Creation could not be confirmed. Refresh the folder before retrying.');
+      const matches=entries.filter(item=>item.parents?.includes(parent)&&item.name===name&&item.mimeType===FOLDER);
+      if(matches.length!==1)throw Error('Folder creation could not be confirmed. Refresh before retrying.');
       file=matches[0];
-      recordLocal(file);$('create-dialog').close();nav();
-      if(folder){busy(false);await goFolder(file.id);return}
-      const note=await state.store.read(file.id);
-      presentNote(note,'edit');focusEditor();toast('Opened the note found in the vault.');return;
     }
-    recordLocal(file);$('create-dialog').close();
-    if(folder){nav();busy(false);await goFolder(file.id);toast('Folder created.');return}
-    presentNote({file,body:initialBody},'edit');focusEditor();toast('Note created.');
-  }catch(e){toast(e.message,true)}finally{$('create-submit').disabled=false;busy(false)}
-
+    recordLocal(file);$('create-dialog').close();nav();busy(false);goFolder(file.id);toast('Folder created.');
+  }catch(error){toast(error.message,true)}finally{$('create-submit').disabled=false;busy(false)}
 };
 function captureDirty(){
-  return $('capture-dialog').open&&['capture-title','capture-details','capture-tags','capture-date'].some(id=>$(id).value.trim());
+  return $('capture-dialog').open&&(captureFiles.length>0||['capture-title','capture-details','capture-tags','capture-date'].some(id=>$(id).value.trim()));
 }
 function captureClose(){
   if(state.saving||state.loading)return;
   if(captureDirty()&&!confirm('Discard this unsaved capture?'))return;
-  $('capture-dialog').close();$('capture-form').reset();controls();
+  $('capture-dialog').close();$('capture-form').reset();resetCaptureFiles();controls();
 }
 function captureTypeChanged(){
   const type=$('capture-type').value,config=TYPES[type];
@@ -496,10 +555,55 @@ function captureTypeChanged(){
   $('capture-error').hidden=true;
 }
 let captureDraftTime=null;
+let captureFiles=[];
+let capturePendingCreate=null;
+function resetCaptureFiles(){captureFiles=[];capturePendingCreate=null;$('capture-file-list').replaceChildren();$('capture-file-error').hidden=true;}
+function renderCaptureFiles(){
+  const list=$('capture-file-list');list.replaceChildren();
+  for(const item of captureFiles){
+    const row=document.createElement('li'),desc=document.createElement('span'),remove=document.createElement('button');
+    desc.textContent=item.name+' · '+formatSize(item.file.size)+(item.saved?' · uploaded':item.uncertain?' · check upload status':'');
+    remove.type='button';remove.className='iconbtn';remove.textContent='×';remove.setAttribute('aria-label','Remove '+item.name);
+    remove.onclick=()=>{if(state.saving)return;if(item.saved&&!confirm('Remove this link from the draft? The uploaded file will remain in Attachments.'))return;captureFiles=captureFiles.filter(f=>f!==item);renderCaptureFiles();controls()};row.append(desc,remove);list.append(row);
+  }
+}
+function queueCaptureFiles(input){
+  const rejected=[];
+  for(const file of input.files||[]){
+    if(!validName(file.name)||file.size>MAX_ATTACHMENT||file.size===0){rejected.push(file.name);continue}
+    if(captureFiles.some(f=>f.file.name===file.name&&f.file.size===file.size&&f.file.lastModified===file.lastModified))continue;
+    captureFiles.push({file,name:file.name,saved:null});
+  }
+  input.value='';$('capture-file-error').hidden=!rejected.length;
+  $('capture-file-error').textContent=rejected.length?'Unsupported, empty or over 25 MB: '+rejected.join(', '):'';
+  renderCaptureFiles();controls();
+}
+$('capture-files').onchange=e=>queueCaptureFiles(e.target);
+$('capture-camera').onchange=e=>queueCaptureFiles(e.target);
+async function captureAttachmentLinks(){
+  if(!captureFiles.length)return [];
+  const store=state.store;
+  if(!store?.uploadAttachment)throw Error('Attachments are unavailable.');
+  const listing=await store.attachments(),names=new Set(listing.files.map(f=>f.name.toLowerCase()));
+  for(const item of captureFiles){
+    if(item.saved)continue;
+    if(item.uncertain)throw Error('Upload status for '+item.name+' is uncertain. Check Attachments before removing or selecting that file again.');
+    let name=item.name,attempt=0;
+    while(names.has(name.toLowerCase())){
+      const pos=item.name.lastIndexOf('.');
+      name=item.name.slice(0,Math.min(pos,145))+'-'+crypto.randomUUID().slice(0,8)+item.name.slice(pos);if(++attempt>5)throw Error('Could not choose a unique attachment filename.');
+    }
+    item.name=name;try{item.saved=await store.uploadAttachment(name,item.file)}catch(error){if(/could not be confirmed|uncertain|connection|reach/i.test(error.message)||error.uncertain)item.uncertain=true;throw error;}names.add(name.toLowerCase());savedAttachment(item.saved);
+  }
+  return captureFiles.map(f=>'!'+attachmentLink(f.saved.path));
+}
+
 function captureDialog(){
   if(!state.store||state.loading||state.saving)return;
-  captureDraftTime=new Date();$('capture-form').reset();$('capture-options')?.removeAttribute('open');
-  $('capture-error').hidden=true;captureTypeChanged();$('capture-dialog').showModal();
+  captureDraftTime=new Date();$('capture-form').reset();resetCaptureFiles();$('capture-options')?.removeAttribute('open');
+  $('capture-error').hidden=true;captureTypeChanged();
+  const canAttach=!!state.store?.uploadAttachment&&!state.demo;$('capture-files').disabled=!canAttach;$('capture-camera').disabled=!canAttach;
+  $('capture-dialog').showModal();
   $('capture-title').focus();controls();
 }
 $('capture').onclick=captureDialog;$('capture-welcome').onclick=captureDialog;
@@ -514,18 +618,31 @@ $('capture-form').onsubmit=async e=>{
   if(!folder){err.textContent='The destination folder is unavailable. Refresh the vault and try again.';err.hidden=false;return}
   const draft={type,title:$('capture-title').value,details:$('capture-details').value,date:$('capture-date').value,tags:$('capture-tags').value,privacy:$('capture-privacy').value};
   let note;
+  if(captureFiles.length&&!draft.details.trim())draft.details=draft.title.trim()||captureFiles[0].name.replace(/\.[^.]+$/,'');
   try{note=buildCapture(draft,captureDraftTime??new Date())}catch(error){err.textContent=error.message;err.hidden=false;return}
   state.saving=true;controls();const fields=[...$('capture-form').querySelectorAll('input,textarea,select,button')];fields.forEach(f=>f.disabled=true);
   $('capture-submit').textContent='Saving…';
   let file;
   try{
-    // Send metadata and complete note in one Drive create, not create then edit.
-    file=await state.store.create(folder.id,note.name,false,note.body);
-    recordLocal(file);$('capture-dialog').close();$('capture-form').reset();
+    const links=await captureAttachmentLinks();
+    if(links.length)note.body=note.body.trimEnd()+'\n\n## Attachments\n\n'+links.join('\n\n')+'\n';
+    if(capturePendingCreate){
+      // An uncertain prior create may have succeeded. Verify exact name and body first.
+      if(!state.store.folder)throw Error('Check the destination folder before retrying the capture.');
+      const entries=await state.store.folder(capturePendingCreate.parent);
+      file=await recoverPendingNote(state.store,capturePendingCreate.parent,capturePendingCreate,note,entries);
+      if(!file)capturePendingCreate=null;
+    }
+    if(!file){
+      capturePendingCreate={parent:folder.id,name:note.name,body:note.body};
+      try{file=await state.store.create(folder.id,note.name,false,note.body)}
+      catch(error){if(!error.uncertain)capturePendingCreate=null;throw error;}
+    }
+    recordLocal(file);$('capture-dialog').close();$('capture-form').reset();resetCaptureFiles();
     nav();toast(state.demo?'Capture saved in sample memory.':'Capture saved to '+folder.name+'.');
   }catch(error){
     err.textContent=error.message+' Your capture has not been cleared. If the connection failed, check the destination folder before retrying.';err.hidden=false;
-  }finally{state.saving=false;fields.forEach(f=>f.disabled=false);$('capture-submit').textContent='Save capture';controls()}
+  }finally{state.saving=false;fields.forEach(f=>f.disabled=false);if(state.demo){$('capture-files').disabled=true;$('capture-camera').disabled=true;}$('capture-submit').textContent='Save capture';renderCaptureFiles();controls()}
   // Preserve any existing editor draft, otherwise open the new note.
   if(file&&!dirty()){state.note=null;await openNote(file.id)}
 };
@@ -599,7 +716,7 @@ $('global-search').onclick=()=>showCabinet(true);$('mobile-search').onclick=$('g
 $('journal-nav').onclick=showJournal;$('mobile-journal').onclick=showJournal;
 $('studio-today-link').onclick=()=>showToday();$('studio-library-link').onclick=()=>showCabinet();$('studio-all-notes').onclick=()=>showCabinet(false,'note');
 $('studio-projects-link').onclick=()=>{const root=namedRoot(['05 Projects','Projects']);if(root)openCollection(root.id);else showCabinet(false,'note')};
-$('studio-upload').onclick=()=>attachmentUI.open();$('studio-capture').onclick=captureDialog;$('mobile-capture').onclick=captureDialog;
+$('studio-upload').onclick=()=>attachmentUI.open();$('studio-capture').onclick=captureDialog;
 $('cabinet-upload').onclick=()=>attachmentUI.open();
 $('cabinet-search').oninput=()=>{cabinetLimit=18;renderCreative()};
 $('cabinet-sort').onchange=()=>{cabinetLimit=18;renderCreative()};
@@ -612,10 +729,10 @@ $('cabinet-list-view').onclick=()=>setCabinetLayout('list');
 $('cabinet-size').oninput=()=>{cabinetSize=$('cabinet-size').value;renderCreative()};
 $('journal-more').onclick=()=>{journalLimit+=12;renderCreative()};
 for(const b of $('cabinet-filters').querySelectorAll('button'))b.onclick=()=>{cabinetFilter=b.dataset.filter;cabinetLimit=18;markFilter();renderCreative()};
-$('journal-new').onclick=()=>{const root=journalRoot();if(root){goFolder(root.id);createDialog(false)}};
-$('editor-new').onclick=()=>createDialog(false);
+$('journal-new').onclick=()=>{const root=journalRoot();if(root)startNoteDraft(root.id)};
+$('editor-new').onclick=()=>startNoteDraft(state.note?.file.parents?.[0]||state.folder);
 $('mobile-settings').onclick=connectionDialog;$('mobile-refresh').onclick=refresh;
-$('today-nav').onclick=()=>showToday();$('today-welcome').onclick=()=>showToday();
+$('today-nav').onclick=()=>showToday();$('mobile-today').onclick=$('today-nav').onclick;$('today-welcome').onclick=()=>showToday();
 $('today-more').onclick=scanToday;
 $('today-capture').onclick=captureDialog;
 

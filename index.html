@@ -16,12 +16,12 @@
 </head>
 <body>
 <header class="topbar">
-  <button class="secondary mobile-only folders-toggle" id="browse-toggle" aria-label="Browse notes" aria-expanded="false"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7l2 3h9v10H3z"/></svg> Folders</button>
+  <button class="secondary mobile-only folders-toggle" id="browse-toggle" aria-label="Browse notes" aria-expanded="false"><svg class="folder-sticker" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M3 11V7q0-2 2-2h8l3 4h11q2 0 2 2v14q0 2-2 2H5q-2 0-2-2Z" fill="#c6b4e3" stroke="#f6e2bd" stroke-width="1.5" stroke-linejoin="round"/><path d="M3 13h26v12q0 2-2 2H5q-2 0-2-2Z" fill="#a9c8d7" stroke="#344b3f" stroke-width="1.2" stroke-linejoin="round"/><rect x="11" y="17" width="10" height="5" rx="1.4" fill="#f9de74"/><path d="M13 19.5h6" stroke="#344b3f" stroke-width="1.1" stroke-linecap="round"/></svg> Folders</button>
   <a href="./" id="brand-home" class="brand" aria-label="Commonplace home">commonplace<span>.</span></a>
   <button id="global-search" type="button" class="global-search" disabled>⌕ &nbsp; Search your vault</button>
   <span class="connection" id="connection">Not connected</span>
-  <button id="capture" type="button" class="primary capture-top" title="Quick Capture" aria-label="Quick Capture" disabled><span aria-hidden="true">＋</span><span class="capture-label">Capture</span></button>
-  <button id="attachments-nav" type="button" class="iconbtn attachments-nav" aria-label="Attachments" title="Attachments" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="7" height="7"/><rect x="13" y="5" width="7" height="7"/><path d="M4 15h7v5H4zm9 0h7v5h-7z"/></svg></button>
+  <button id="capture" type="button" class="primary capture-top" title="Quick Capture" aria-label="Quick Capture" disabled><span class="plus-glyph" aria-hidden="true">+</span></button>
+  <button id="attachments-nav" type="button" class="iconbtn attachments-nav" aria-label="Attachments" title="Attachments" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 12 6-6a4 4 0 0 1 5.7 5.7L11 20a5 5 0 0 1-7-7l9-9M7.5 15.5a1.9 1.9 0 0 0 2.7 2.7l7-7"/></svg></button>
   <button class="iconbtn" id="refresh" aria-label="Refresh vault" title="Refresh vault" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/></svg></button>
   <button class="iconbtn" id="settings" aria-label="Connection settings" title="Connection settings"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2m10-10 2-2"/></svg></button>
 </header>
@@ -29,14 +29,14 @@
 <aside id="sidebar" aria-label="Vault navigation">
   <nav class="workspace-nav" aria-label="Workspace">
 
-    <button id="studio-nav" class="workspace-link" type="button" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v10H6v-9M10 20v-6h4v6"/></svg> Studio</button>
+    <button id="studio-nav" class="workspace-link" type="button" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5h8l-1 4.2c3.7 2.2 5.5 5.1 4.5 8.7-.8 3-3.2 4.1-7.5 4.1s-6.7-1.1-7.5-4.1C3.5 12.8 5.3 9.9 9 7.7L8 3.5z"/><path d="M7 14c2 1 3 1 5 0s3-1 5 0M9 7.7h6"/></svg> Studio</button>
     <button id="today-nav" class="workspace-link today-nav" type="button" aria-pressed="false" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M8 3v4m8-4v4M8 14h3m3 0h2m-8 3h3"/></svg> Today</button>
-    <button id="journal-nav" class="workspace-link" type="button" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5zM9 4v16M12 8h4m-4 4h4"/></svg> Journal</button>
-    <button id="cabinet-nav" class="workspace-link" type="button" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="7" height="7"/><rect x="13" y="5" width="7" height="7"/><path d="M4 15h7v5H4zm9 0h7v5h-7z"/></svg> Library</button>
+    <button id="journal-nav" class="workspace-link" type="button" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5c-2.3-2.2-6-2-9-1v15c3-1 6.7-1.2 9 1 2.3-2.2 6-2 9-1v-15c-3-1-6.7-1.2-9 1zM12 6v14M6 9l3-.3M6 13l3-.3M15 9l3 .3M15 13l3 .3"/></svg> Journal</button>
+    <button id="cabinet-nav" class="workspace-link" type="button" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h12v4H3zM6 9h14v5H6zM3 14h14v5H3zM6 7h6M9 11.5h8M6 16.5h8"/></svg> Library</button>
   </nav>
   <div class="side-heading"><span class="eyebrow">Folders</span><div class="side-actions"><button class="iconbtn" id="new-folder" title="New folder" aria-label="New folder" disabled>＋▱</button><button class="iconbtn" id="new-note" title="New note" aria-label="New note" disabled>＋</button></div></div>
   <div class="search"><label class="sr" for="search">Search notes by title</label><span aria-hidden="true">⌕</span><input id="search" placeholder="Find a note…" type="search" autocomplete="off" disabled></div>
-  <div id="folder-nav"></div>
+  <div id="folder-nav"></div><button id="new-project" type="button" class="primary new-project-button" hidden>+ New project</button>
   <div id="file-list" class="file-list" aria-label="Files"></div>
   <div class="side-footer"><span class="status-dot"></span><span id="vault-summary">Connect a vault to begin</span><button id="mobile-refresh" aria-label="Refresh vault" class="iconbtn mobile-only"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/></svg></button><button id="mobile-settings" aria-label="Connection settings" class="iconbtn mobile-only"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2m10-10 2-2"/></svg></button></div>
 </aside>
@@ -47,54 +47,56 @@
       <p class="eyebrow">COMMONPLACE</p>
       <h1>Open your vault</h1>
       <p class="intro">Sign in to browse and edit your Obsidian vault.</p>
-      <div class="welcome-actions"><button id="today-welcome" class="secondary" hidden>Today</button><button id="capture-welcome" class="primary" hidden>Quick Capture</button><button id="connect-welcome" class="primary">Sign in with Google</button><button id="demo" class="secondary">Explore sample vault</button></div>
+      <div class="welcome-actions"><button id="today-welcome" class="secondary" hidden>Today</button><button id="capture-welcome" class="primary plus-button" aria-label="Quick Capture" title="Quick Capture" hidden><span class="plus-glyph" aria-hidden="true">+</span></button><button id="connect-welcome" class="primary">Sign in with Google</button><button id="demo" class="secondary">Explore sample vault</button></div>
       <p class="fineprint">Stay signed in on this device. Your notes load from cloud storage on demand.</p>
     </div>
   </section>
   <section id="studio-view" class="creative-view" hidden aria-labelledby="studio-heading">
-    <header class="archive-heading"><h1 id="studio-heading">Studio</h1><time class="archive-date" id="studio-date"></time><button type="button" class="secondary" id="studio-capture">New capture</button></header>
+    <header class="archive-heading"><div class="spread-title"><h1 id="studio-heading">Studio</h1><span class="spread-subtitle">a little space to make things.</span></div><svg class="journal-sticker sticker-vase" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path fill="#f6e2bd" d="M17 33 27 22 25 11 70 9 74 24 87 39 91 61 82 82 62 92 34 91 14 79 8 60z"/><path d="M34 17q16 3 30-1l-5 19q23 13 22 29-1 20-31 21T19 64q-1-18 21-29z" fill="#d68b73" stroke="#293931" stroke-width="2.6" stroke-linejoin="round"/><ellipse cx="49" cy="17" rx="15.5" ry="4.5" fill="#b9695a" stroke="#293931" stroke-width="2.4"/><path d="M23 52q13-10 25 2t29-1M22 63q13-10 25 2t29-1" fill="none" stroke="#f9e3ba" stroke-width="3" stroke-linecap="round"/><g fill="#f9e3ba"><circle cx="36" cy="76" r="2"/><circle cx="48" cy="78" r="2"/><circle cx="61" cy="75" r="2"/></g><path d="m79 16 2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#f1c56f" stroke="#293931" stroke-width="1.2"/></svg><time class="archive-date" id="studio-date"></time><button type="button" class="primary plus-button" id="studio-capture" aria-label="Quick Capture" title="Quick Capture"><span class="plus-glyph" aria-hidden="true">+</span></button></header>
     <p id="studio-status" class="muted studio-status" role="status" aria-live="polite"></p>
-    <div class="studio-workspace">
-      <section class="studio-work" aria-label="Current project">
+    <div class="studio-spread"><div class="studio-page studio-page-left">
+      <section class="studio-work" aria-labelledby="studio-feature-heading">
+        <div class="archive-section-heading studio-feature-heading"><h2 id="studio-feature-heading">Current project</h2></div>
         <div id="studio-projects" class="project-stage"></div>
+      </section>
+      <section class="studio-contact-sheet" aria-label="Recent photographs">
+        <div class="archive-section-heading"><h2>Recent photographs</h2><span class="section-actions"><button type="button" class="primary attachment-button" id="studio-upload" title="Add media" aria-label="Add media"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 12 6-6a4 4 0 0 1 5.7 5.7L11 20a5 5 0 0 1-7-7l9-9M7.5 15.5a1.9 1.9 0 0 0 2.7 2.7l7-7"/></svg></button><button type="button" class="text-action" id="studio-library-link">Library</button></span></div>
+        <div id="studio-media" class="studio-media"></div>
+      </section>
+    </div><div class="studio-page studio-page-right">
+      <section class="studio-agenda" aria-label="Today overview">
+        <div class="archive-section-heading"><h2>Today</h2><button type="button" class="text-action" id="studio-today-link">Open agenda</button></div>
+        <div class="week-ribbon" id="studio-week" aria-label="Current week"></div>
+        <div id="studio-tasks"></div><section class="studio-upcoming" aria-labelledby="studio-upcoming-heading" id="studio-upcoming" hidden><div class="archive-section-heading"><h2 id="studio-upcoming-heading">Coming up</h2></div><div id="studio-deadlines"></div></section>
       </section>
       <section class="studio-index" aria-label="Project index">
         <div class="archive-section-heading"><h2>Projects</h2><button type="button" class="text-action" id="studio-projects-link">Browse</button></div>
         <div id="studio-project-index"></div>
       </section>
-    </div>
-    <section class="studio-contact-sheet" aria-label="Recent photographs">
-      <div class="archive-section-heading"><h2>Recent photographs</h2><span class="section-actions"><button type="button" class="text-action" id="studio-upload">Add media</button><button type="button" class="text-action" id="studio-library-link">Library</button></span></div>
-      <div id="studio-media" class="studio-media"></div>
-    </section>
-    <div class="studio-ledger">
-      <section>
+      <section class="studio-notes">
         <div class="archive-section-heading"><h2>Recent notes</h2><button type="button" class="text-action" id="studio-all-notes">All notes</button></div>
         <div id="studio-recent"></div>
       </section>
-      <section class="studio-agenda" aria-label="Today overview">
-        <div class="archive-section-heading"><h2>Today</h2><button type="button" class="text-action" id="studio-today-link">Open agenda</button></div>
-        <div id="studio-tasks"></div><div id="studio-deadlines"></div>
-      </section>
-    </div>
+      <div class="studio-sticker-rotation" id="studio-sticker-rotation" aria-hidden="true"><div class="page-decoration studio-sticker-item is-current"><svg class="journal-sticker sticker-star" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path fill="#f6e2bd" d="M47 6 63 34 94 40 72 64 78 94 50 78 22 93 27 64 5 40 37 34z"/><path d="m49 16 12 25 27 4-19 19 4 22-23-13-22 12 4-23L14 45l27-4z" fill="#edc36f" stroke="#394a40" stroke-width="2.5" stroke-linejoin="round"/><path d="M39 53v4m21-4v4m-19 7q8 7 16-1" fill="none" stroke="#394a40" stroke-width="2.2" stroke-linecap="round"/></svg><span>make room for ideas.</span></div><div class="page-decoration sticker-note studio-sticker-item"><svg viewBox="0 0 64 64" aria-hidden="true" class="mini-sticker"><path d="M15 13 25 5 42 5 53 15 57 30 47 44 43 58 21 58 17 44 7 30Z" fill="#f6e2bd"/><path d="M32 10a17 17 0 0 0-12 29q4 4 4 10h16q0-6 4-10A17 17 0 0 0 32 10Z" fill="#f9de74" stroke="#344b3f" stroke-width="2"/><path d="m26 50 12 0m-10 4h8M26 28l6 6 6-6M32 34v13" stroke="#344b3f" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M12 12 7 7m45 5 5-5M32 1v4" stroke="#b3d3b5" stroke-width="2" stroke-linecap="round"/></svg><span>keep the good bits</span></div><div class="page-decoration sticker-note studio-sticker-item"><svg viewBox="0 0 64 64" aria-hidden="true" class="mini-sticker"><path d="M20 4h24l8 9-2 31-18 17-18-17-2-28z" fill="#f6e2bd"/><path d="M23 8h18v34L32 55l-9-13Z" fill="#c6b4e3" stroke="#344b3f" stroke-width="2" stroke-linejoin="round"/><path d="M23 8h18v8H23Z" fill="#a9c8d7" stroke="#344b3f" stroke-width="2"/><path d="M23 42h18L32 55Z" fill="#f9de74" stroke="#344b3f" stroke-width="2"/><path d="m29 49 3 6 3-6M29 18v23m7-23v23" fill="none" stroke="#344b3f" stroke-width="1.5" stroke-linecap="round"/></svg><span>one thing at a time</span></div></div>
+    </div></div>
   </section>
   <section id="cabinet-view" class="creative-view" hidden aria-labelledby="cabinet-heading">
-    <header class="archive-heading"><h1 id="cabinet-heading">Library</h1><button id="cabinet-upload" type="button" class="primary">Add media</button></header>
+    <header class="archive-heading"><div class="spread-title"><h1 id="cabinet-heading">Library</h1><span class="spread-subtitle">collected &amp; kept</span></div><svg class="journal-sticker sticker-books" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path fill="#f6e2bd" d="m12 33 11-17 59 2 10 17-8 16 9 13-10 20-68-2L5 68l8-16-6-10z"/><g stroke="#36483c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 58 66-4 2 21-65 4-5-5z" fill="#9bbfa8"/><path d="m21 63 58-4-2 12-56 4" fill="#f8e7c7"/><path d="m14 38 64 2-2 18-61-1z" fill="#d4afde"/><path d="m18 43 55 2-1 9-54-1" fill="#f8e7c7"/><path d="m27 24 47-1 8 14-58-1z" fill="#e5a17e"/><path d="m30 27 42-1 3 7-48-1" fill="#f8e7c7"/><path d="m50 42-1 24 5-4 5 4 1-23" fill="#eec76e"/></g></svg><button id="cabinet-upload" type="button" class="primary attachment-button" title="Add media" aria-label="Add media"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 12 6-6a4 4 0 0 1 5.7 5.7L11 20a5 5 0 0 1-7-7l9-9M7.5 15.5a1.9 1.9 0 0 0 2.7 2.7l7-7"/></svg></button></header>
     <div class="cabinet-tools"><label class="cabinet-search"><span aria-hidden="true">⌕</span><input id="cabinet-search" type="search" placeholder="Find files" aria-label="Search your collection"></label><select id="cabinet-sort" aria-label="Sort library"><option value="recent">Recent</option><option value="name">Title A–Z</option></select></div>
     <div class="cabinet-filters" id="cabinet-filters" role="group" aria-label="Filter library">
       <button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="photo" aria-pressed="false">Photos</button><button type="button" data-filter="note" aria-pressed="false">Notes</button><button type="button" data-filter="pdf" aria-pressed="false">PDFs</button><button type="button" data-filter="video" aria-pressed="false">Video</button><button type="button" data-filter="audio" aria-pressed="false">Audio</button><button type="button" data-filter="ebook" aria-pressed="false">Ebooks</button>
     </div>
     <div class="cabinet-display-tools"><p id="cabinet-status" class="muted" role="status"></p><div class="view-choices" role="group" aria-label="Library layout"><button id="cabinet-grid-view" type="button" aria-pressed="true">Gallery</button><button id="cabinet-list-view" type="button" aria-pressed="false">List</button></div><label class="thumbnail-control" for="cabinet-size">Size <input type="range" min="1" max="3" value="2" step="1" id="cabinet-size" aria-label="Thumbnail size"></label></div>
-    <div id="cabinet-grid" class="cabinet-grid" data-size="2"></div><button id="cabinet-more" type="button" class="secondary" hidden>Load more</button>
+    <div id="cabinet-grid" class="cabinet-grid" data-size="2"></div><div class="page-decoration sticker-note" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true" class="mini-sticker"><path d="M15 13 25 5 42 5 53 15 57 30 47 44 43 58 21 58 17 44 7 30Z" fill="#f6e2bd"/><path d="M32 10a17 17 0 0 0-12 29q4 4 4 10h16q0-6 4-10A17 17 0 0 0 32 10Z" fill="#f9de74" stroke="#344b3f" stroke-width="2"/><path d="m26 50 12 0m-10 4h8M26 28l6 6 6-6M32 34v13" stroke="#344b3f" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M12 12 7 7m45 5 5-5M32 1v4" stroke="#b3d3b5" stroke-width="2" stroke-linecap="round"/></svg><span>little things worth keeping</span></div><button id="cabinet-more" type="button" class="secondary" hidden>Load more</button>
   </section>
   <section id="journal-view" class="creative-view" hidden aria-labelledby="journal-heading">
-    <header class="archive-heading"><h1 id="journal-heading">Journal</h1><button id="journal-new" type="button" class="primary">New entry</button></header>
-    <p id="journal-status" class="muted" role="status"></p><div id="journal-entries" class="journal-entries"></div><button id="journal-more" class="secondary" type="button" hidden>Earlier entries</button>
+    <header class="archive-heading"><div class="spread-title"><h1 id="journal-heading">Journal</h1><span class="spread-subtitle">notes from the everyday</span></div><svg class="journal-sticker sticker-notebook" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path fill="#f6e2bd" d="M9 25 22 13 45 18 54 12 82 18 92 33 91 80 78 89 52 83 21 89 9 78z"/><g stroke="#344b3f" stroke-linejoin="round" stroke-width="2.5"><path d="M18 25q20-8 32 4 14-12 32-4v49Q64 66 50 79 36 66 18 74z" fill="#a9c9b2"/><path d="M22 28q18-6 28 4 12-10 28-4v41Q62 63 50 74 38 63 22 69z" fill="#f7e4c0"/><path d="M50 32v42" fill="none"/><path d="m29 40 13 1m-13 7 13 1m-13 7 13 1m14-16 14-1m-14 8 14-1m-14 8 14-1" stroke="#998d74" stroke-width="1.5" stroke-linecap="round"/></g><path d="m70 23 4-10 4 8-3 12z" fill="#df947d" stroke="#344b3f" stroke-width="1.5"/></svg><button id="journal-new" type="button" class="primary plus-button" aria-label="New journal entry" title="New journal entry"><span class="plus-glyph" aria-hidden="true">+</span></button></header>
+    <p id="journal-status" class="muted" role="status"></p><div class="page-decoration journal-margin-sticker" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true" class="mini-sticker"><path d="M20 4h24l8 9-2 31-18 17-18-17-2-28z" fill="#f6e2bd"/><path d="M23 8h18v34L32 55l-9-13Z" fill="#c6b4e3" stroke="#344b3f" stroke-width="2" stroke-linejoin="round"/><path d="M23 8h18v8H23Z" fill="#a9c8d7" stroke="#344b3f" stroke-width="2"/><path d="M23 42h18L32 55Z" fill="#f9de74" stroke="#344b3f" stroke-width="2"/><path d="m29 49 3 6 3-6M29 18v23m7-23v23" fill="none" stroke="#344b3f" stroke-width="1.5" stroke-linecap="round"/></svg><span>write it down.</span></div><div id="journal-entries" class="journal-entries"></div><button id="journal-more" class="secondary" type="button" hidden>Earlier entries</button>
   </section>
   <section id="today-view" hidden aria-labelledby="today-heading">
     <header class="today-heading">
-      <div><p class="eyebrow" id="today-date"></p><h1 id="today-heading">Today</h1></div>
-      <button type="button" class="primary" id="today-capture">＋ Capture</button>
+      <div><p class="eyebrow" id="today-date"></p><h1 id="today-heading">Today</h1><span class="spread-subtitle">one page at a time</span></div><svg class="journal-sticker sticker-star" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path fill="#f6e2bd" d="M47 6 63 34 94 40 72 64 78 94 50 78 22 93 27 64 5 40 37 34z"/><path d="m49 16 12 25 27 4-19 19 4 22-23-13-22 12 4-23L14 45l27-4z" fill="#edc36f" stroke="#394a40" stroke-width="2.5" stroke-linejoin="round"/><path d="M39 53v4m21-4v4m-19 7q8 7 16-1" fill="none" stroke="#394a40" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <button type="button" class="primary" id="today-capture" aria-label="Quick Capture" title="Quick Capture"><span class="plus-glyph" aria-hidden="true">+</span></button>
     </header>
     <p id="today-status" class="today-status" role="status" aria-live="polite"></p>
     <div id="today-content"></div>
@@ -107,10 +109,10 @@
     <div class="editor-index"><div class="creative-section-head"><h2 id="editor-index-title">Notes</h2><button id="editor-new" class="text-action" type="button">＋ New</button></div><div id="editor-siblings"></div></div>
     <div class="note-page"><div class="note-top">
       <div id="breadcrumbs" class="breadcrumbs"></div>
-      <div class="note-heading"><h1 id="note-title"></h1><button id="save" class="primary" disabled>Save note</button></div>
+      <div class="note-heading"><h1 id="note-title"></h1><input id="draft-title" type="text" maxlength="175" autocomplete="off" spellcheck="true" placeholder="Note title" aria-label="Note title" hidden><button id="save" class="primary" disabled>Save note</button></div>
       <div class="editor-toolbar">
         <div class="tabs" role="group" aria-label="Editor mode"><button id="read-tab" aria-pressed="true">Read</button><button id="edit-tab" aria-pressed="false">Edit</button><button id="markdown-tab" aria-pressed="false">Markdown</button></div>
-        <div class="note-toolbar-actions"><button type="button" id="note-attach" class="secondary" disabled>＋ Attach media</button><span id="save-state" class="muted"></span></div>
+        <div class="note-toolbar-actions"><button type="button" id="note-attach" class="primary attachment-button" title="Attach media" aria-label="Attach media" disabled><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 12 6-6a4 4 0 0 1 5.7 5.7L11 20a5 5 0 0 1-7-7l9-9M7.5 15.5a1.9 1.9 0 0 0 2.7 2.7l7-7"/></svg></button><span id="save-state" class="muted"></span></div>
       </div>
     </div>
     <article id="preview" class="preview"></article>
@@ -159,10 +161,10 @@
 </main>
 </div>
 <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile workspace" hidden>
-  <button id="mobile-studio" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v10H6v-9M10 20v-6h4v6"/></svg>Studio</button>
-  <button id="mobile-journal" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5zM9 4v16M12 8h4m-4 4h4"/></svg>Journal</button>
-  <button id="mobile-capture" type="button" aria-label="Quick Capture" class="mobile-plus">＋</button>
-  <button id="mobile-cabinet" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="7" height="7"/><rect x="13" y="5" width="7" height="7"/><path d="M4 15h7v5H4zm9 0h7v5h-7z"/></svg>Library</button>
+  <button id="mobile-studio" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5h8l-1 4.2c3.7 2.2 5.5 5.1 4.5 8.7-.8 3-3.2 4.1-7.5 4.1s-6.7-1.1-7.5-4.1C3.5 12.8 5.3 9.9 9 7.7L8 3.5z"/><path d="M7 14c2 1 3 1 5 0s3-1 5 0M9 7.7h6"/></svg>Studio</button>
+  <button id="mobile-journal" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5c-2.3-2.2-6-2-9-1v15c3-1 6.7-1.2 9 1 2.3-2.2 6-2 9-1v-15c-3-1-6.7-1.2-9 1zM12 6v14M6 9l3-.3M6 13l3-.3M15 9l3 .3M15 13l3 .3"/></svg>Journal</button>
+  <button id="mobile-today" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M8 3v4m8-4v4M8 14h3m3 0h2m-8 3h3"/></svg>Today</button>
+  <button id="mobile-cabinet" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h12v4H3zM6 9h14v5H6zM3 14h14v5H3zM6 7h6M9 11.5h8M6 16.5h8"/></svg>Library</button>
   <button id="mobile-search" type="button"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>Search</button>
 </nav>
 <div id="toast" role="status" aria-live="polite" hidden></div>
@@ -179,7 +181,7 @@
   <form id="create-form">
     <div class="dialog-heading"><h2 id="create-heading">New note</h2><button type="button" class="iconbtn close-dialog" aria-label="Close">×</button></div>
     <label for="create-name">Name</label><input id="create-name" required maxlength="180" autocomplete="off">
-    <p class="muted" id="create-location"></p>
+    <p class="muted" id="create-location"></p><p id="create-template" class="template-hint" hidden></p>
     <div class="dialog-actions"><button type="submit" id="create-submit" class="primary">Create</button></div>
   </form>
 </dialog>
@@ -193,11 +195,18 @@
     <input id="capture-title" maxlength="140" placeholder="A short, descriptive title" autocomplete="off">
     <label for="capture-details" id="capture-details-label">What's the idea?</label>
     <textarea id="capture-details" rows="5" maxlength="20000" placeholder="Capture it in your own words"></textarea>
+    <section class="capture-attachment-section" aria-labelledby="capture-attachment-heading">
+      <div class="capture-attachment-heading"><h3 id="capture-attachment-heading">Attachments <span class="muted">(optional)</span></h3><div class="capture-attachment-actions">
+        <label class="primary attachment-button file-picker" title="Add attachments" aria-label="Add attachments"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 12 6-6a4 4 0 0 1 5.7 5.7L11 20a5 5 0 0 1-7-7l9-9M7.5 15.5a1.9 1.9 0 0 0 2.7 2.7l7-7"/></svg><input id="capture-files" type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.avif,.heic,.heif,.pdf,.epub,.mp4,.mov,.m4v,.webm,.mp3,.m4a,.wav,.ogg" aria-label="Add attachments"></label>
+        <label class="secondary file-picker capture-camera" title="Take a photo"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg><input id="capture-camera" type="file" accept="image/*" capture="environment" aria-label="Take a photo"></label>
+      </div></div><p class="capture-attachment-help">Choose files or take a photo. Up to 25 MB per file.</p>
+      <ul id="capture-file-list" class="capture-file-list" aria-live="polite"></ul><p id="capture-file-error" class="capture-error" role="alert" hidden></p>
+    </section>
     <div id="capture-date-field" hidden><label id="capture-date-label" for="capture-date">Date (optional)</label><input id="capture-date" type="date"></div>
     <details id="capture-options" class="capture-options"><summary>Optional tags and privacy</summary>
       <label for="capture-tags">Tags (comma-separated)</label><input id="capture-tags" maxlength="300" placeholder="e.g. reading, project">
       <label for="capture-privacy">Privacy</label><select id="capture-privacy"><option value="personal">Personal</option><option value="restricted">Restricted</option></select>
-      <p class="muted">Restricted marks a note for exclusion from future automated processing; it does not change Drive sharing.</p>
+      <p class="muted">Restricted marks a note for exclusion from future automated processing; it does not change who can access your vault.</p>
     </details>
     <p id="capture-location" class="muted" role="status"></p>
     <p id="capture-error" class="capture-error" role="alert" hidden></p>

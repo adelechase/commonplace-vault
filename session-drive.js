@@ -18,7 +18,7 @@ async function request(path,body,onUnauthorized){
     if(res.status===401)onUnauthorized?.();
     if(retryableStatus.has(res.status)&&attempt+1<attempts){await new Promise(resolve=>setTimeout(resolve,250));continue}
     const error=Error(data.error||'Request failed. Please retry.');
-    error.uncertain=!readOperations.has(path)&&retryableStatus.has(res.status);
+    error.uncertain=!readOperations.has(path)&&(retryableStatus.has(res.status)||data.error==='The request could not be completed. Please retry.');
     throw error;
   }
 }
@@ -44,7 +44,7 @@ export class SessionDrive {
   async uploadAttachment(name,file){
     let res,data;
     try{res=await fetch('/api/attachment-upload',{method:'POST',cache:'no-store',credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/octet-stream','X-Commonplace-Filename':encodeURIComponent(name)},body:file});data=await res.json()}catch{throw Error('Upload could not be confirmed. Check the attachment library before retrying.')}
-    if(!res.ok){if(res.status===401)this.onUnauthorized?.();throw Error(data.error||'Upload failed.')}return data;
+    if(!res.ok){if(res.status===401)this.onUnauthorized?.();const error=Error(data.error||'Upload failed.');error.uncertain=retryableStatus.has(res.status)||data.error==='The request could not be completed. Please retry.';throw error;}return data;
   }
   attachmentURL(id,download=false){return '/api/attachment-content?id='+encodeURIComponent(id)+(download?'&download=1':'')}
   disconnect(){/* Session remains until explicit server-side sign out. */}
