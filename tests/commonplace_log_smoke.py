@@ -52,6 +52,25 @@ try{
   await wait(()=>document.querySelector('#attachment-preview img')?.naturalWidth>0);
   check(getComputedStyle($('attachment-list')).display==='none','no redundant listing in photo viewer');
   $('attachments-close').click();
+  $('photo-search-toggle').click();
+  await wait(()=>$('photo-search-status').textContent.includes('2 of 2'));
+  $('photo-search-query').value='green glazed bowl';
+  $('photo-search-form').requestSubmit();
+  await wait(()=>$('photo-search-status').textContent.includes('Visual and text matches')&&$('cabinet-grid').querySelectorAll('.contact-item').length===1);
+  check(document.querySelector('#cabinet-grid img').src.includes('photoB'),'visual search rank and filter');
+  document.querySelector('#cabinet-grid .contact-item').click();
+  const detail=document.querySelector('#attachment-preview .photo-ai-details');
+  detail.querySelector('summary').click();
+  await wait(()=>detail.querySelector('textarea'));
+  detail.querySelector('textarea').value='A corrected bowl';
+  detail.querySelector('form').requestSubmit();
+  await wait(()=>detail.textContent.includes('Saved. Your corrections'));
+  [...detail.querySelectorAll('button')].find(b=>b.textContent==='Find similar photos').click();
+  await wait(()=>$('photo-search-status').textContent.includes('Similar photographs')&&document.querySelector('#cabinet-grid img')?.src.includes('photoA'));
+  $('photo-search-clear').click();
+  await wait(()=>$('cabinet-grid').querySelectorAll('.contact-item').length===2);
+  check(document.documentElement.scrollWidth<=innerWidth,'photo search horizontal overflow');
+  $('photo-search-toggle').click();
   (innerWidth<=740?$('mobile-studio'):$('studio-nav')).click();
   await wait(()=>!$('studio-view').hidden&&$('studio-log').textContent.includes('A memory'));
   $('studio-today-link').click();
@@ -90,6 +109,13 @@ class Handler(SimpleHTTPRequestHandler):
         elif action=='attachments':result={'files':media,'partial':False}
         elif action=='today':result={'results':[{'id':id,'version':'1','summary':notes[id]['summary']} for id in body['ids']]}
         elif action=='read':result={k:v for k,v in notes[body['id']].items() if k!='summary'}
+        elif action=='photo-ai-status':result={'configured':True,'total':2,'indexed':2,'pending':0,'skipped':0}
+        elif action=='photo-ai-search':
+            result={'results':[{'id':'photoA' if body.get('photo') else 'photoB','version':'1'}],'configured':True,'visual':True,'total':2,'indexed':2}
+        elif action=='photo-ai-detail':result={'indexed':True,'description':'Green glazed bowl','ocr':'GLAZE','tags':['bowl']}
+        elif action=='photo-ai-edit':
+            assert body['description']=='A corrected bowl' and body['photo']['id']=='photoB'
+            result={'indexed':True,'description':body['description'],'manual':True}
         else:raise AssertionError(action)
         self.out(result)
 server=ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=root/'dist'))
@@ -102,6 +128,6 @@ for width in [1280,550]:
         try:
             assert done.wait(30),results
             assert results[0]['ok'],results
-            print('PASS commonplace log, index counts, deduplicated photos, symbols, margin navigation, capture, attachment and bookmark, viewport',results[0]['viewport'])
+            print('PASS commonplace log, index counts, deduplicated photos, symbols, margin navigation, capture, attachment, AI photo search/corrections/similarity and bookmark, viewport',results[0]['viewport'])
         finally:browser.terminate();browser.wait(timeout=10)
 server.shutdown()

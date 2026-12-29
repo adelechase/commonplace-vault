@@ -16,6 +16,7 @@
       "database_name": "commonplace-sessions"
     }
   ],
+  "ai": {"binding": "AI"},
   "triggers": {"crons": ["*/5 * * * *"]},
   "workers_dev": true,
   "preview_urls": false,

@@ -2,7 +2,7 @@ import {MAX_ATTACHMENT,fileType,validName,previewKind,formatSize,attachmentLink}
 import {makeLocationEditor} from './photo-metadata.js';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
-export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,notify,onUpload}){
+export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,notify,onUpload,onSimilar}){
   const dialog=$('attachments-dialog'),form=$('attachment-form'),preview=$('attachment-preview'),list=$('attachment-list');
   let files=[],draft=null,localURL=null,busy=false,partial=false,noteTitle=null,direct=false;
   const status=message=>$('attachment-status').textContent=message;
@@ -56,6 +56,39 @@ export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,not
       info.append(title,sub);b.append(info,node('span','›','today-chevron'));b.onclick=()=>show(f);b.disabled=busy;list.append(b);
     }
   }
+  function photoDetails(f){
+    const panel=node('details',undefined,'photo-ai-details'),summary=node('summary','Search information'),content=node('div');
+    panel.append(summary,content);
+    const store=getStore(),photo={id:f.id,version:String(f.version)};
+    if(typeof store?.call!=='function')return null;
+    let loaded=false;
+    panel.addEventListener('toggle',async()=>{
+      if(!panel.open||loaded)return;
+      content.textContent='Checking photo index…';
+      try{
+        const r=await store.call('photo-ai-detail',{photo});
+        if(!panel.isConnected)return;
+        content.replaceChildren();
+        if(!r.indexed){content.append(node('p',r.state==='unsupported'?'This format or size is unsupported by automatic indexing.':'This photograph has not been indexed yet.','muted'));return}
+        loaded=true;
+        const form=node('form',undefined,'photo-ai-edit'),desc=node('textarea'),ocr=node('textarea'),tag=node('input');
+        desc.maxLength=3000;desc.value=r.description||'';desc.rows=3;
+        ocr.maxLength=6000;ocr.value=r.ocr||'';ocr.rows=3;
+        tag.maxLength=2100;tag.value=(r.tags||[]).join(', ');
+        function field(title,input){const label=node('label',title);label.append(input);form.append(label);}
+        field('Description',desc);field('Visible text',ocr);field('Tags (comma separated)',tag);
+        const save=node('button','Save corrections','secondary');save.type='submit';
+        const similar=node('button','Find similar photos','secondary');similar.type='button';similar.onclick=()=>onSimilar?.(f);
+        const message=node('p',r.manual?'Your corrected information':'AI-generated: verify and correct as needed.','muted');message.setAttribute('role','status');
+        form.append(save,similar,message);content.append(form);
+        form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{
+          await store.call('photo-ai-edit',{photo,description:desc.value,ocr:ocr.value,tags:tag.value.split(',').map(t=>t.trim()).filter(Boolean)});
+          message.textContent='Saved. Your corrections are searchable.';
+        }catch(e){message.textContent=e.message}finally{save.disabled=false}};
+      }catch(e){content.textContent=e.message;}
+    });
+    return panel;
+  }
   function show(f){
     if(busy)return;
     clearPreview();error(null);preview.hidden=false;
@@ -70,7 +103,7 @@ export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,not
         media.addEventListener('load',()=>loading.remove(),{once:true});
         media.addEventListener('error',()=>{loading.remove();if(preview.contains(media)){media.hidden=true;preview.append(node('p','This photograph could not be displayed. Use Download to open the original.','muted'))}},{once:true});
         media.src=url;
-        preview.append(makeLocationEditor(f,url));
+        preview.append(makeLocationEditor(f,url));const aiDetails=photoDetails(f);if(aiDetails)preview.append(aiDetails);
       }else{
         media.controls=true;media.preload='metadata';if(kind==='video')media.playsInline=true;
         media.addEventListener('error',()=>{if(preview.contains(media))preview.append(node('p','Preview unavailable in this browser. Use Download to open the original.','muted'))},{once:true});
@@ -122,7 +155,7 @@ export function createAttachmentUI({getStore,canInsert,insertLink,attachFile,not
       $('attachment-context').textContent=noteTitle?'Attaching to: '+noteTitle:'Photos, documents, video and audio in 10 Attachments.';
       $('camera-label').textContent=noteTitle?'Take & attach photo':'Take & save photo';
       $('file-label').textContent=noteTitle?'Choose & attach file':'Choose file';
-      $('attachment-instructions').textContent=noteTitle?'Accept a photo or choose a file to upload and attach it automatically. You can also attach an existing file below. Up to 25 MB.':'Photos upload automatically after you accept them; other files require Upload. Up to 25 MB. No AI processing.';
+      $('attachment-instructions').textContent=noteTitle?'Accept a photo or choose a file to upload and attach it automatically. You can also attach an existing file below. Up to 25 MB.':'Photos upload automatically after you accept them; other files require Upload. Up to 25 MB. Photos are indexed for private search in the background.';
       dialog.showModal()}
     await load(target);
   }

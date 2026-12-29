@@ -1,3 +1,4 @@
+import {syncPhotos,photoStatus,queryPhotos,getPhotoAI,editPhotoAI,updatePhotoLocation} from './photo-ai.js';
 import {runBeeImport,beeImportStatus} from './bee-import.js';
 import {MegaDrive,MEGA_ROOT} from './mega-drive.js';
 import {Drive,DRIVE_SCOPE,FOLDER,isNote} from '../drive.js';
@@ -262,11 +263,13 @@ async function editPhotoAddress(req,env,s){
   if(previewKind(file.name)!=='image'||String(file.version)!==photo.version)fail(409,'The photograph has changed. Refresh the vault and try again.');
   if(reset===true){
     await env.DB.prepare('DELETE FROM photo_corrections WHERE id=?').bind(id).run();
+    await updateIndexedAddress(env,photo,null);
     return {ok:true,reset:true};
   }
   const corrected=addressText(address,300);
   if(!corrected||typeof address!=='string'||address.length>300)fail(400,'Enter a location up to 300 characters.');
   await env.DB.prepare('INSERT INTO photo_corrections (id,result) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET result=excluded.result').bind(id,await seal(env,{address:corrected},'photo-correction:'+id)).run();
+  await updateIndexedAddress(env,photo,corrected);
   return {enabled:true,manual:true,address:corrected};
 }
 const addressText=(value,max=300)=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):'';
@@ -351,9 +354,17 @@ async function backendFetch(req,env){
 
 // The scheduled path is available only via the private Durable Object binding.
 // Ordinary browser requests still require a valid Commonplace owner session.
+const PHOTO_INTERNAL_URL='https://commonplace-internal.invalid/photo-sync';
+const PHOTO_LOCATION_URL='https://commonplace-internal.invalid/photo-index-location';
+async function updateIndexedAddress(env,photo,address){
+  // This is a best-effort derived index, not the source of the address.
+  if(!env.AI||!env.MEGA_COMPUTE)return;
+  try{await env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-photo-index')).fetch(new Request(PHOTO_LOCATION_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({photo,address})}));}catch{}
+}
+const photoPaths=new Set(['/api/photo-ai-status','/api/photo-ai-now','/api/photo-ai-search','/api/photo-ai-detail','/api/photo-ai-edit']);
 const BEE_INTERNAL_URL='https://commonplace-internal.invalid/bee-sync';
 export class MegaCompute {
-  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;}
+  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;}
   async syncBee(force=false){
     if(!this.state?.storage||!this.env.BEE_API_TOKEN||!usesDirectMega(this.env))return {configured:false,phase:'not_started',counts:{}};
     if(this.beeRun)return {...await beeImportStatus(this.state.storage,true),running:true};
@@ -361,8 +372,46 @@ export class MegaCompute {
     this.beeRun=work;
     try{return await work;}finally{this.beeRun=null;}
   }
+  async syncPhotoIndex(force=false){
+    if(!this.env.AI||!usesDirectMega(this.env))return {configured:false};
+    if(this.photoRun)return {...await photoStatus(this.state.storage),running:true};
+    this.photoRun=syncPhotos({storage:this.state.storage,ai:this.env.AI,openDrive:()=>megaDrive(this.env),force,resolveLocation:async(f,coords)=>{
+      const body={photo:{id:f.id,version:String(f.version)},...(coords||{})};
+      const result=await reverseAddress(new Request(this.env.APP_ORIGIN+'/api/photo-location',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),this.env);
+      return result.address;
+    }});
+    try{return await this.photoRun}finally{this.photoRun=null;}
+  }
   async fetch(req){
     const url=new URL(req.url),env=this.env;
+    if(req.method==='POST'&&req.url===PHOTO_INTERNAL_URL)return json(await this.syncPhotoIndex());
+    if(req.method==='POST'&&req.url===PHOTO_LOCATION_URL){const {photo,address}=await req.json();await updatePhotoLocation(this.state.storage,photo,address);return json({ok:true});}
+    if(photoPaths.has(url.pathname)){
+      if(req.method!=='POST')return json({error:'Method not allowed.'},405);
+      if(!configured(env))return json({error:'Commonplace is not configured.'},503);
+      if(url.origin!==env.APP_ORIGIN||req.headers.get('Origin')!==env.APP_ORIGIN||req.headers.get('Sec-Fetch-Site')==='cross-site')return json({error:'Cross-site request blocked.'},403);
+      try{
+        await session(req,env);
+        const path=url.pathname,storage=this.state.storage,body=await jsonBody(req);
+        if(path==='/api/photo-ai-status')return json({...await photoStatus(storage,!!env.AI),running:!!this.photoRun});
+        if(path==='/api/photo-ai-now')return json(await this.syncPhotoIndex(true));
+        const photo=body.photo;
+        if(photo&&(!goodId(photo.id)||typeof photo.version!=='string'||photo.version.length>256))fail(400,'Invalid photo.');
+        if(path==='/api/photo-ai-search'){
+          const query=typeof body.query==='string'?body.query.trim():'';
+          if((!photo&&!query)||query.length>300)fail(400,'Enter a search up to 300 characters.');
+          return json(await queryPhotos({storage,ai:env.AI,query,photo}));
+        }
+        if(!photo)fail(400,'Select a photograph.');
+        if(path==='/api/photo-ai-detail')return json(await getPhotoAI(storage,photo));
+        if(path==='/api/photo-ai-edit'){
+          if(typeof body.description!=='string'||body.description.length>3000||typeof body.ocr!=='string'||body.ocr.length>6000||!Array.isArray(body.tags)||body.tags.length>30||body.tags.some(t=>typeof t!=='string'||t.length>70))fail(400,'Description or tags are too long.');
+          const {value:file}=await withDrive(env,await session(req,env),drive=>drive.verifyInVault(photo.id));
+          if(String(file.version)!==photo.version||previewKind(file.name)!=='image')fail(409,'The photograph changed. Refresh the vault.');
+          return json(await editPhotoAI(storage,photo,body.description,body.tags,body.ocr));
+        }
+      }catch(e){return json({error:e instanceof Problem?e.message:e.status===401?'Please sign in to Commonplace.':e.message==='Photo has not been indexed yet.'?e.message:'Photo search is temporarily unavailable.'},e.status||503);}
+    }
     if(req.method==='POST'&&req.url===BEE_INTERNAL_URL){
       return json(await this.syncBee(false));
     }
@@ -382,15 +431,17 @@ export class MegaCompute {
 }
 export default {
   async scheduled(_event,env){
-    if(!usesDirectMega(env)||!env.BEE_API_TOKEN||!env.MEGA_COMPUTE)return;
-    const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault'));
-    await stub.fetch(new Request(BEE_INTERNAL_URL,{method:'POST'}));
+    if(!usesDirectMega(env)||!env.MEGA_COMPUTE)return;
+    const work=[];
+    if(env.BEE_API_TOKEN)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault')).fetch(new Request(BEE_INTERNAL_URL,{method:'POST'})));
+    if(env.AI)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-photo-index')).fetch(new Request(PHOTO_INTERNAL_URL,{method:'POST'})));
+    await Promise.all(work);
   },
   async fetch(req,env){
     const path=new URL(req.url).pathname;
     if(usesDirectMega(env)&&(path.startsWith('/api/')||path.startsWith('/auth/'))){
       if(env.MEGA_COMPUTE){
-        const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault'));
+        const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName(photoPaths.has(path)?'private-photo-index':'private-vault'));
         return stub.fetch(req);
       }
       if(env.MEGA_COMPUTE_REQUIRED==='true')return json({error:'MEGA compute is not configured.'},503);

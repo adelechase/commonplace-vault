@@ -11,8 +11,8 @@
 <link rel="icon" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./studio-style.css?v=23">
-<script type="module" src="./app.js?v=23"></script>
+<link rel="stylesheet" href="./studio-style.css?v=24">
+<script type="module" src="./app.js?v=24"></script>
 </head>
 <body>
 <header class="topbar">
@@ -83,6 +83,11 @@
   <section id="cabinet-view" class="creative-view" hidden aria-labelledby="cabinet-heading">
     <header class="archive-heading"><div class="spread-title"><h1 id="cabinet-heading">Library</h1><span class="spread-subtitle">collected &amp; kept</span></div><svg class="journal-sticker sticker-books ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M4 22 27 20 28 27 5 29Z M6 14 26 15 25 21 5 22Z M7 5 23 7 27 13 5 12Z M9 8l12 1 M9 17l13 1 M9 25l14-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><button id="cabinet-upload" type="button" class="primary attachment-button" title="Add media" aria-label="Add media" hidden><svg class="nav-icon control-sticker sticker-paperclip ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M11 17 21 7Q25 3 28 7Q30 10 26 14L13 27Q8 31 4 26Q1 22 6 17L19 4 M10 22Q8 24 7 22Q6 21 8 19L20 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></header>
     <div class="cabinet-tools"><label class="cabinet-search"><span aria-hidden="true">⌕</span><input id="cabinet-search" type="search" placeholder="Find files" aria-label="Search your collection"></label><select id="cabinet-sort" aria-label="Sort library"><option value="recent">Recent</option><option value="name">Title A–Z</option></select></div>
+    <div id="photo-search-controls" class="photo-search-controls" hidden>
+      <div class="photo-search-line"><button id="photo-search-toggle" class="secondary" type="button" aria-pressed="false">Search photo contents</button><button id="photo-index-now" class="secondary" type="button" hidden>Index now</button></div>
+      <form id="photo-search-form" hidden><label for="photo-search-query" class="sr-only">Describe a photograph</label><input id="photo-search-query" type="search" placeholder="e.g. green bowls with floral patterns" maxlength="300" autocomplete="off"><button type="submit" class="secondary">Find</button><button type="button" id="photo-search-clear" class="secondary">Clear</button></form>
+      <p id="photo-search-status" class="muted" role="status" aria-live="polite"></p>
+    </div>
     <div class="cabinet-filters" id="cabinet-filters" role="group" aria-label="Filter library">
       <button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="photo" aria-pressed="false">Photos</button><button type="button" data-filter="note" aria-pressed="false">Notes</button><button type="button" data-filter="pdf" aria-pressed="false">PDFs</button><button type="button" data-filter="video" aria-pressed="false">Video</button><button type="button" data-filter="audio" aria-pressed="false">Audio</button><button type="button" data-filter="ebook" aria-pressed="false">Ebooks</button>
     </div>

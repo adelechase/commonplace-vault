@@ -118,12 +118,13 @@ export function renderStudio({data,media,mediaLoaded,loading,indexReady,collecti
   $('studio-log-date').textContent=new Date(today+'T12:00:00Z').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'});
   renderToday(log,data,today,onNote,{includePhotos:false,loading,onTask,onLink});
 }
-export function renderCabinet({notes,media,filter,query,sort,limit,ready,mediaLoaded,partial,onNote,onMedia,url,path,layout,size,preview}){
+export function renderCabinet({notes,media,filter,query,sort,limit,ready,mediaLoaded,partial,onNote,onMedia,url,path,layout,size,preview,aiResults=null}){
   const container=$('cabinet-grid');
   const items=[...notes.map(f=>({...f,category:'note',displayName:cleanTitle(f),path:path(f.id)})),...media.map(f=>({...f,category:mediaCategory(f),displayName:f.name}))];
   const q=query.trim().toLowerCase();
-  const results=items.filter(f=>(filter==='all'||f.category===filter)&&(!q||(f.displayName+' '+(f.path||'')).toLowerCase().includes(q)));
-  results.sort(sort==='name'?(a,b)=>a.displayName.localeCompare(b.displayName):newer);
+  const ranked=aiResults===null?null:new Map(aiResults.map((r,i)=>[r.id,{version:String(r.version),i}]));
+  const results=items.filter(f=>(filter==='all'||f.category===filter)&&(!q||(f.displayName+' '+(f.path||'')).toLowerCase().includes(q))&&(!ranked||ranked.get(f.id)?.version===String(f.version)));
+  results.sort(ranked?(a,b)=>ranked.get(a.id).i-ranked.get(b.id).i:sort==='name'?(a,b)=>a.displayName.localeCompare(b.displayName):newer);
   const labels={photo:'Photo',note:'Note',pdf:'PDF',video:'Video',audio:'Audio',ebook:'EPUB',file:'File'};
   const shown=results.slice(0,limit),key=JSON.stringify([layout,shown.map(f=>[f.id,f.modifiedTime,f.version,f.displayName,f.category]),q,ready,mediaLoaded]);
   container.dataset.size=size;container.classList.toggle('archive-list-mode',layout==='list');
@@ -149,7 +150,7 @@ export function renderCabinet({notes,media,filter,query,sort,limit,ready,mediaLo
       }
       container.append(list);
     }
-    if(!results.length)empty(container,(!ready||!mediaLoaded)?'Loading files…':q?'No matching files.':'No files in this view.');
+    if(!results.length)empty(container,(!ready||!mediaLoaded)?'Loading files…':ranked||q?'No matching files.':'No files in this view.');
   }
   $('cabinet-status').textContent=results.length+' '+(results.length===1?'item':'items')+(!ready||!mediaLoaded?' · Loading more…':'')+(partial?' · Partial attachment list':'');
   $('cabinet-more').hidden=results.length<=limit;
