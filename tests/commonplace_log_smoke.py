@@ -130,6 +130,12 @@ try{
   check(![...$('folder-nav').children].some(n=>n.textContent==='Media Archive'),'archive is separate from Index');
   check($('archive-entries').querySelector('a[href*="thestorygraph.com/browse"]').href.includes('9780307743664'),'verified lookup URL format');
   check($('archive-exceptions').hidden,'no false StoryGraph failure alert');
+  const story=$('archive-entries').querySelector('select[data-provider="storygraph"]');
+  const good=$('archive-entries').querySelector('select[data-provider="goodreads"]');
+  check(story.value==='unverified'&&good.value==='unverified','two independent pending provider statuses');
+  story.value='read';story.dispatchEvent(new Event('change'));
+  await wait(()=>$('archive-entries').querySelector('select[data-provider="goodreads"]').value==='held_read'&&!$('archive-exceptions').hidden);
+  check($('archive-entries').querySelector('select[data-provider="storygraph"]').value==='read','read hold saved');
   const dt=new DataTransfer();dt.items.add(new File([new Uint8Array([137,80,78,71,13,10,26,10])],'cover.png',{type:'image/png'}));
   $('archive-book-file').click();$('archive-file-input').files=dt.files;$('archive-file-input').dispatchEvent(new Event('change'));
   await wait(()=>$('archive-entries').textContent.includes('Saved · identifying automatically'));
@@ -139,8 +145,8 @@ try{
   check(!$('cabinet-grid').textContent.includes('Synthetic book'),'archive absent from Library');
   await fetch('/qa-done',{method:'POST',body:JSON.stringify({ok:true,viewport:innerWidth})});
 }catch(e){await fetch('/qa-done',{method:'POST',body:JSON.stringify({ok:false,error:e.message})})}""".encode()
-archive_file={'id':'archive-synthetic','name':'book-synthetic.png','kind':'book','version':'1','hasDetails':True,'modifiedTime':stamp}
-archive_details={'version':'1','kind':'book','title':'Synthetic book','creator':'Synthetic author','isbn':'9780307743664','state':'identified','storygraph':'unverified'}
+archive_file={'id':'archive-synthetic','name':'book-synthetic.png','kind':'book','version':'1','hasDetails':True,'detailVersion':'details-1','modifiedTime':stamp}
+archive_details={'version':'1','kind':'book','title':'Synthetic book','creator':'Synthetic author','isbn':'9780307743664','state':'identified','storygraph':'unverified','goodreads':'unverified'}
 archive_uploads=[]
 done=Event();results=[]
 class Handler(SimpleHTTPRequestHandler):
@@ -168,7 +174,10 @@ class Handler(SimpleHTTPRequestHandler):
         if action=='index':result={'files':[f for f in entries if not body.get('shallow') or f['id']=='root' or 'root' in f.get('parents',[])]}
         elif action=='folder':result={'files':[f for f in entries if f['id']==body['id'] or body['id'] in f.get('parents',[])]}
         elif action=='media-archive':result={'files':[archive_file]+archive_uploads}
-        elif action=='media-archive-details':result={'details':archive_details,'storygraphURL':'https://app.thestorygraph.com/browse?search_term=9780307743664'}
+        elif action=='media-archive-details':result={'details':archive_details,'detailVersion':'details-1','storygraphURL':'https://app.thestorygraph.com/browse?search_term=9780307743664','goodreadsURL':'https://www.goodreads.com/search?q=9780307743664'}
+        elif action=='media-archive-reading-status':
+            assert body['provider']=='storygraph' and body['state']=='read' and body['detailVersion']=='details-1'
+            result={'details':dict(archive_details,storygraph='read',goodreads='held_read'),'detailVersion':'details-2','storygraphURL':'https://app.thestorygraph.com/browse?search_term=9780307743664','goodreadsURL':'https://www.goodreads.com/search?q=9780307743664'}
         elif action=='attachments':result={'files':media,'partial':False}
         elif action=='today':result={'results':[{'id':id,'version':'1','summary':notes[id]['summary']} for id in body['ids']]}
         elif action=='read':result={k:v for k,v in notes[body['id']].items() if k!='summary'}
@@ -195,7 +204,7 @@ chrome=os.environ.get('CHROMIUM_PATH','/Applications/Google Chrome.app/Contents/
 for width in [1280,550]:
     done.clear();results.clear();archive_uploads.clear()
     with TemporaryDirectory() as profile:
-        browser=Popen([chrome,'--headless','--disable-gpu','--disable-background-networking','--no-first-run','--no-default-browser-check','--user-data-dir='+profile,'--window-size='+str(width)+',850',f'http://127.0.0.1:{server.server_port}/'],stdout=DEVNULL,stderr=DEVNULL)
+        browser=Popen([chrome,'--no-sandbox','--headless','--disable-gpu','--disable-background-networking','--no-first-run','--no-default-browser-check','--user-data-dir='+profile,'--window-size='+str(width)+',850',f'http://127.0.0.1:{server.server_port}/'],stdout=DEVNULL,stderr=DEVNULL)
         try:
             assert done.wait(30),results
             assert results[0]['ok'],results

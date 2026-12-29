@@ -11,8 +11,8 @@
 <link rel="icon" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./studio-style.css?v=31">
-<script type="module" src="./app.js?v=31"></script>
+<link rel="stylesheet" href="./studio-style.css?v=32">
+<script type="module" src="./app.js?v=32"></script>
 </head>
 <body>
 <header class="topbar">
@@ -107,8 +107,8 @@
       <input type="file" hidden id="archive-file-input" accept="image/jpeg,image/png,image/webp">
     </div>
     <p id="archive-status" role="status" aria-live="polite" class="muted"></p>
-    <p id="archive-exceptions" role="status" hidden></p>
-    <p class="muted archive-storygraph-info">StoryGraph has no public add-to-list API. Book identifications include a direct lookup; choose To Read on StoryGraph, then mark the item added here. No match is recorded only when you report it.</p>
+    <p id="archive-exceptions" role="status" hidden></p><button type="button" class="text-action" id="archive-refresh">Refresh status</button>
+    <p class="muted archive-storygraph-info">Books are queued for Goodreads and StoryGraph after identification. Sync checks both shelves before adding anything. A book already read, an ambiguous match, or a missing match is flagged for review.</p>
     <div id="archive-entries" class="archive-entries"></div><button id="archive-more" type="button" class="secondary" hidden>Earlier captures</button>
   </section>
   <dialog id="archive-edit-dialog"><form id="archive-edit-form">

@@ -17,11 +17,25 @@ export function parseCover(answer,kind){
   const title=clean(obj.title,240),creator=clean(obj.creator,200),isbn=kind==='book'?validISBN(obj.isbn):'',year=kind==='movie'?clean(String(obj.year||''),4):'';
   // An inferred title alone is not confirmation of any StoryGraph match.
   const identified=kind==='book'&&!!isbn||(!!title&&(kind==='movie'||!!creator)&&obj.uncertain!==true);
-  return {kind,title,creator,isbn,year:/^\d{4}$/.test(year)?year:'',state:identified?'identified':'review',storygraph:kind==='book'?'unverified':null};
+  return {kind,title,creator,isbn,year:/^\d{4}$/.test(year)?year:'',state:identified?'identified':'review',storygraph:kind==='book'?'unverified':null,goodreads:kind==='book'?'unverified':null};
 }
 export function storygraphURL(details){
   if(details.kind!=='book'||details.state!=='identified')return '';
   return 'https://app.thestorygraph.com/browse?search_term='+encodeURIComponent(details.isbn||[details.title,details.creator].filter(Boolean).join(' '));
+}
+export function goodreadsURL(details){
+  if(details.kind!=='book'||details.state!=='identified')return '';
+  return 'https://www.goodreads.com/search?q='+encodeURIComponent(details.isbn||[details.title,details.creator].filter(Boolean).join(' '));
+}
+export const READING_STATES=['unverified','added','existing','read','held_read','no_match','ambiguous'];
+export function readingState(details,provider,state){
+  if(!details||details.kind!=='book'||details.state!=='identified'||!['storygraph','goodreads'].includes(provider)||!READING_STATES.includes(state))throw Error('invalid_reading_status');
+  const other=provider==='storygraph'?'goodreads':'storygraph';
+  if(state==='added'&&(details[provider]==='read'||details[provider]==='held_read'||details[other]==='read'||details[other]==='held_read'))throw Error('already_read_hold');
+  const next={...details,[provider]:state};
+  if(state==='read'&&(!next[other]||next[other]==='unverified'))next[other]='held_read';
+  if(state==='unverified'&&details[provider]==='read'&&next[other]==='held_read')next[other]='unverified';
+  return next;
 }
 export async function identifyCover(ai,bytes,type,kind){
   const image='data:'+type+';base64,'+stripImage(bytes,type).toString('base64');

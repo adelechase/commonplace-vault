@@ -1,4 +1,4 @@
-import {MAX_COVER,processArchive,storygraphURL,validISBN} from './media-archive.js';
+import {MAX_COVER,processArchive,storygraphURL,goodreadsURL,readingState,READING_STATES,validISBN} from './media-archive.js';
 import {syncBeeTodos,beeTodoStatus,toggleBeeTodo} from './bee-todos.js';
 import {syncNoteIndex,noteIndexStatus,queryNoteIndex} from './note-search.js';
 import {syncPhotos,photoStatus,queryPhotos,getPhotoAI,editPhotoAI,updatePhotoLocation} from './photo-ai.js';
@@ -390,10 +390,10 @@ const BEE_TASKS_INTERNAL_URL='https://commonplace-internal.invalid/bee-tasks-syn
 const beeTaskPaths=new Set(['/api/bee-todo-status','/api/bee-todo-now','/api/bee-todo-toggle']);
 const NOTE_INTERNAL_URL='https://commonplace-internal.invalid/note-sync';
 const MEDIA_INTERNAL_URL='https://commonplace-internal.invalid/media-archive-sync';
-const archivePaths=new Set(['/api/media-archive','/api/media-archive-upload','/api/media-archive-image','/api/media-archive-details','/api/media-archive-retry','/api/media-archive-edit']);
+const archivePaths=new Set(['/api/media-archive','/api/media-archive-upload','/api/media-archive-image','/api/media-archive-details','/api/media-archive-retry','/api/media-archive-edit','/api/media-archive-reading-status']);
 const notePaths=new Set(['/api/note-search','/api/note-search-status','/api/note-search-now']);
 export class MegaCompute {
-  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;this.todoRun=null;this.todoAction=null;this.archiveRun=null;}
+  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;this.todoRun=null;this.todoAction=null;this.archiveRun=null;this.archiveAction=false;}
   async syncBee(force=false){
     if(!this.state?.storage||!this.env.BEE_API_TOKEN||!usesDirectMega(this.env))return {configured:false,phase:'not_started',counts:{}};
     if(this.beeRun)return {...await beeImportStatus(this.state.storage,true),running:true};
@@ -426,7 +426,7 @@ export class MegaCompute {
   }
   async syncArchive(id=null,force=false){
     if(!usesDirectMega(this.env)||!this.env.AI||!this.state.storage)return {processed:0};
-    if(this.archiveRun)return {processed:0,running:true};
+    if(this.archiveRun||this.archiveAction)return {processed:0,running:true};
     this.archiveRun=(async()=>{
       const storage=this.state.storage;
       if(!force&&!id&&(!(await storage.get('archive-active'))||(await storage.get('archive-next')||0)>Date.now()))return {processed:0,idle:true};
@@ -442,6 +442,7 @@ export class MegaCompute {
     if(archivePaths.has(url.pathname)){
       if(!configured(env)||!usesDirectMega(env))return json({error:'Media Archive unavailable.'},503);
       if(url.origin!==env.APP_ORIGIN||req.headers.get('Sec-Fetch-Site')==='cross-site'||(req.method==='POST'&&req.headers.get('Origin')!==env.APP_ORIGIN))return json({error:'Cross-site request blocked.'},403);
+      let writeLocked=false;
       try{
         const s=await session(req,env),path=url.pathname;
         if(path==='/api/media-archive-image'){
@@ -455,26 +456,41 @@ export class MegaCompute {
           this.state.waitUntil(this.syncArchive(null,true).catch(()=>{}));
           return json({file},200,[await touch(env,s)]);
         }
-        const body=await jsonBody(req),drive=await megaDrive(env);
+        const body=await jsonBody(req);
+        if(path==='/api/media-archive-reading-status'||path==='/api/media-archive-edit'){
+          if(this.archiveRun||this.archiveAction)fail(409,'Another archive operation is running; try again shortly.');
+          this.archiveAction=true;writeLocked=true;
+        }
+        const drive=await megaDrive(env);
         if(path==='/api/media-archive')return json({files:await drive.listMediaArchive()});
         if(!goodId(body.id))fail(400,'Select an archive image.');
-        const {file,details}=await drive.archiveDetails(body.id);
-        if(path==='/api/media-archive-details')return json({details,storygraphURL:details?storygraphURL(details):''});
+        const {file,details,detailVersion}=await drive.archiveDetails(body.id);
+        const response=(d,dv)=>({details:d,detailVersion:dv,storygraphURL:d?storygraphURL(d):'',goodreadsURL:d?goodreadsURL(d):''});
+        if(path==='/api/media-archive-details')return json(response(details,detailVersion));
         if(path==='/api/media-archive-retry'){
           if(this.archiveRun)return json({processed:0,running:true});
           return json(await this.syncArchive(body.id));
         }
-        if(path==='/api/media-archive-edit'){
-          if(this.archiveRun)fail(409,'Identification is running; try again shortly.');
+        if(path==='/api/media-archive-reading-status'||path==='/api/media-archive-edit'){
+          if(body.detailVersion!==detailVersion)fail(409,'Media details changed. Refresh and retry.');
+          if(path==='/api/media-archive-reading-status'){
+            if(body.version!==file.version||!details||details.kind!=='book'||details.state!=='identified'||!['storygraph','goodreads'].includes(body.provider)||!READING_STATES.includes(body.state))fail(400,'Invalid book sync status.');
+            let next;try{next=readingState(details,body.provider,body.state)}catch(e){if(e.message==='already_read_hold')fail(409,'This book is already read. Clear the hold only if you intend to add it again.');throw e;}
+            const updated=await drive.saveArchiveDetails(body.id,file.version,next);
+            const {detailVersion:dv,...d}=updated;
+            return json(response(d,dv));
+          }
           if(body.version!==file.version)fail(409,'The photograph changed.');
           const kind=file.name.split('-')[0],str=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
           const title=str(body.title,240),creator=str(body.creator,200),isbn=kind==='book'?validISBN(body.isbn):'',year=kind==='movie'?str(body.year,4):'';
           if(!title&&!isbn)fail(400,'Enter the title or a valid ISBN.');
-          const storygraph=kind==='book'&&['unverified','added','no_match'].includes(body.storygraph)?body.storygraph:kind==='book'?'unverified':null;
-          const updated=await drive.saveArchiveDetails(body.id,file.version,{kind,title,creator,isbn,year,state:'identified',storygraph});
-          return json({details:updated,storygraphURL:storygraphURL(updated)});
+          const identityChanged=!details||details.title!==title||details.creator!==creator||details.isbn!==isbn;
+          const stateFor=provider=>kind!=='book'?null:!identityChanged&&READING_STATES.includes(details?.[provider])?details[provider]:'unverified';
+          const updated=await drive.saveArchiveDetails(body.id,file.version,{kind,title,creator,isbn,year,state:'identified',storygraph:stateFor('storygraph'),goodreads:stateFor('goodreads')});
+          const {detailVersion:dv,...d}=updated;
+          return json(response(d,dv));
         }
-      }catch(e){return json({error:e instanceof Problem?e.message:e.status===401?'Please sign in to Commonplace.':'Media Archive temporarily unavailable.'},e.status||503);}
+      }catch(e){return json({error:e instanceof Problem?e.message:e.status===401?'Please sign in to Commonplace.':'Media Archive temporarily unavailable.'},e.status||503);}finally{if(writeLocked)this.archiveAction=false;}
     }
     if(req.method==='POST'&&req.url===BEE_TASKS_INTERNAL_URL)return json(await this.syncTasks());
     if(beeTaskPaths.has(url.pathname)){

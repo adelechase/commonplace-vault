@@ -198,9 +198,9 @@ export class DirectMegaDrive {
     const folder=await this.archiveDir();
     if(!folder)return [];
     const children=folder.children||[];
-    const names=new Set(children.map(n=>n.name));
+    const byName=new Map(children.map(n=>[n.name,n]));
     return children.filter(n=>!n.directory&&archiveName.test(n.name)&&children.filter(x=>x.name===n.name).length===1)
-      .map(n=>({...entry([MEDIA_ARCHIVE,n.name],n),kind:n.name.split('-')[0],hasDetails:names.has(n.name+'.json')}))
+      .map(n=>({...entry([MEDIA_ARCHIVE,n.name],n),kind:n.name.split('-')[0],hasDetails:byName.has(n.name+'.json'),detailVersion:byName.get(n.name+'.json')?.nodeId||''}))
       .sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime)||b.name.localeCompare(a.name));
   }
 
@@ -218,10 +218,10 @@ export class DirectMegaDrive {
     const {parts,node,value}=this.find(id);
     if(parts.length!==2||!archivePath(parts)||!archiveName.test(node.name)||node.directory)throw Error('Select a media archive image.');
     const matches=(node.parent.children||[]).filter(n=>n.name===node.name+'.json');
-    if(!matches.length)return {file:value,details:null};
+    if(!matches.length)return {file:value,details:null,detailVersion:""};
     if(matches.length!==1||matches[0].directory||matches[0].size>32000)throw Error('The selected archive details are unavailable.');
     const details=JSON.parse((await matches[0].downloadBuffer({forceHttps:true})).toString('utf8'));
-    return {file:value,details:details.version===value.version?details:null};
+    return {file:value,details:details.version===value.version?details:null,detailVersion:matches[0].nodeId};
   }
 
   async saveArchiveDetails(id,version,details) {
@@ -229,8 +229,8 @@ export class DirectMegaDrive {
     if(parts.length!==2||!archivePath(parts)||!archiveName.test(node.name)||version!==value.version)throw Error('The selected archive image changed.');
     const name=node.name+'.json',matches=(node.parent.children||[]).filter(n=>n.name===name);
     if(matches.length>1||matches[0]?.directory)throw Error('The selected archive details are unavailable.');
-    await upload(node.parent,name,Buffer.from(JSON.stringify({...details,version})),matches[0]);
-    return {...details,version};
+    const replacement=await upload(node.parent,name,Buffer.from(JSON.stringify({...details,version})),matches[0]);
+    return {...details,version,detailVersion:replacement.nodeId};
   }
 
   async downloadAttachment(id,range,archive=false) {

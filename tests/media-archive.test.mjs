@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Buffer} from 'node:buffer';
 import {DirectMegaDrive,MEDIA_ARCHIVE} from '../backend/direct-mega-drive.js';
-import {validISBN,parseCover,storygraphURL,identifyCover,processArchive} from '../backend/media-archive.js';
+import {validISBN,parseCover,storygraphURL,goodreadsURL,readingState,identifyCover,processArchive} from '../backend/media-archive.js';
 import worker,{MegaCompute} from '../backend/worker.js';
 const jpeg=Buffer.from([255,216,255,225,0,8,71,80,83,49,50,51,255,218,0,2,14,255,0,23,255,217]);
 const base='book-04e2f2d3-a662-4b0e-a28b-ca1f063e5665.jpg';
@@ -47,4 +47,20 @@ test('archive routes isolated, scheduled path cannot be invoked from web',async(
  await worker.fetch(new Request(origin+'/api/media-archive',{method:'POST'}),env);assert.deepEqual(paths.at(-1),['private-media-archive','/api/media-archive']);
  const count=paths.length;assert.equal(await (await worker.fetch(new Request(origin+'/media-archive-sync',{method:'POST'}),env)).text(),'shell');assert.equal(paths.length,count);
  const obj=new MegaCompute({},env);assert.equal((await obj.fetch(new Request(origin+'/api/media-archive',{method:'POST'}))).status,503);
+});
+
+test('independent provider sync outcomes and already-read hold prevent mistaken re-shelving',()=>{
+ const b=parseCover('{"title":"Example","creator":"Author","isbn":"","uncertain":false}','book');
+ assert.equal(b.goodreads,'unverified');
+ assert.equal(goodreadsURL(b),'https://www.goodreads.com/search?q=Example%20Author');
+ const held=readingState(b,'storygraph','read');
+ assert.equal(held.storygraph,'read');assert.equal(held.goodreads,'held_read');
+ assert.throws(()=>readingState(held,'goodreads','added'),/already_read_hold/);
+ assert.throws(()=>readingState(held,'storygraph','added'),/already_read_hold/);
+ const both=readingState(held,'goodreads','read');assert.equal(both.storygraph,'read');assert.equal(both.goodreads,'read');
+ const found=readingState(b,'storygraph','existing');assert.equal(found.goodreads,'unverified');
+ assert.equal(readingState(found,'goodreads','added').storygraph,'existing');
+ assert.equal(readingState(held,'storygraph','unverified').goodreads,'unverified');
+ assert.throws(()=>readingState(b,'other','added'));
+ assert.throws(()=>readingState({...b,kind:'movie'},'storygraph','added'));
 });
