@@ -1327,3 +1327,8 @@ dialog h2{font-size:28px;line-height:1.15}
  .mobile-nav button{font-size:11px}
  .mobile-nav:not([hidden]){gap:2px;padding-inline:4px}
 }
+/* Separate public genre classifications and personal tags, with notebook-like text. */
+.book-genre-tags{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 7px}
+.book-tag-label{font-weight:600}
+.book-genre-tag{font-size:.9em;border-bottom:1px dotted var(--journal-rule)}
+.reading-tag-line{font-size:.88rem;color:var(--muted)}

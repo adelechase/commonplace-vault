@@ -23,3 +23,12 @@ test('metadata is extensible, independent of reading details, private and does n
  assert.equal(enriched.queued,true);assert.equal(enriched.revision,entry.revision);assert.equal(enriched.updatedAt,dec);assert.equal(enriched.metadata.storygraph.appeal,'Moods: tense; pace: medium');assert.equal(enriched.metadata.goodreads.ratings,12345);assert.equal(enriched.review,'my private notes');
  assert.throws(()=>updateBookMetadata([],{...meta,cover:'https://evil.example/pixel'}),/official/);
 });
+test('public genres and verified personal tags are separate and searchable',()=>{
+ const info={id,bookTitle:title,bookCreator:creator,title,creator,revision:'',updatedAt:nov,provider:'goodreads',url:'https://www.goodreads.com/book/show/70535.2001',rating:4.18,genres:'Science Fiction, Classics, Science fiction',personalTags:'space books, book club'};
+ const [r]=updateBookMetadata([],info,dec);
+ assert.deepEqual(r.metadata.goodreads.genres,['Science Fiction','Classics']);
+ assert.deepEqual(r.metadata.goodreads.personalTags,['space books','book club']);
+ assert.equal(r.queued,false);assert.deepEqual(r.tags.goodreads,[]);
+ const groups=bookStream([r],[]);assert.equal(searchStream(groups,'science fiction').length,1);assert.equal(searchStream(groups,'space books').length,1);
+ const [updated]=updateBookMetadata([r],{...info,revision:r.revision,personalTags:null},dec);assert.deepEqual(updated.metadata.goodreads.personalTags,r.metadata.goodreads.personalTags);
+});

@@ -43,3 +43,13 @@ test('review remains private until the book and review are explicitly finished',
  assert.equal(edited.reviewFinished,false);
  assert.throws(()=>updateReadingEntry([],{id,title:'X',creator:'Y',queue:true,review:'private notes'}),/at least one/);
 });
+test('personal tags queue independently and never replace the review or shelf status',()=>{
+ const [tagged]=updateReadingEntry([],{id,title:'Example',creator:'Author',tags:{goodreads:'Mystery, mystery, book club',storygraph:'Mystery\nreadalong'},queue:true});
+ assert.equal(tagged.status,'');assert.deepEqual(tagged.tags.goodreads,['Mystery','book club']);assert.deepEqual(tagged.tags.storygraph,['Mystery','readalong']);
+ assert.equal(tagged.queued,true);assert.equal(tagged.reviewFinished,false);
+ assert.throws(()=>updateReadingEntry([],{id,title:'Example',creator:'Author',tags:{goodreads:'currently reading'},queue:true}),/standard Goodreads shelves/);
+ const [draft]=updateReadingEntry([tagged],{id,revision:tagged.revision,title:'Example',creator:'Author',tags:{goodreads:'private draft'},queue:false});
+ assert.equal(draft.queued,false);assert.deepEqual(draft.tags.goodreads,['private draft']);
+ const [legacy]=updateReadingEntry([tagged],{id,revision:tagged.revision,title:'Example',creator:'Author',status:'reading',queue:true});
+ assert.deepEqual(legacy.tags,tagged.tags);
+});

@@ -1,5 +1,5 @@
-import {createReadingLog} from './reading-log.js?v=35';
-import {bookStream,monthOf,searchStream} from './book-stream.js?v=35';
+import {createReadingLog} from './reading-log.js?v=37';
+import {bookStream,monthOf,searchStream} from './book-stream.js?v=37';
 // Dedicated archive, deliberately independent of attachments, notes and search.
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text)node.textContent=text;return node};
@@ -27,7 +27,7 @@ export function createMediaArchive({getStore,notify}){
       const r=g.record,d=g.primary?.result?.details;
       return !!(r?.queued&&Object.values(r.providers||{}).some(s=>s.state==='pending')||d?.state==='identified'&&(!r?.status||r.status==='to_read')&&!r?.queued&&['storygraph','goodreads'].some(p=>!d[p]||d[p]==='unverified'));
     };
-    const needsMetadata=g=>!!(g.identity.title&&g.identity.creator&&(g.primary?.result?.details?.state==='identified'||g.record)&&['storygraph','goodreads'].some(p=>!['no_match','ambiguous'].includes(g.primary?.result?.details?.[p])&&(!g.record?.metadata?.[p]?.checkedAt||g.record.metadata[p].checkedAt<g.updatedAt)));
+    const needsMetadata=g=>!!(g.identity.title&&g.identity.creator&&(g.primary?.result?.details?.state==='identified'||g.record)&&['storygraph','goodreads'].some(p=>!['no_match','ambiguous'].includes(g.primary?.result?.details?.[p])&&(!g.record?.metadata?.[p]?.checkedAt||g.record.metadata[p].checkedAt<g.updatedAt||(p==='goodreads'&&!Array.isArray(g.record.metadata[p].genres)))));
     const options=[...months.map(m=>[m,monthLabel(m)+(m===currentMonth?' · current':'')]),['pending','Pending sync'],['metadata','Book information pending']];
     if(!options.some(([m])=>m===selectedMonth))selectedMonth=currentMonth;
     const optionSig=JSON.stringify(options);if(month.dataset.signature!==optionSig){month.replaceChildren(...options.map(([value,label])=>{const o=el('option','',label);o.value=value;return o}));month.dataset.signature=optionSig;}
@@ -74,6 +74,8 @@ export function createMediaArchive({getStore,notify}){
           const meta=el('div','book-public-metadata');const counts=[m.rating!=null?m.rating+' ★':'',m.ratings!=null?m.ratings.toLocaleString()+' ratings':'',m.reviews!=null?m.reviews.toLocaleString()+' reviews':''].filter(Boolean);
           const a=el('a','book-provider-link',label);a.href=m.url;a.target='_blank';a.rel='noopener noreferrer';meta.append(a);
           if(counts.length)meta.append(el('span','',counts.join(' · ')));
+          if(m.genres?.length){const line=el('p','book-genre-tags');line.append(el('span','book-tag-label','Genres: '));for(const t of m.genres)line.append(el('span','book-genre-tag',t));meta.append(line);}
+          if(m.personalTags?.length)meta.append(el('p','reading-tag-line','My '+label+' tags: '+m.personalTags.join(', ')));
           if(m.appeal)meta.append(el('p','book-appeal',m.appeal));
           info.append(meta);
         }

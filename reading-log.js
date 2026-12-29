@@ -1,10 +1,12 @@
-import {sameBook} from './book-stream.js?v=35';
+import {sameBook} from './book-stream.js?v=37';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const labels={to_read:'Want to read',reading:'Currently reading',read:'Read',dnf:'Did not finish',paused:'Paused','':'No shelf change'};
 const states={draft:'Draft',pending:'Queued for sync',synced:'Synced',partial:'Partially synced',needs_review:'Needs attention'};
 const formatLabels={print:'Print',ebook:'Ebook',audiobook:'Audiobook'};
 const providers={goodreads:'Goodreads',storygraph:'StoryGraph'};
+const tagText=v=>(Array.isArray(v)?v:[]).join(', ');
+const metaFields=p=>['title','creator','url','cover','rating','ratings','reviews','personalTags',...(p==='storygraph'?['appeal']:['genres'])];
 function button(label,handler,cls='text-action'){const b=el('button',label,cls);b.type='button';b.onclick=handler;return b}
 export function createReadingLog({call,active,notify,onChange}){
   let records=[],editing=null,loading=false,saving=false,epoch=0,revision=0,signature='';
@@ -17,6 +19,7 @@ export function createReadingLog({call,active,notify,onChange}){
     item.dataset.readingId=r.id;item.dataset.revision=r.revision;item.dataset.queued=String(r.queued);item.dataset.reviewReady=String(r.status==='read'&&r.reviewFinished===true&&r.queued);
     const details=[r.status?labels[r.status]:'',r.startDate?'Started '+r.startDate:'',r.finishDate?'Finished '+r.finishDate:'',...(r.formats||[]).map(f=>formatLabels[f.format]+(f.position!==null?' '+f.position+(f.unit==='percent'?'%':' '+f.unit):'')+(f.total!==null?' of '+f.total:'')),r.rating!=null?'My StoryGraph '+r.rating+' ★':'',r.goodreadsRating!=null?'My Goodreads '+r.goodreadsRating+' ★':'',r.review?(r.reviewFinished?'Review marked finished':'Private review notes saved'):''].filter(Boolean);
     if(details.length)main.append(el('p',details.join(' · '),'reading-summary-line'));
+    for(const [p,label] of Object.entries(providers))if(r.tags?.[p]?.length)main.append(el('p','My '+label+' tags to add: '+tagText(r.tags[p]),'reading-tag-line'));
     if(r.queued||Object.values(r.providers||{}).some(s=>s.state!=='draft')){
       const results=el('div','','reading-results');for(const [p,label] of Object.entries(providers)){const s=r.providers[p];const span=el('p',label+': '+states[s.state]+(s.note?' — '+s.note:''),'reading-provider-result');span.dataset.provider=p;span.dataset.state=s.state;results.append(span);}main.append(results);
     }
@@ -33,6 +36,7 @@ export function createReadingLog({call,active,notify,onChange}){
     editing={id:found?.id||crypto.randomUUID(),revision:found?.revision||'',captureIds:[...new Set([...(found?.captureIds||[]),...(r.captureIds||[])])]};
     for(const name of ['title','creator','isbn','status','startDate','finishDate','rating','goodreadsRating','review'])fill(data,name);
     if(!found||!found.status)getField('status').value=r.captureDefault?'to_read':(found?.status||'reading');
+    $('reading-tags-both').value='';for(const p of Object.keys(providers))$('reading-tags-'+p).value=tagText(data.tags?.[p]);
     $('reading-review-finished').checked=data.status==='read'&&data.reviewFinished===true;syncReviewGate();
     for(const f of Object.keys(formatLabels)){
       const v=data.formats?.find(x=>x.format===f), box=$('reading-format-'+f);box.checked=!!v;
@@ -60,6 +64,7 @@ export function createReadingLog({call,active,notify,onChange}){
     e.preventDefault();if(!editing||saving||!active())return;
     const queue=e.submitter?.value==='sync',body={...editing,queue};
     for(const name of ['title','creator','isbn','status','startDate','finishDate','rating','goodreadsRating','review'])body[name]=getField(name).value;
+    const common=$('reading-tags-both').value;body.tags=Object.fromEntries(Object.keys(providers).map(p=>[p,[common,$('reading-tags-'+p).value].filter(Boolean).join(', ')]));
     body.reviewFinished=body.status==='read'&&$('reading-review-finished').checked;
     if(body.rating&&!body.goodreadsRating&&Number.isInteger(Number(body.rating)))body.goodreadsRating=body.rating;
     body.formats=Object.keys(formatLabels).filter(f=>$('reading-format-'+f).checked).map(f=>({format:f,unit:$('reading-'+f+'-unit').value,position:$('reading-'+f+'-position').value,total:$('reading-'+f+'-total').disabled?'':$('reading-'+f+'-total').value,isbn:$('reading-'+f+'-isbn').value}));
@@ -82,14 +87,15 @@ export function createReadingLog({call,active,notify,onChange}){
     const r=group.record,d=r||group.identity;
     metadataEditing={id:r?.id||crypto.randomUUID(),revision:r?.revision||'',bookTitle:d.title,bookCreator:d.creator,isbn:d.isbn||'',updatedAt:group.updatedAt,captureIds:group.captures.map(c=>c.file.id)};
     $('book-metadata-title').textContent=d.title;
-    for(const p of Object.keys(providers))for(const f of ['title','creator','url','cover','rating','ratings','reviews',...(p==='storygraph'?['appeal']:[])]){const v=r?.metadata?.[p]?.[f];$('metadata-'+p+'-'+f).value=v??(f==='title'?d.title:f==='creator'?d.creator:'');}
+    for(const p of Object.keys(providers))for(const f of metaFields(p)){const v=r?.metadata?.[p]?.[f];$('metadata-'+p+'-'+f).value=(Array.isArray(v)?tagText(v):v)??(f==='title'?d.title:f==='creator'?d.creator:'');}
     $('book-metadata-status').textContent='';md.showModal();
   }
   $('book-metadata-close').onclick=()=>md.close();
   $('book-metadata-form').onsubmit=async e=>{
     e.preventDefault();const p=e.submitter?.value;if(!metadataEditing||!providers[p]||saving)return;
     const body={...metadataEditing,provider:p};
-    for(const f of ['title','creator','url','cover','rating','ratings','reviews',...(p==='storygraph'?['appeal']:[])])body[f]=$('metadata-'+p+'-'+f).value;
+    for(const f of metaFields(p))body[f]=$('metadata-'+p+'-'+f).value;
+    if(!body.personalTags.trim())body.personalTags=null;
     saving=true;const token=epoch;const buttons=[...$('book-metadata-form').querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);$('book-metadata-status').textContent='Saving…';
     try{const data=await call('-reading-metadata',body);if(token!==epoch||!active())return;revision++;records=data.records;const r=records.find(x=>x.id===body.id||sameBook(x,{title:body.bookTitle,creator:body.bookCreator,isbn:body.isbn}));metadataEditing.id=r.id;metadataEditing.revision=r.revision;render();$('book-metadata-status').textContent=providers[p]+' information saved.';notify(providers[p]+' information saved.');}
     catch(e){if(token===epoch)$('book-metadata-status').textContent=e.message;}finally{if(token===epoch){saving=false;buttons.forEach(b=>b.disabled=false)}}

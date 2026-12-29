@@ -11,6 +11,21 @@ function date(x){if(!x)return '';const s=string(x,10);requireValid(s,/^\d{4}-\d{
 function number(x,max,step=1){if(x===''||x===null||x===undefined)return null;const v=Number(x);requireValid(v,typeof x!=='boolean'&&Number.isFinite(v)&&v>=0&&v<=max&&Math.abs(v/step-Math.round(v/step))<1e-6,'Enter a valid number.');return v;}
 function isbn(x){const v=validISBN(x);requireValid(v,!x||!!v,'Enter a valid ISBN.');return v;}
 export const workKey=(r)=>[r.title,r.creator].map(x=>String(x||'').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')).join('|');
+// User tags are additive requests, never shelf replacements or deletions.
+export function normalizeTags(value,{goodreads=false,max=40}={}){
+ const parts=Array.isArray(value)?value:typeof value==='string'?value.split(/[,\n]/):[];
+ const result=[],seen=new Set();
+ for(const part of parts){
+  if(typeof part!=='string')throw Error('Enter tags separated by commas or newlines.');
+  const tag=part.trim().replace(/\s+/g,' ');if(!tag)continue;
+  if(tag.length>80||/[\u0000-\u001f\u007f]/.test(tag))throw Error('Each tag must be 80 characters or fewer.');
+  const key=tag.normalize('NFKC').toLowerCase();
+  if(goodreads&&['read','want-to-read','to-read','currently-reading','all'].includes(key.replace(/[ _-]+/g,'-')))throw Error('Use the reading status field for standard Goodreads shelves.');
+  if(!seen.has(key)){seen.add(key);result.push(tag);}
+ }
+ if(result.length>max)throw Error('Use at most '+max+' tags per service.');
+ return result;
+}
 export function normalizeReadingEntry(input){
   const title=string(input.title,240),creator=string(input.creator,200),isbnValue=isbn(input.isbn);
   requireValid(title,!!title&&!!creator,'Enter a title and author.');
@@ -29,15 +44,16 @@ export function normalizeReadingEntry(input){
   });
   const review=typeof input.review==='string'?input.review.trim().slice(0,12000):'';
   const reviewFinished=input.reviewFinished===true&&status==='read'&&!!review;
-  return {title,creator,isbn:isbnValue,status,startDate:start,finishDate:finish,rating,goodreadsRating,formats:positions,review,reviewFinished};
+  const tags={goodreads:normalizeTags(input.tags?.goodreads,{goodreads:true}),storygraph:normalizeTags(input.tags?.storygraph)};
+  return {title,creator,isbn:isbnValue,status,startDate:start,finishDate:finish,rating,goodreadsRating,formats:positions,review,reviewFinished,tags};
 }
 export function updateReadingEntry(records,input,now=new Date().toISOString()){
   requireValid(input.id,idOK(input.id),'Invalid reading entry.');
-  const fields=normalizeReadingEntry(input),index=records.findIndex(r=>r.id===input.id),old=records[index];
+  const index=records.findIndex(r=>r.id===input.id),old=records[index],fields=normalizeReadingEntry({...input,tags:input.tags??old?.tags});
   requireValid(input.revision,(old?.revision||'')===(input.revision||''),'This reading entry changed. Refresh before saving.');
   const duplicate=records.find(r=>r.id!==input.id&&sameBook(r,fields));
   requireValid(duplicate,!duplicate,'This book already has a reading entry. Edit that entry instead.');
-  const queued=input.queue===true;requireValid(queued,!queued||!!(fields.status||fields.startDate||fields.finishDate||fields.rating||fields.goodreadsRating||fields.formats.length||fields.reviewFinished),'Choose at least one reading update before syncing.');
+  const queued=input.queue===true;requireValid(queued,!queued||!!(fields.status||fields.startDate||fields.finishDate||fields.rating||fields.goodreadsRating||fields.formats.length||fields.reviewFinished||fields.tags.goodreads.length||fields.tags.storygraph.length),'Choose at least one reading update before syncing.');
   const captureIds=mergeCaptureIds(old,input);
   const next={...fields,captureIds,metadata:old&&sameBook(old,fields)?old.metadata||{}:{},id:input.id,revision:crypto.randomUUID(),updatedAt:now,queued,providers:Object.fromEntries(providers.map(p=>[p,{state:queued?'pending':'draft',note:''}]))};
   return [...records.filter(r=>r.id!==input.id),next];
@@ -65,7 +81,9 @@ export function normalizeBookMetadata(input,now=new Date().toISOString()){
  requireValid(url,!!url&&!!title&&!!creator,'Enter the verified book page, title and author.');
  const rating=number(input.rating,5,.01),ratings=number(input.ratings,1e10),reviews=number(input.reviews,1e10);
  const appeal=string(input.appeal,2500);
- return {title,creator,url,cover,rating,ratings,reviews,appeal:p==='storygraph'?appeal:'',checkedAt:now};
+ const genres=p==='goodreads'?normalizeTags(input.genres,{max:100}):[];
+ const personalTags=input.personalTags==null?null:normalizeTags(input.personalTags,{max:100});
+ return {title,creator,url,cover,rating,ratings,reviews,appeal:p==='storygraph'?appeal:'',genres,personalTags,checkedAt:now};
 }
 const mergeCaptureIds=(old,input)=>[...new Set([...(old?.captureIds||[]),...(Array.isArray(input.captureIds)?input.captureIds.filter(x=>typeof x==='string'&&x.length<300):[])])].slice(0,100);
 export function updateBookMetadata(records,input,now=new Date().toISOString()){
@@ -75,7 +93,7 @@ export function updateBookMetadata(records,input,now=new Date().toISOString()){
  if(match){
   requireValid(match,(match.revision||'')===(input.revision||''),'This reading entry changed. Refresh before saving.');
   requireValid(match,sameBook(match,identity),'Book identity changed. Refresh before saving.');
-  return records.map(r=>r.id===match.id?{...r,captureIds:mergeCaptureIds(r,input),metadata:{...r.metadata,[input.provider]:data}}:r);
+  return records.map(r=>r.id===match.id?{...r,captureIds:mergeCaptureIds(r,input),metadata:{...r.metadata,[input.provider]:{...data,personalTags:data.personalTags??r.metadata?.[input.provider]?.personalTags??null}}}:r);
  }
  requireValid(input.id,idOK(input.id)&&!input.revision,'Invalid book identity.');
  const fields=normalizeReadingEntry({title:input.bookTitle,creator:input.bookCreator,isbn:input.isbn,status:''});
