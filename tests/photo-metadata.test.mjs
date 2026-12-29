@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {formatCaptureTags,parseCaptureBytes,fetchBounded} from '../photo-metadata.js';
+import {formatCaptureTags,parseCaptureBytes,fetchBounded,visiblePhotosPending} from '../photo-metadata.js';
 
 // A small synthetic JPEG with an embedded EXIF TIFF containing a capture time,
 // explicit offset, and synthetic GPS values. No actual user's image or location.
@@ -45,4 +45,14 @@ test('bounded streams parse responses without a content-length, and stop at the 
  assert.equal(asked.headers.Range,'bytes=0-3');
  assert.equal(asked.credentials,'same-origin');
  assert.equal(await fetchBounded('https://example.test/attachment',4,undefined,true,async()=>new Response('',{status:403})),null);
+});
+
+test('only incomplete visible photographs block the caption queue',()=>{
+  const img=(complete,box)=>({complete,getBoundingClientRect:()=>box});
+  const inside={left:1,right:100,top:10,bottom:100,width:99,height:90};
+  const outside={...inside,top:1000,bottom:1090};
+  const hidden={...inside,width:0,height:0};
+  const root=images=>({querySelectorAll:()=>images});
+  assert.equal(visiblePhotosPending(root([img(false,inside)]),400,800),true);
+  assert.equal(visiblePhotosPending(root([img(true,inside),img(false,outside),img(false,hidden)]),400,800),false);
 });

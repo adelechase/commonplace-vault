@@ -1,11 +1,5 @@
 // Read only capture metadata from the user's own photographs, in the browser.
 // No reverse-geocoding service, no persistent metadata cache, no EXIF markup insertion.
-import {createReader,tagFilter} from 'exifreader/core';
-import {jpeg,tiff,png,heic,avif,webp} from 'exifreader/formats';
-import {exif,gps,xmp,iptc} from 'exifreader/groups';
-
-const reader=createReader({formats:[jpeg,tiff,png,heic,avif,webp],groups:typeof DOMParser==="function"?[exif,gps,xmp,iptc]:[exif,gps,iptc],tagFilter});
-const filters={exif:['DateTimeOriginal','OffsetTimeOriginal','GPSLatitude','GPSLatitudeRef','GPSLongitude','GPSLongitudeRef'],gps:true,xmp:['DateTimeOriginal','DateCreated','City','State','Country','Location','Sublocation'],iptc:['Date Created','Time Created','City','Province/State','Country/Primary Location Name','Sub-location']};
 const infoText=tag=>{
   const value=typeof tag==='string'?tag:tag?.description;
   return typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120):'';
@@ -38,20 +32,20 @@ export function formatCaptureTags(tags={}){
   return {date:capture?.date||'',time:capture?.time||'',offset:offsetLabel(infoText(exif.OffsetTimeOriginal)||capture?.offset),location:place||coords};
 }
 export async function parseCaptureBytes(bytes){
-  try{return formatCaptureTags(await reader.load(bytes,{expanded:true,includeTags:filters}));}
+  try{const {readCaptureTags}=await import('./photo-parser.js');return formatCaptureTags(await readCaptureTags(bytes));}
   catch{return {date:'',time:'',offset:'',location:''};}
 }
 const HEADER_BYTES=512*1024,MAX_FULL=8*1024*1024;
 const supported=/\.(?:jpe?g|png|heic|heif|avif|webp|tiff?)$/i;
 const cache=new Map();let active=0,generation=0;const pending=[],controllers=new Set(),observed=new Map();
-let watcher=null,removalWatcher=null;
+let watcher=null,removalWatcher=null,pumpTimer=null,idleHandle=null;
 export function resetPhotoMetadata(){
-  generation++;cache.clear();watcher?.disconnect();removalWatcher?.disconnect();watcher=null;removalWatcher=null;observed.clear();
+  generation++;clearTimeout(pumpTimer);pumpTimer=null;if(idleHandle!==null&&typeof cancelIdleCallback==='function')cancelIdleCallback(idleHandle);idleHandle=null;cache.clear();watcher?.disconnect();removalWatcher?.disconnect();watcher=null;removalWatcher=null;observed.clear();
   for(const task of pending.splice(0))task.resolve(null);
   for(const abort of controllers)abort.abort();
 }
 export async function fetchBounded(url,limit,signal,partial,fetcher=fetch){
-  const r=await fetcher(url,{credentials:'same-origin',redirect:'error',cache:'no-store',signal,headers:partial?{Range:'bytes=0-'+(limit-1)}:{}});
+  const r=await fetcher(url,{credentials:'same-origin',redirect:'error',cache:'no-store',priority:'low',signal,headers:partial?{Range:'bytes=0-'+(limit-1)}:{}});
   if(!r.ok||!r.body)return null;
   // A streamed MEGA response may omit Content-Length. Consume no more than
   // the explicit byte budget, and cancel if the response is larger.
@@ -88,28 +82,59 @@ async function detailsFor(file,href,signal){
   }
   return data;
 }
-function pump(){
-  while(active<2&&pending.length){
-    const task=pending.shift();
-    if(task.generation!==generation){task.resolve(null);continue}
-    active++;const abort=new AbortController();controllers.add(abort);
-    detailsFor(task.file,task.href,abort.signal).then(task.resolve,()=>task.resolve(null)).finally(()=>{controllers.delete(abort);active--;pump()});
-  }
+// EXIF reads compete with the original MEGA photo requests. Defer them until
+// the visible images have loaded, wait briefly for paint, and use one low-
+// priority request at a time. Offscreen lazy images never block the queue.
+export function visiblePhotosPending(root=document,width=window.innerWidth,height=window.innerHeight){
+  return [...root.querySelectorAll('img.creative-cover, .note-attachment img')].some(img=>{
+    if(img.complete)return false;
+    const r=img.getBoundingClientRect();
+    return r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<height&&r.left<width;
+  });
 }
-function captureDetails(file,href){
+function isVisible(node){
+  if(!node.isConnected)return false;
+  const r=node.getBoundingClientRect();
+  return r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<window.innerHeight&&r.left<window.innerWidth;
+}
+function pump(){
+  if(active||!pending.length||pumpTimer!==null||idleHandle!==null)return;
+  pumpTimer=setTimeout(()=>{
+    pumpTimer=null;
+    if(visiblePhotosPending()){pump();return;}
+    const work=()=>{
+      idleHandle=null;
+      if(visiblePhotosPending()){pump();return;}
+      // Discard obsolete requests instead of loading metadata for views the
+      // user has already left. A duplicate visible subscriber keeps it alive.
+      while(pending.length){
+        const task=pending.shift();
+        if(task.generation!==generation||![...task.captions].some(isVisible)){task.resolve(null);continue;}
+        active++;const abort=new AbortController();controllers.add(abort);
+        detailsFor(task.file,task.href,abort.signal).then(task.resolve,()=>task.resolve(null)).finally(()=>{controllers.delete(abort);active--;pump()});
+        return;
+      }
+    };
+    if(typeof requestIdleCallback==='function')idleHandle=requestIdleCallback(work,{timeout:700});
+    else work();
+  },200);
+}
+function captureDetails(file,href,caption){
   const key=JSON.stringify([file.id,file.version||file.modifiedTime,file.size]);
   if(!cache.has(key)){
-    const promise=new Promise(resolve=>{pending.push({file,href,resolve,generation});pump()});
+    const promise=new Promise(resolve=>{pending.push({file,href,resolve,generation,key,captions:new Set([caption])});pump()});
     cache.set(key,promise);promise.then(data=>{if(!data&&cache.get(key)===promise)cache.delete(key)});
     if(cache.size>96)cache.delete(cache.keys().next().value);
   }
+  else pending.find(task=>task.key===key)?.captions.add(caption);
   return cache.get(key);
 }
 export function makePhotoCaption(file,href,cls='photo-caption'){
   const caption=document.createElement('span');caption.className=cls+' photo-details';caption.textContent='Reading capture details…';
   const token=generation;
-  const run=()=>captureDetails(file,href).then(data=>{
+  const run=()=>captureDetails(file,href,caption).then(data=>{
     if(!caption.isConnected||token!==generation)return;
+    if(!data&&!isVisible(caption)&&watcher){observed.set(caption,run);watcher.observe(caption);return;}
     const date=document.createElement('span');date.className='photo-date';date.textContent=!data?'Capture date/time unavailable':data.date?(data.date+(data.time?' · '+data.time+(data.offset?' '+data.offset:''):' · Time not recorded')):'Date and time not recorded';
     const location=document.createElement('span');location.className='photo-location';location.textContent=!data?'Location unavailable':data.location||'Location not recorded';
     caption.replaceChildren(date,location);
@@ -119,7 +144,7 @@ export function makePhotoCaption(file,href,cls='photo-caption'){
     if(!watcher){
       watcher=new IntersectionObserver(entries=>{
         for(const entry of entries)if(entry.isIntersecting){const callback=observed.get(entry.target);watcher?.unobserve(entry.target);observed.delete(entry.target);callback?.();}
-      },{rootMargin:'100px'});
+      },{rootMargin:'0px'});
       if(typeof MutationObserver==='function'){
         removalWatcher=new MutationObserver(()=>{for(const node of observed.keys())if(!node.isConnected){watcher?.unobserve(node);observed.delete(node);}});
         removalWatcher.observe(document.querySelector('main')||document.body,{childList:true,subtree:true});
