@@ -1261,9 +1261,11 @@ dialog h2{font-size:28px;line-height:1.15}
 
 /* Dedicated non-indexed book and film archive. */
 .side-heading .eyebrow{margin-inline-start:0;text-align:left;align-self:flex-start}
-.media-archive-capture{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:18px 0}
-.media-archive-capture button{min-height:44px}
-.archive-storygraph-info{font-size:13px;max-width:70ch}
+.media-archive-capture{display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px 14px;margin:12px 0 8px;max-width:900px}
+.archive-capture-group{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:0}
+.archive-capture-group .primary{min-height:42px}
+.archive-capture-group .text-action{min-height:32px;padding:4px 6px;font-size:13px;text-align:center}
+.archive-reading-action{margin-left:auto}
 .archive-entries{display:flex;flex-direction:column;max-width:900px}
 .archive-entry{display:grid;grid-template-columns:minmax(85px,140px) minmax(0,1fr);gap:18px;padding:18px 0;border-bottom:1px dotted var(--journal-rule);align-items:start}
 .archive-entry img{width:100%;height:auto;max-height:205px;object-fit:contain;background:#303e35;padding:7px;box-sizing:border-box}
@@ -1273,7 +1275,7 @@ dialog h2{font-size:28px;line-height:1.15}
 .archive-entry-actions a,.archive-entry-actions button{min-height:44px;display:inline-flex;align-items:center;padding:5px 7px}
 #archive-exceptions{color:var(--accent);font-weight:600}
 #archive-edit-dialog label{display:flex;flex-direction:column;margin:10px 0;gap:4px}
-@media(max-width:480px){.archive-entry{grid-template-columns:92px minmax(0,1fr);gap:10px}.archive-entry h2{font-size:17px}.archive-entry-actions{gap:3px}.archive-entry img{padding:4px}.media-archive-capture .primary{flex:1 1 125px}}
+@media(max-width:480px){.archive-entry{grid-template-columns:92px minmax(0,1fr);gap:10px}.archive-entry h2{font-size:17px}.archive-entry-actions{gap:3px}.archive-entry img{padding:4px}.archive-capture-group{flex:1 1 132px}.archive-reading-action{margin-left:0;flex-grow:0}}
 
 .archive-providers{margin:8px 0;display:flex;flex-direction:column;gap:8px}
 .archive-provider{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -1305,10 +1307,20 @@ dialog h2{font-size:28px;line-height:1.15}
 #reading-log-dialog .dialog-actions{position:sticky;bottom:-24px;padding:10px 0;background:var(--paper);border-top:1px dotted var(--journal-rule)}
 @media(max-width:480px){.reading-log-entry{display:block}.reading-log-actions{flex-direction:row;flex-wrap:wrap}.reading-two,.reading-format-fields{grid-template-columns:1fr}#reading-log-dialog input,#reading-log-dialog select,#reading-log-dialog textarea{font-size:16px}#reading-log-dialog{padding:16px}.reading-log-heading h2{font-size:22px}}
 /* Reading journal: a single chronological notebook, not stacked cards. */
-.book-stream-header{margin:20px 0 8px;padding-top:10px}
-.reading-filter{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px}
-.reading-filter select,.reading-filter input{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);padding:10px;min-height:44px;border-radius:4px}
-.reading-filter input{flex:1 1 235px;min-width:0}
+.book-stream-header{margin:8px 0 4px;padding-top:10px}
+.reading-filter{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:3px 0 6px}
+.reading-month-filter,.reading-search-filter{display:flex;align-items:center;gap:7px;min-width:0}
+.reading-month-filter{flex:0 1 auto}
+.reading-search-filter{flex:1 1 155px}
+.reading-filter select,.reading-filter input{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);padding:5px 8px;min-height:36px;height:36px;box-sizing:border-box;border-radius:4px}
+.reading-filter select{width:188px;max-width:100%;min-width:0;text-overflow:ellipsis}
+.reading-filter input{flex:1 1 0;min-width:0;width:100%}
+.archive-counts{display:flex;flex-wrap:wrap;align-items:center;gap:3px 10px;font-size:13px}
+.archive-counts p{margin:0}
+.archive-counts #archive-status:not(:empty)::before{content:"·";margin-right:8px}
+.archive-counts #archive-refresh{margin-left:auto;min-height:32px}
+.archive-counts #archive-refresh:hover{color:var(--accent)}
+#media-archive-view #archive-exceptions{margin:4px 0}
 .book-cover-placeholder{width:100%;min-height:120px;display:grid;place-items:center;border:1px dotted var(--journal-rule);color:var(--muted);font:normal 13px var(--serif);letter-spacing:.13em}
 .book-updated{font-size:12px}
 .book-public-metadata{display:block;margin:8px 0;line-height:1.5;font-size:.92rem}
@@ -1322,7 +1334,7 @@ dialog h2{font-size:28px;line-height:1.15}
 #book-metadata-dialog label{display:flex;flex-direction:column;gap:5px;margin:10px 0}
 #book-metadata-dialog textarea{font:inherit;width:100%;background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:10px}
 #book-metadata-dialog fieldset{min-width:0;margin:12px 0;border:1px dotted var(--journal-rule);padding:10px}
-@media(max-width:480px){.reading-filter input{flex-basis:100%}.book-public-metadata{font-size:.83rem}.book-provider-link{display:block}.book-cover-placeholder{min-height:100px}#book-metadata-dialog input,#book-metadata-dialog textarea,.reading-filter input,.reading-filter select{font-size:16px}}
+@media(max-width:480px){.reading-filter select{width:155px}.reading-month-filter{flex:0 1 auto}.reading-search-filter{flex:1 1 120px}.reading-filter select,.reading-filter input{min-height:40px;height:40px}.archive-counts #archive-refresh{margin-left:0}.book-public-metadata{font-size:.83rem}.book-provider-link{display:block}.book-cover-placeholder{min-height:100px}#book-metadata-dialog input,#book-metadata-dialog textarea,.reading-filter input,.reading-filter select{font-size:16px}}
 /* Six equal, comfortably tappable mobile workspace destinations. */
 @media(max-width:740px){
  .mobile-nav button{padding-inline:2px;min-width:0;flex:1 1 0}

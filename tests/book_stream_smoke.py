@@ -9,8 +9,8 @@ import os, json
 root=Path(__file__).resolve().parents[1]
 done=Event(); results=[]
 js=r'''
-import {createMediaArchive} from './media-archive.js?v=40';
-import {monthOf} from './book-stream.js?v=40';
+import {createMediaArchive} from './media-archive.js?v=41';
+import {monthOf} from './book-stream.js?v=41';
 const $=id=>document.getElementById(id);
 const wait=async pred=>{for(let i=0;i<100;i++){if(pred())return;await new Promise(r=>setTimeout(r,60))}throw Error('wait timed out')};
 const check=(v,msg)=>{if(!v)throw Error(msg)};
@@ -59,7 +59,7 @@ class Handler(SimpleHTTPRequestHandler):
  def log_message(self,*args):pass
  def do_GET(self):
   if self.path in ('/','/qa.js'):
-   b=(root/'dist/index.html').read_text().replace('<script type="module" src="./app.js?v=40"></script>','<script type="module" src="/qa.js"></script>').encode() if self.path=='/' else js
+   b=(root/'dist/index.html').read_text().replace('<script type="module" src="./app.js?v=41"></script>','<script type="module" src="/qa.js"></script>').encode() if self.path=='/' else js
    self.send_response(200);self.send_header('Content-Type','text/html' if self.path=='/' else 'text/javascript');self.end_headers();self.wfile.write(b);return
   super().do_GET()
  def do_POST(self):

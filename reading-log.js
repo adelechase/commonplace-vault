@@ -1,4 +1,4 @@
-import {sameBook} from './book-stream.js?v=40';
+import {sameBook} from './book-stream.js?v=41';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const labels={to_read:'Want to read',reading:'Currently reading',read:'Read',dnf:'Did not finish',paused:'Paused','':'No shelf change'};

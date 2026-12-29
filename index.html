@@ -11,8 +11,8 @@
 <link rel="icon" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./studio-style.css?v=40">
-<script type="module" src="./app.js?v=40"></script>
+<link rel="stylesheet" href="./studio-style.css?v=41">
+<script type="module" src="./app.js?v=41"></script>
 </head>
 <body>
 <header class="topbar">
@@ -99,22 +99,18 @@
     <header class="archive-heading"><div class="spread-title"><h1 id="media-archive-heading">Media Archive</h1><span class="spread-subtitle">books, reading &amp; films</span></div><svg class="nav-icon menu-sticker ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M3 8h26v19H3Z M3 13h26 M9 8l3 5m6-5 3 5m5-5 3 5 M12 17l8 4-8 4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></header>
     <p class="muted">Photograph a book cover, barcode, or film poster. Identification runs automatically. These images stay separate from notes, attachments, photo search, and the Index.</p>
     <div class="media-archive-capture">
-      <button type="button" class="primary" id="archive-book-camera">+ Book cover</button>
-      <button type="button" class="primary" id="archive-movie-camera">+ Film poster</button>
-      <button type="button" class="text-action" id="archive-book-file">Choose book image</button>
-      <button type="button" class="text-action" id="archive-movie-file">Choose film image</button>
+      <div class="archive-capture-group"><button type="button" class="primary" id="archive-book-camera">+ Book cover</button><button type="button" class="text-action" id="archive-book-file">Choose book image</button></div>
+      <div class="archive-capture-group"><button type="button" class="primary" id="archive-movie-camera">+ Film poster</button><button type="button" class="text-action" id="archive-movie-file">Choose film image</button></div>
+      <div class="archive-capture-group archive-reading-action"><button type="button" id="reading-log-new" class="primary">+ Reading update</button></div>
       <input type="file" hidden id="archive-camera-input" accept="image/jpeg,image/png,image/webp" capture="environment">
       <input type="file" hidden id="archive-file-input" accept="image/jpeg,image/png,image/webp">
     </div>
     <section class="reading-log book-stream-header" aria-labelledby="reading-log-heading">
-      <div class="reading-log-heading"><h2 id="reading-log-heading">Reading journal</h2><button type="button" id="reading-log-new" class="primary">+ Reading update</button></div>
-      <div class="reading-filter"><label for="reading-month">Month</label><select id="reading-month"></select><label for="reading-search" class="visually-hidden">Search all months for a book</label><input id="reading-search" type="search" placeholder="Search your books across months" autocomplete="off"><button type="button" class="text-action" id="reading-clear-search" hidden>Clear</button></div>
-      <p id="reading-log-status" class="muted" role="status" aria-live="polite"></p>
-      <p class="muted">One entry per book. Updates move it to the top; earlier months are archived. Review notes stay private until you finish both the book and review.</p>
+      <div class="reading-log-heading"><h2 id="reading-log-heading">Reading journal</h2></div>
+      <div class="reading-filter"><div class="reading-month-filter"><label for="reading-month">Month</label><select id="reading-month"></select></div><div class="reading-search-filter"><input id="reading-search" type="search" aria-label="Search all months for a book" placeholder="Search all months" autocomplete="off"><button type="button" class="text-action" id="reading-clear-search" hidden>Clear</button></div></div>
+      <div class="archive-counts"><p id="reading-log-status" class="muted" role="status" aria-live="polite"></p><p id="archive-status" role="status" aria-live="polite" class="muted"></p><button type="button" class="text-action" id="archive-refresh">Refresh status</button></div>
+      <p id="archive-exceptions" role="status" hidden></p>
     </section>
-    <p id="archive-status" role="status" aria-live="polite" class="muted"></p>
-    <p id="archive-exceptions" role="status" hidden></p><button type="button" class="text-action" id="archive-refresh">Refresh status</button>
-    <p class="muted archive-storygraph-info">Books are queued for Goodreads and StoryGraph after identification. Sync checks both shelves before adding anything. A book already read, an ambiguous match, or a missing match is flagged for review.</p>
   <section id="book-metadata-dialog" hidden aria-labelledby="book-metadata-heading"><form id="book-metadata-form">
     <div class="dialog-heading"><h2 id="book-metadata-heading">Provider data entry</h2><button type="button" id="book-metadata-close" class="iconbtn" aria-label="Close provider data entry">×</button></div>
     <p id="book-metadata-title"></p><p class="muted">Public book details from verified sources, kept separately from your own reading information. Missing fields stay blank.</p>
