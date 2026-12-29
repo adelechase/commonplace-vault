@@ -118,5 +118,5 @@ export function createMediaArchive({getStore,notify}){
   async function retry(f){try{status('Identifying photograph…');await call('-retry',{id:f.id});loaded.delete(f.id);refresh()}catch(e){status(e.message)}}
   function stop(){clearInterval(poll);poll=null}
   function reset(){readingLog.reset();stop();epoch++;files=[];loaded.clear();limit=12;loading=false;uploading=false;editing=null;$('archive-entries').replaceChildren();if($('archive-edit-dialog').open)$('archive-edit-dialog').close()}
-  return {start(){stop();refresh();poll=setInterval(refresh,20000)},stop,reset};
+  return {start(){stop();refresh();poll=setInterval(refresh,20000)},async reload(){loaded.clear();await refresh()},stop,reset};
 }

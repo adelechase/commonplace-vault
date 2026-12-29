@@ -1,4 +1,5 @@
-import {createMediaArchive} from './media-archive.js?v=33';
+import {rememberView,restoreView,clearView} from './view-state.js?v=34';
+import {createMediaArchive} from './media-archive.js?v=34';
 import {DemoDrive,FOLDER,isNote} from './drive.js';
 import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js?v=30';
 import {renderMarkdown} from './markdown.js';
@@ -32,7 +33,7 @@ function focusEditor(){if(state.mode==='markdown')source.focus();else if(state.m
 const attachmentUI=createAttachmentUI({getStore:()=>state.store,canInsert:()=>!!state.note&&!source.readOnly,insertLink:link=>{if(!state.note||source.readOnly)return;source.value=source.value.trimEnd()+'\n\n'+link+'\n';showMode('edit');controls();focusEditor()},attachFile:attachToCurrentNote,notify:toast,onUpload:savedAttachment,onSimilar:similarPhotos});
 $('attachments-nav').onclick=()=>{if(state.note&&!$('editor').hidden&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''));else attachmentUI.open()};
 $('note-attach').onclick=()=>{if(state.note&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''))};
-window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()){e.preventDefault();e.returnValue=''}});
+window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()||$('reading-log-dialog').open||$('archive-edit-dialog').open){e.preventDefault();e.returnValue=''}});
 const beeTogglePending=new Set();
 function linkedBeeTask(body){const p=noteProperties(body);return p?.type==='task'&&p.source==='bee'&&p.source_id?{id:p.source_id,completed:['done','completed'].includes(p.status)||!!p.completed_on}:null;}
 let toastTimer, sessionLost=false;
@@ -131,6 +132,30 @@ function controls(){
   $('demo').hidden=active;
   window.onbeforeunload=(dirty()||captureDirty()||attachmentUI.dirty())?e=>{e.preventDefault();e.returnValue=''}:null;
 }
+function tabStorage(){try{return window.sessionStorage}catch{return null}}
+function rememberCurrentView(){
+  if(!state.store||state.demo||sessionLost)return;
+  const view=views.find(v=>!$(v).hidden);
+  if(!view||view==='welcome'||(view==='editor'&&state.note?.draft))return;
+  rememberView({view,note:view==='editor'?state.note?.file.id:null,folder:state.folder,mode:state.mode,
+    filter:cabinetFilter,layout:cabinetLayout,size:cabinetSize,sort:$('cabinet-sort').value,query:view==='cabinet-view'?$('cabinet-search').value:''},location,history,tabStorage());
+}
+async function openSavedView(saved){
+  if(saved.view==='editor'&&saved.note){
+    await openNote(saved.note,true,saved.mode);
+    if(state.note?.file.id===saved.note){if(state.folder)loadFolder(state.folder);return;}
+    toast('The previously opened note is unavailable. Opening Studio instead.',true);
+  }else if(saved.view==='media-archive-view'){showArchive();return}
+  else if(saved.view==='today-view'){showToday(true);return}
+  else if(saved.view==='journal-view'){showJournal();return}
+  else if(saved.view==='cabinet-view'){
+    showCabinet(false,saved.filter);setCabinetLayout(saved.layout);
+    if(saved.folder&&state.entries.get(saved.folder)?.mimeType===FOLDER)goFolder(saved.folder);
+    $('cabinet-sort').value=saved.sort;cabinetSize=saved.size;$('cabinet-size').value=saved.size;
+    $('cabinet-search').value=saved.query;startUnifiedSearch(true);rememberCurrentView();return;
+  }
+  showToday(true,'studio-view');
+}
 function setView(id){
   if(id!=='editor')rich.clear();
   for(const v of views)$(v).hidden=v!==id;
@@ -139,7 +164,7 @@ function setView(id){
     if(v===selected)$(nav).setAttribute('aria-current','page');else $(nav).removeAttribute('aria-current');
   }
   if(id!=='media-archive-view')archiveUI.stop();
-  $('main').focus({preventScroll:true});controls();
+  $('main').focus({preventScroll:true});controls();rememberCurrentView();
 }
 function withinFolder(id,ancestor){
   if(!ancestor)return false;const seen=new Set();
@@ -183,7 +208,7 @@ function openCollection(id){
   resetPhotoSearch();
   state.note=null;source.value='';goFolder(id);openSidebar();setView('cabinet-view');
   $('cabinet-search').value=state.entries.get(id)?.name||'';cabinetFilter='note';cabinetLimit=18;
-  markFilter();ensureIndex().catch(()=>{});ensureMedia();renderCreative();
+  markFilter();ensureIndex().catch(()=>{});ensureMedia();renderCreative();rememberCurrentView();
 }
 function renderCreative(){
   if(!state.store||sessionLost)return;
@@ -219,7 +244,7 @@ function showCabinet(focus=false,filter='all'){
   if(!state.store||state.loading||state.saving||!allowDiscard())return false;
   resetPhotoSearch();
   state.note=null;source.value='';setView('cabinet-view');closeSidebar();cabinetFilter=filter;cabinetLimit=18;$('cabinet-search').value='';markFilter();
-  ensureIndex().then(renderCreative).catch(()=>{$('cabinet-status').textContent='Vault index unavailable. Refresh to retry.'});ensureMedia();renderCreative();if(focus)$('cabinet-search').focus();if(filter==='photo')getPhotoStatus();return true;
+  ensureIndex().then(renderCreative).catch(()=>{$('cabinet-status').textContent='Vault index unavailable. Refresh to retry.'});ensureMedia();renderCreative();if(focus)$('cabinet-search').focus();if(filter==='photo')getPhotoStatus();rememberCurrentView();return true;
 }
 function showJournal(){
   if(!state.store||state.loading||state.saving||!allowDiscard())return;
@@ -284,7 +309,7 @@ function nav(){
   renderCreative();
 }
 function goFolder(id){
-  if(state.loading||state.saving)return;state.folder=id;$('search').value='';nav();
+  if(state.loading||state.saving)return;state.folder=id;$('search').value='';nav();rememberCurrentView();
   if(!indexReady&&!folderReady.has(id))loadFolder(id);
 }
 function recordLocal(file){state.entries.set(file.id,file);localChanges.set(file.id,{file,revision:++localRevision});summaryCache.delete(file.id);excerptCache.delete(file.id);renderCreative()}
@@ -327,7 +352,7 @@ function loadFolder(id){
 function showMode(mode){
   state.mode=mode;$('read-tab').setAttribute('aria-pressed',String(mode==='read'));$('edit-tab').setAttribute('aria-pressed',String(mode==='edit'));$('markdown-tab').setAttribute('aria-pressed',String(mode==='markdown'));source.hidden=mode!=='markdown';$('rich-edit-view').hidden=mode!=='edit';$('preview').hidden=mode!=='read';
   if(mode==='read'){rich.clear();drawPreview()}else if(mode==='markdown'){rich.clear()}else if(mode==='edit'){rich.load(source.value);rich.setReadOnly(source.readOnly||!state.note)}
-  updateNoteHeading();
+  updateNoteHeading();rememberCurrentView();
 }
 function attachmentReference(dest){return !!fileType(dest)&&(/^10 Attachments\//i.test(dest)||!dest.includes('/'))}
 function drawPreview(){
@@ -402,7 +427,7 @@ function presentNote(note,mode='read'){
   $('note-title').textContent=note.file.name.replace(/\.md$/i,'');
   setView('editor');showMode(mode);nav();closeSidebar();$('main').focus({preventScroll:true});
 }
-async function openNote(id,force=false){
+async function openNote(id,force=false,mode='read'){
   if(state.loading||state.saving)return;
   if(!force&&state.note?.file.id===id){closeSidebar();return}
   if(!allowDiscard())return;
@@ -410,19 +435,20 @@ async function openNote(id,force=false){
   busy(true);
   try{
     const note=await state.store.read(id);if(ticket!==state.serial)return;
-    presentNote(note);
+    presentNote(note,mode);
   }catch(e){toast(e.message,true)}finally{busy(false)}
 }
 async function refresh(){
   if(!state.store||state.loading||state.saving)return;
+  if(!$('media-archive-view').hidden){await archiveUI.reload();return}
   if(!$('today-view').hidden){await showToday();return}
   if(!$('studio-view').hidden){ensureMedia(true);await showToday(false,'studio-view');return}
-  if(!$('cabinet-view').hidden){ensureMedia(true);await ensureIndex(true).catch(e=>toast(e.message,true));renderCreative();return}
+  if(!$('cabinet-view').hidden){ensureMedia(true);await ensureIndex(true).catch(e=>toast(e.message,true));if(!$('cabinet-view').hidden&&$('cabinet-search').value.trim())startUnifiedSearch(true);else renderCreative();return}
   if(!$('journal-view').hidden){await ensureIndex(true).catch(e=>toast(e.message,true));renderCreative();return}
   busy(true);
   try{await ensureIndex(true);toast(dirty()?'Vault refreshed. Unsaved note left untouched.':'Vault refreshed.');}
   catch(e){toast(e.message,true)}finally{busy(false)}
-  if(state.note&&!dirty()&&state.entries.has(state.note.file.id))await openNote(state.note.file.id,true);
+  if(state.note&&!dirty()&&state.entries.has(state.note.file.id))await openNote(state.note.file.id,true,state.mode);
 }
 async function activate(store,demo){
   const list=await store.index(!demo); // Only root and direct children on the critical path.
@@ -520,20 +546,20 @@ $('disconnect').onclick=async()=>{
   busy(true);
   try{if(!state.demo)await signOut();state.store?.disconnect();}
   catch(e){toast(e.message,true);busy(false);return}
-  attachmentUI.close(true);sessionLost=false;state.store=null;resetIndex();state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;setView('welcome');$('welcome').querySelector('.eyebrow').textContent='COMMONPLACE';$('welcome').querySelector('h1').textContent='Open your vault';$('welcome').querySelector('.intro').textContent='Sign in to browse and edit your Obsidian vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
+  attachmentUI.close(true);clearView(location,history,tabStorage());sessionLost=false;state.store=null;resetIndex();state.entries=new Map();state.note=null;state.folder=null;source.value='';$('preview').replaceChildren();$('search').value='';$('connection').textContent='Not connected';$('editor').hidden=true;$('today-view').hidden=true;$('today-content').replaceChildren();todayState=null;setView('welcome');$('welcome').querySelector('.eyebrow').textContent='COMMONPLACE';$('welcome').querySelector('h1').textContent='Open your vault';$('welcome').querySelector('.intro').textContent='Sign in to browse and edit your Obsidian vault.';$('vault-summary').textContent='Connect a vault to begin';nav();busy(false);$('connection-dialog').close();toast('Signed out on this device.');
 };
 async function restoreSession(){
-  busy(true);
+  const previous=restoreView(location.hash,tabStorage());busy(true);
   try{
     const status=await sessionStatus();
     state.provider=status.provider;
     if(status.connected){const store=new SessionDrive(status.root,lostSession);store.addressLookup=status.photoLocations===true||status.addressLookup===true;await activate(store,false)}
   }catch(e){$('connection').textContent='Connection unavailable';toast(e.message,true)}
   finally{busy(false)}
-  if(state.store&&!state.demo)showToday(true,'studio-view');
+  if(state.store&&!state.demo)await openSavedView(previous);
   const code=new URLSearchParams(location.search).get('auth');
   if(code){
-    history.replaceState(null,'',location.pathname);
+    history.replaceState(null,'',location.pathname+location.hash);
     const messages={cancelled:'Google sign-in was cancelled.',invalid:'Sign-in expired. Please try again.',permission:'Google Drive access and offline permission are required.',account:'Please use the Google account authorized for this vault.',vault:'The configured vault could not be opened.',google:'Google sign-in could not be completed. Please try again.'};
     toast(messages[code]||'Sign-in could not be completed.',true);
   }
@@ -805,10 +831,11 @@ async function showToday(reuseIndex=false,view='today-view'){
 }
 $('studio-nav').onclick=()=>showToday(false,'studio-view');$('mobile-studio').onclick=$('studio-nav').onclick;
 $('brand-home').onclick=e=>{if(state.store){e.preventDefault();showToday(false,'studio-view')}};
-$('media-archive-nav').onclick=()=>{
+function showArchive(){
   if(!state.store||state.demo||state.loading||state.saving||!allowDiscard())return;
   state.note=null;source.value='';setView('media-archive-view');closeSidebar();archiveUI.start();
-};
+}
+$('media-archive-nav').onclick=showArchive;
 $('cabinet-nav').onclick=()=>showCabinet();$('mobile-cabinet').onclick=$('cabinet-nav').onclick;
 $('global-search').onclick=()=>showCabinet(true);$('mobile-search').onclick=$('global-search').onclick;
 $('journal-nav').onclick=showJournal;$('mobile-journal').onclick=showJournal;
@@ -915,7 +942,7 @@ function scheduleNoteFind(where,raw,immediate=false){
   if(immediate)search();else work.timer=setTimeout(search,650);
 }
 function startUnifiedSearch(immediate=false){
-  const query=$('cabinet-search').value.trim();
+  const query=$('cabinet-search').value.trim();rememberCurrentView();
   const key=query.toLowerCase();
   // File/title matches appear immediately, without waiting for AI, and filters
   // continue to work. Invalidate an older query before debouncing the new one.
@@ -936,14 +963,14 @@ $('photo-index-now').onclick=()=>getPhotoStatus(true);
 $('photo-search-clear').onclick=()=>{$('cabinet-search').value='';startUnifiedSearch(true);};
 $('cabinet-search').oninput=()=>startUnifiedSearch();
 $('cabinet-search').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!(photoSearchPending&&photoSearchKey===$('cabinet-search').value.trim().toLowerCase()))startUnifiedSearch(true)}};
-$('cabinet-sort').onchange=()=>{cabinetLimit=18;renderCreative()};
+$('cabinet-sort').onchange=()=>{cabinetLimit=18;renderCreative();rememberCurrentView()};
 $('cabinet-more').onclick=()=>{cabinetLimit+=18;renderCreative()};
 function setCabinetLayout(layout){
-  cabinetLayout=layout;$('cabinet-grid-view').setAttribute('aria-pressed',String(layout==='gallery'));$('cabinet-list-view').setAttribute('aria-pressed',String(layout==='list'));$('cabinet-size').disabled=layout==='list';renderCreative();
+  cabinetLayout=layout;$('cabinet-grid-view').setAttribute('aria-pressed',String(layout==='gallery'));$('cabinet-list-view').setAttribute('aria-pressed',String(layout==='list'));$('cabinet-size').disabled=layout==='list';renderCreative();rememberCurrentView();
 }
 $('cabinet-grid-view').onclick=()=>setCabinetLayout('gallery');
 $('cabinet-list-view').onclick=()=>setCabinetLayout('list');
-$('cabinet-size').oninput=()=>{cabinetSize=$('cabinet-size').value;renderCreative()};
+$('cabinet-size').oninput=()=>{cabinetSize=$('cabinet-size').value;renderCreative();rememberCurrentView()};
 $('journal-more').onclick=()=>{journalLimit+=12;renderCreative()};
 for(const b of $('cabinet-filters').querySelectorAll('button'))b.onclick=()=>{cabinetFilter=b.dataset.filter;markFilter();startUnifiedSearch(true)};
 $('journal-new').onclick=()=>{const root=journalRoot();if(root)startNoteDraft(root.id)};
