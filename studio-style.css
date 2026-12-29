@@ -1019,3 +1019,6 @@ dialog h2{font-size:28px;line-height:1.15}
 
 .project-image,.project-feature.has-image .project-image{background:var(--cream);max-height:none}
 .project-image .feature-photo-caption{color:#29392d;width:100%;max-width:100%;padding:7px 0 0;font-size:12px}
+
+/* The illustrated vase has decorative margins in the page title, not in a menu. */
+#sidebar .workspace-link .menu-sticker,.mobile-nav button .menu-sticker{margin:0}

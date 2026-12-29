@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {formatCaptureTags,parseCaptureBytes} from '../photo-metadata.js';
+import {formatCaptureTags,parseCaptureBytes,fetchBounded} from '../photo-metadata.js';
 
 // A small synthetic JPEG with an embedded EXIF TIFF containing a capture time,
 // explicit offset, and synthetic GPS values. No actual user's image or location.
@@ -35,4 +35,14 @@ test('prefer an embedded human-readable place, preserve capture local time, igno
 test('invalid metadata fails safely instead of guessing',async()=>{
  assert.deepEqual(await parseCaptureBytes(new Uint8Array([1,2,3])),{date:'',time:'',offset:'',location:''});
  assert.equal(formatCaptureTags({exif:{DateTimeOriginal:{description:'2026:02:31 23:59:59'}}}).date,'');
+});
+
+test('bounded streams parse responses without a content-length, and stop at the requested limit',async()=>{
+ const bytes=Uint8Array.from([1,2,3,4,5,6]);
+ let asked;
+ const fetched=await fetchBounded('https://example.test/attachment',4,undefined,true,async(url,opts)=>{asked=opts;return new Response(bytes,{status:206})});
+ assert.deepEqual([...new Uint8Array(fetched)],[1,2,3,4]);
+ assert.equal(asked.headers.Range,'bytes=0-3');
+ assert.equal(asked.credentials,'same-origin');
+ assert.equal(await fetchBounded('https://example.test/attachment',4,undefined,true,async()=>new Response('',{status:403})),null);
 });

@@ -50,20 +50,32 @@ export function resetPhotoMetadata(){
   for(const task of pending.splice(0))task.resolve(null);
   for(const abort of controllers)abort.abort();
 }
-async function fetchBounded(url,limit,signal,partial){
-  const r=await fetch(url,{credentials:'same-origin',redirect:'error',cache:'no-store',signal,headers:partial?{Range:'bytes=0-'+(limit-1)}:{}});
-  if(!r.ok)return null;
-  const length=Number(r.headers.get('Content-Length'));
-  // The production attachment endpoint supplies Content-Length; cancel oversized streams.
-  if(!Number.isFinite(length)||length<=0||length>limit){await r.body?.cancel();return null}
-  const bytes=await r.arrayBuffer();return bytes.byteLength<=limit?bytes:null;
+export async function fetchBounded(url,limit,signal,partial,fetcher=fetch){
+  const r=await fetcher(url,{credentials:'same-origin',redirect:'error',cache:'no-store',signal,headers:partial?{Range:'bytes=0-'+(limit-1)}:{}});
+  if(!r.ok||!r.body)return null;
+  // A streamed MEGA response may omit Content-Length. Consume no more than
+  // the explicit byte budget, and cancel if the response is larger.
+  const stream=r.body.getReader(),chunks=[];let total=0;
+  try{
+    while(total<limit){
+      const {done,value}=await stream.read();
+      if(done)break;
+      const chunk=value.subarray(0,limit-total);chunks.push(chunk);total+=chunk.length;
+    }
+    if(total>=limit)await stream.cancel().catch(()=>{});
+  }finally{stream.releaseLock();}
+  if(!total)return null;
+  const result=new Uint8Array(total);let pos=0;
+  for(const chunk of chunks){result.set(chunk,pos);pos+=chunk.length}
+  return result.buffer;
 }
 async function detailsFor(file,href,signal){
   if(!supported.test(file.name))return null;
   const url=new URL(href,window.location.href);
   if(url.origin!==window.location.origin||url.pathname!=='/api/attachment-content')return null;
   const size=Number(file.size);
-  const head=await fetchBounded(url.href,HEADER_BYTES,signal,true);
+  let head=await fetchBounded(url.href,HEADER_BYTES,signal,true);
+  if(!head&&size>0&&size<=MAX_FULL)head=await fetchBounded(url.href,MAX_FULL,signal,false);
   if(!head)return null;
   let data=await parseCaptureBytes(head);
   // JPEG metadata precedes the picture; other formats can store metadata later.
