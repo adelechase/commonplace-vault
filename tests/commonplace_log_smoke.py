@@ -14,6 +14,7 @@ folder='application/vnd.google-apps.folder'
 entries=[{'id':'root','name':'Vault','mimeType':folder,'parents':[]}]
 for id,name in [('tasks','04 Tasks'),('ideas','03 Ideas'),('memories','01 Memories'),('journal','02 Journal'),('projects','05 Projects'),('attachments','10 Attachments')]:
     entries.append({'id':id,'name':name,'parents':['root'],'mimeType':folder,'capabilities':{'canEdit':True}})
+entries.extend([{'id':'imports','name':'11 Imports','mimeType':folder,'parents':['root']},{'id':'bee','name':'Bee','mimeType':folder,'parents':['imports']},{'id':'convos','name':'Conversations','mimeType':folder,'parents':['bee']}])
 notes={}
 def add(id,name,parent,record,body):
     file={'id':id,'name':name+'.md','mimeType':'text/markdown','parents':[parent],'modifiedTime':stamp,'version':'1','capabilities':{'canEdit':True}}
@@ -24,6 +25,7 @@ add('three','Done task','tasks',{'type':'task','status':'done','completedOn':tod
 add('memory-note','A memory','memories',{'type':'memory'},'I remember.')
 add('idea-note','An idea','ideas',{'type':'idea','links':[{'dest':'Garden plans','label':'Garden plans'}]},'[[Garden plans]]')
 add('garden','Garden plans','journal',{'type':'note'},'Plant list.')
+add('bee-note','Bee conversation 123','convos',{'type':'note'},'This private synthetic transcript includes a zygotestword.')
 add('matching-note','Green glazed bowl','journal',{'type':'note'},'My glaze notes.')
 add('project','Pottery project','projects',{'type':'project','status':'active','cover':'10 Attachments/First.png'},'An original project.')
 media=[{'id':'photoA','name':'First.png','path':'10 Attachments/First.png','mimeType':'image/png','modifiedTime':stamp,'version':'1','size':68},{'id':'photoB','name':'Second.png','path':'10 Attachments/Second.png','mimeType':'image/png','modifiedTime':stamp,'version':'1','size':68}]
@@ -86,7 +88,15 @@ try{
   search.value='green glazed bowl';search.dispatchEvent(new Event('input'));
   [...$('cabinet-filters').querySelectorAll('button')].find(b=>b.dataset.filter==='note').click();
   await wait(()=>$('cabinet-grid').textContent.includes('Green glazed bowl')&&!$('cabinet-grid').querySelector('.contact-item'));
-  check($('photo-search-controls').hidden,'notes-only filter has no photo status');
+  check($('photo-search-status').textContent==='','notes-only filter avoids photo AI');
+  search.value='zygotestword';search.dispatchEvent(new Event('input'));
+  await wait(()=>$('cabinet-grid').textContent.includes('Bee conversation 123')&&$('note-search-status').textContent.includes('note bodies'));
+  check($('cabinet-grid').textContent.includes('Match in note text'),'matches Bee transcript not just title');
+  if(mobile){$('browse-toggle').click();await wait(()=>$('sidebar').classList.contains('open'));}
+  $('search').value='zygotestword';$('search').dispatchEvent(new Event('input'));
+  await wait(()=>$('file-list').textContent.includes('Bee conversation 123'));
+  $('search').value='';$('search').dispatchEvent(new Event('input'));
+  if(mobile)$('browse-toggle').click();
   (innerWidth<=740?$('mobile-studio'):$('studio-nav')).click();
   await wait(()=>!$('studio-view').hidden&&$('studio-log').textContent.includes('A memory'));
   $('studio-today-link').click();
@@ -126,6 +136,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif action=='attachments':result={'files':media,'partial':False}
         elif action=='today':result={'results':[{'id':id,'version':'1','summary':notes[id]['summary']} for id in body['ids']]}
         elif action=='read':result={k:v for k,v in notes[body['id']].items() if k!='summary'}
+        elif action=='note-find':result={'results':[{'id':id,'version':'1'} for id in body['ids'] if body['query'].lower() in notes[id]['body'].lower()],'checked':len(body['ids']),'failed':0}
         elif action=='photo-ai-status':result={'configured':True,'total':2,'indexed':2,'pending':0,'skipped':0}
         elif action=='photo-ai-search':
             result={'results':[{'id':'photoA' if body.get('photo') else 'photoB','version':'1'}],'configured':True,'visual':True,'total':2,'indexed':2}
@@ -145,6 +156,6 @@ for width in [1280,550]:
         try:
             assert done.wait(30),results
             assert results[0]['ok'],results
-            print('PASS commonplace log, index counts, deduplicated photos, symbols, margin navigation, capture, attachment, AI photo search/corrections/similarity and bookmark, viewport',results[0]['viewport'])
+            print('PASS commonplace log, index counts, deduplicated photos, symbols, margin navigation, capture, attachment, Bee full-text search, AI photo search/corrections/similarity and bookmark, viewport',results[0]['viewport'])
         finally:browser.terminate();browser.wait(timeout=10)
 server.shutdown()

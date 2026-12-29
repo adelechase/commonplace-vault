@@ -174,6 +174,24 @@ async function vaultOperation(req,env,s,action){
       if(!goodId(body.id))fail(400,'Invalid folder.');
       return {files:await drive.listFolder(body.id)};
     }
+    if(action==='note-find'){
+      // On-demand owner search, using the same vault read path as opening a
+      // note. No note body, token index, or query is persisted or sent to AI.
+      const query=typeof body.query==='string'?body.query.trim().normalize('NFKC').toLowerCase():'';
+      if(!query||query.length>300||!Array.isArray(body.ids)||body.ids.length<1||body.ids.length>12||!body.ids.every(goodId)||new Set(body.ids).size!==body.ids.length)fail(400,'Select up to twelve notes and a search term.');
+      const terms=query.match(/[\p{L}\p{N}]+/gu)||[];
+      const results=[];let failed=0;
+      for(let i=0;i<body.ids.length;i+=4){
+        const group=body.ids.slice(i,i+4),notes=await drive.readBatch(group);
+        for(let j=0;j<notes.length;j++){
+          const r=notes[j];
+          if(r.status!=='fulfilled'){failed++;continue}
+          const hay=r.value.body.normalize('NFKC').toLowerCase();
+          if(hay.includes(query)||(terms.length>1&&terms.every(t=>hay.includes(t))))results.push({id:group[j],version:String(r.value.file.version)});
+        }
+      }
+      return {results,failed,checked:body.ids.length};
+    }
     if(action==='today'){
       if(!Array.isArray(body.ids)||body.ids.length<1||body.ids.length>6||!body.ids.every(goodId)||new Set(body.ids).size!==body.ids.length)fail(400,'Select up to six distinct notes.');
       const results=await drive.readBatch(body.ids);
@@ -314,7 +332,7 @@ async function reverseAddress(req,env){
   const promise=lookup().finally(()=>addressInFlight.delete(id));addressInFlight.set(id,promise);
   return promise;
 }
-const POST_PATHS=new Set(['/auth/start','/api/index','/api/folder','/api/today','/api/read','/api/save','/api/create','/api/logout','/api/attachments','/api/attachment-upload','/api/photo-location','/api/photo-location-edit']);
+const POST_PATHS=new Set(['/auth/start','/api/index','/api/folder','/api/today','/api/note-find','/api/read','/api/save','/api/create','/api/logout','/api/attachments','/api/attachment-upload','/api/photo-location','/api/photo-location-edit']);
 async function backendFetch(req,env){
   const url=new URL(req.url), path=url.pathname;
   if(!path.startsWith('/api/')&&!path.startsWith('/auth/'))return env.ASSETS.fetch(req);

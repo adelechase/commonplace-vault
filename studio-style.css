@@ -1246,3 +1246,7 @@ dialog h2{font-size:28px;line-height:1.15}
 .side-actions{display:flex;justify-content:flex-start;align-items:center;width:auto;gap:3px;margin:0}
 .side-actions .side-create{width:44px;height:44px;min-height:44px;flex:0 0 44px;padding:0;justify-content:center}
 .side-create .folder-sticker,.side-create .new-note-sticker{width:27px;height:27px;flex:0 0 27px}
+
+.unified-search-status p{flex-basis:100%}
+.unified-search-status p:empty{display:none}
+.note-content-match{color:var(--muted);font-size:12px}

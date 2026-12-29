@@ -103,6 +103,12 @@ async function login(){
   assert.equal(callback.status,303);assert.equal(callback.headers.get('Location'),'/');
   assert.equal((await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifierSeen))).byteLength,32);
   const session=pair(callback,'__Host-commonplace_session');
+  const contents=await request('/api/note-find',{method:'POST',cookie:session,body:{query:'original',ids:[note,outside]}});
+  assert.equal(contents.status,200);const matched=await contents.json();
+  assert.deepEqual(matched,{results:[{id:note,version}],failed:1,checked:2});
+  assert.equal((await request('/api/note-find',{method:'POST',body:{query:'original',ids:[note]}})).status,401);
+  assert.equal((await request('/api/note-find',{method:'POST',site:'cross-site',cookie:session,body:{query:'original',ids:[note]}})).status,403);
+
   assert.match(cookies(callback).find(s=>s.startsWith('__Host-commonplace_session=')),/Secure; HttpOnly; SameSite=Lax; Max-Age=34560000/);
   assert(!session.includes('TEST_ACCESS')&&!session.includes('TEST_REFRESH'));
   return session;

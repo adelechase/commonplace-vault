@@ -1,12 +1,12 @@
 import {DemoDrive,FOLDER,isNote} from './drive.js';
-import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js';
+import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js?v=28';
 import {renderMarkdown} from './markdown.js';
 import {createRichEditor} from './rich-editor.js';
 import {buildCapture,captureFolder,TYPES,projectKind,buildProjectTemplate,buildNoteDraft,recoverPendingNote} from './capture.js';
 import {dailyCandidates,summarize,dashboard,renderToday,dateString,localNoteLinks,renderMarginThreads,folderNoteCounts} from './today.js';
 import {createAttachmentUI} from './attachment-ui.js?v=24';
 import {fileType,previewKind,attachmentLink,validName,MAX_ATTACHMENT,formatSize} from './attachments.js';
-import {renderStudio,renderCabinet,renderJournal,noteExcerpt,logPhoto,renderStudioWeek} from './studio.js?v=25';
+import {renderStudio,renderCabinet,renderJournal,noteExcerpt,logPhoto,renderStudioWeek} from './studio.js?v=28';
 import {makePhotoCaption,resetPhotoMetadata,setPhotoAddressEnabled} from './photo-metadata.js';
 
 const $=id=>document.getElementById(id);
@@ -144,7 +144,7 @@ function savedAttachment(f){
   mediaRevision++;mediaList=[f,...mediaList.filter(x=>x.id!==f.id)];renderCreative();
 }
 function resetCreative(){
-  resetPhotoSearch();resetPhotoMetadata();
+  resetPhotoSearch();cancelNoteFind(sidebarNoteFind);lastNoteListing=0;resetPhotoMetadata();
   mediaRevision=0;mediaList=[];mediaLoaded=false;mediaPartial=false;mediaPromise=null;mediaError='';cabinetFilter='all';cabinetLimit=18;cabinetLayout='gallery';cabinetSize='2';journalLimit=12;clearExcerpts();delete $('studio-projects').dataset.selected;$('cabinet-grid-view').setAttribute('aria-pressed','true');$('cabinet-list-view').setAttribute('aria-pressed','false');$('cabinet-size').value='2';$('cabinet-size').disabled=false;
   for(const id of ['studio-projects','studio-project-index','studio-media','studio-log','studio-recent','studio-tasks','studio-deadlines','cabinet-grid','journal-entries','editor-siblings']){$(id).replaceChildren();delete $(id).dataset.key;delete $(id).dataset.featureKey;}
 }
@@ -160,9 +160,11 @@ async function ensureMedia(force=false){
   });
   mediaPromise=work;return work;
 }
+function searchableNotes(){
+  const hidden=namedRoot(['99 System']);return [...state.entries.values()].filter(f=>isNote(f)&&(!hidden||!withinFolder(f.id,hidden.id))&&!(/^template\s*-/i.test(f.name)));
+}
 function visibleNotes(){
-  const hidden=namedRoot(['99 System']),archive=namedRoot(['12 Archive']);
-  return [...state.entries.values()].filter(f=>isNote(f)&&(!hidden||!withinFolder(f.id,hidden.id))&&(!archive||!withinFolder(f.id,archive.id))&&!(/^template\s*-/i.test(f.name)));
+  const archive=namedRoot(['12 Archive']);return searchableNotes().filter(f=>!archive||!withinFolder(f.id,archive.id));
 }
 function openCollection(id){
   if(!state.store||state.loading||state.saving)return;
@@ -186,7 +188,7 @@ function renderCreative(){
   }
   if(!$('cabinet-view').hidden){
     updateSearchControls();
-    renderCabinet({notes:visibleNotes(),media:mediaList,filter:cabinetFilter,query:$('cabinet-search').value,aiResults:photoSearchResults,similarOnly:photoSearchSimilar,sort:$('cabinet-sort').value,limit:cabinetLimit,ready:indexReady,mediaLoaded:mediaLoaded||!!mediaError,partial:mediaPartial,onNote:id=>openNote(id),onMedia:openMedia,url:mediaURL,path,layout:cabinetLayout,size:cabinetSize,preview:notePreview});
+    renderCabinet({notes:$('cabinet-search').value.trim()?searchableNotes():visibleNotes(),noteResults:libraryNoteFind.results,media:mediaList,filter:cabinetFilter,query:$('cabinet-search').value,aiResults:photoSearchResults,similarOnly:photoSearchSimilar,sort:$('cabinet-sort').value,limit:cabinetLimit,ready:indexReady,mediaLoaded:mediaLoaded||!!mediaError,partial:mediaPartial,onNote:id=>openNote(id),onMedia:openMedia,url:mediaURL,path,layout:cabinetLayout,size:cabinetSize,preview:notePreview});
     if(mediaError)$('cabinet-status').textContent+=' · Attachments could not load. Refresh to retry.';
   }
   if(!$('journal-view').hidden){
@@ -259,13 +261,14 @@ function nav(){
   const dirs=foldersInDisplayOrder(state.folder);
   for(const d of dirs)tree.append(indexRow(d,false));
   const q=$('search').value.trim().toLowerCase();
-  const notes=(q?[...state.entries.values()].filter(f=>isNote(f)&&path(f.id).toLowerCase().includes(q)):children(state.folder).filter(isNote)).sort(byName);
+  const noteHits=sidebarNoteFind.query===q?new Map(sidebarNoteFind.results.map(r=>[r.id,r.version])):new Map();
+  const notes=(q?searchableNotes().filter(f=>path(f.id).toLowerCase().includes(q)||noteHits.get(f.id)===String(f.version)):children(state.folder).filter(isNote)).sort(byName);
   for(const f of notes){
     const b=itemBtn('file-btn','–',f.name.replace(/\.md$/i,''),state.note?.file.id===f.id,()=>openNote(f.id));
     if(q){const small=document.createElement('span');small.className='smallpath';small.textContent=path(f.parents?.[0])||root.name;b.lastChild.append(small)}
     files.append(b);
   }
-  if(!notes.length){const p=document.createElement('p');p.className='file-empty';p.textContent=!indexReady&&(q||!folderReady.has(state.folder))?(q?'Searching indexed notes; the index is still loading.':'Loading folder contents…'):q?'No matching note titles or paths.':'No notes in this folder.';files.append(p)}
+  if(!notes.length||q&&sidebarNoteFind.query===q&&sidebarNoteFind.busy){const p=document.createElement('p');p.className='file-empty';p.textContent=q&&sidebarNoteFind.query===q&&sidebarNoteFind.busy?'Searching note contents…':!indexReady&&(q||!folderReady.has(state.folder))?'Loading notes…':q?'No matching notes.':'No notes in this folder.';files.append(p)}
   $('vault-summary').textContent=[...state.entries.values()].filter(isNote).length+' notes'+(!indexReady?' indexed so far':'')+' · '+(path(state.folder)||root.name);
   renderCreative();
 }
@@ -481,7 +484,7 @@ async function restoreSession(){
 }
 $('demo').onclick=async()=>{if(!allowDiscard())return;busy(true);try{await activate(new DemoDrive(),true)}finally{busy(false)}await openNote('welcome')};
 $('browse-toggle').onclick=()=>{if($('sidebar').classList.contains('open'))closeSidebar();else openSidebar()};
-$('search').oninput=nav;$('refresh').onclick=refresh;
+$('search').oninput=()=>{nav();scheduleNoteFind('sidebar',$('search').value);};$('refresh').onclick=refresh;
 $('read-tab').onclick=()=>showMode('read');$('edit-tab').onclick=()=>{showMode('edit');focusEditor()};$('markdown-tab').onclick=()=>{showMode('markdown');focusEditor()};source.oninput=controls;
 $('draft-title').oninput=controls;
 $('draft-title').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();showMode('edit');focusEditor()}};
@@ -757,14 +760,14 @@ let photoSearchResults=null,photoSearchSerial=0,photoSearchTimer=null,photoSearc
 const photoSearchCache=new Map();
 function canSearchPhotos(){return !state.demo&&typeof state.store?.call==='function'&&(cabinetFilter==='all'||cabinetFilter==='photo');}
 function updateSearchControls(){
-  const enabled=canSearchPhotos(),showIndex=enabled&&cabinetFilter==='photo',hasStatus=!!$('photo-search-status').textContent;
-  $('photo-search-controls').hidden=!(enabled&&(hasStatus||showIndex||photoSearchSimilar));
+  const enabled=canSearchPhotos(),showIndex=enabled&&cabinetFilter==='photo',hasStatus=!!$('photo-search-status').textContent||!!$('note-search-status').textContent;
+  $('photo-search-controls').hidden=!(hasStatus||enabled&&(showIndex||photoSearchSimilar));
   $('photo-index-now').hidden=!showIndex;
   $('photo-search-clear').hidden=!photoSearchSimilar;
 }
 function resetPhotoSearch(){
   photoSearchSerial++;clearTimeout(photoSearchTimer);photoSearchTimer=null;photoSearchResults=null;photoSearchSimilar=false;photoSearchKey='';photoSearchPending=false;photoSearchCache.clear();
-  $('photo-search-status').textContent='';updateSearchControls();
+  $('photo-search-status').textContent='';cancelNoteFind(libraryNoteFind);$('note-search-status').textContent='';updateSearchControls();
 }
 function indexSummary(r){
   return r.configured===false?'Photo indexing is not configured.':(r.visualIndexed>r.indexed?r.visualIndexed+' visual matches indexed · ':'')+r.indexed+' of '+r.total+' photos fully indexed'+(r.pending?' · '+r.pending+' pending':'')+(r.skipped?' · '+r.skipped+' unsupported or too large':'')+(r.partial?' · Partial library listing':'')+(r.lastError?' · '+r.lastError:'');
@@ -803,6 +806,43 @@ async function searchPhotoContents(photo=null){
     applyPhotoMatches(r,!!photo);
   }catch(e){if(serial===photoSearchSerial){photoSearchResults=null;photoSearchPending=false;$('photo-search-status').textContent=photo?e.message:'Photo contents unavailable; filename and note matches are still shown.';renderCreative();}}
 }
+// Search on demand using the owner's existing MEGA read path. Only matching
+// IDs and checked counts survive in browser memory; never save note bodies,
+ // search indexes or queries to localStorage or Cloudflare.
+const newNoteFind=()=>({serial:0,query:'',results:[],timer:null,busy:false});
+const libraryNoteFind=newNoteFind(),sidebarNoteFind=newNoteFind();
+let lastNoteListing=0;
+function cancelNoteFind(work){work.serial++;clearTimeout(work.timer);work.timer=null;work.query='';work.results=[];work.busy=false;}
+function scheduleNoteFind(where,raw,immediate=false){
+  const work=where==='sidebar'?sidebarNoteFind:libraryNoteFind,query=raw.trim().toLowerCase();
+  cancelNoteFind(work);
+  const store=state.store,allowed=!!store&&typeof store.call==='function'&&!state.demo&&(where==='sidebar'||['all','note'].includes(cabinetFilter));
+  const draw=()=>{if(where==='sidebar')nav();else renderCreative();};
+  if(!allowed||!query){if(where==='library')$('note-search-status').textContent='';draw();return;}
+  work.query=query;work.busy=true;const serial=work.serial;
+  const current=()=>work.serial===serial&&store===state.store&&!sessionLost&&(where==='sidebar'?$('search').value.trim().toLowerCase()===query:!$('cabinet-view').hidden&&$('cabinet-search').value.trim().toLowerCase()===query);
+  const status=message=>{if(where==='library')$('note-search-status').textContent=message;draw();};
+  status('Searching note contents…');
+  const search=async()=>{
+    let checked=0,failed=0;
+    try{
+      // Refresh once per 30 seconds to pick up newly imported Bee records;
+      // never block the app's initial page load.
+      if(Date.now()-lastNoteListing>30000){await ensureIndex(true);lastNoteListing=Date.now()}else await ensureIndex();
+      if(!current())return;
+      const files=searchableNotes().sort((a,b)=>Number(path(b.id).startsWith('11 Imports / Bee /'))-Number(path(a.id).startsWith('11 Imports / Bee /'))||String(b.modifiedTime||'').localeCompare(String(a.modifiedTime||'')));
+      for(let i=0;i<files.length;i+=12){
+        if(!current())return;
+        const result=await store.call('note-find',{query,ids:files.slice(i,i+12).map(f=>f.id)});
+        if(!current())return;
+        work.results.push(...(result.results||[]));checked+=result.checked||files.slice(i,i+12).length;failed+=result.failed||0;
+        status('Searched '+checked+' of '+files.length+' notes'+(failed?' · '+failed+' unavailable':'')+'…');
+      }
+      work.busy=false;status('Searched '+checked+' note bodies'+(failed?' · '+failed+' unavailable':'')+'.');
+    }catch{if(current()){work.busy=false;status('Some note contents could not be searched. Try again or refresh the vault.');}}
+  };
+  if(immediate)search();else work.timer=setTimeout(search,650);
+}
 function startUnifiedSearch(immediate=false){
   const query=$('cabinet-search').value.trim();
   const key=query.toLowerCase();
@@ -811,6 +851,7 @@ function startUnifiedSearch(immediate=false){
   photoSearchSerial++;clearTimeout(photoSearchTimer);photoSearchTimer=null;photoSearchResults=null;photoSearchSimilar=false;photoSearchKey=key;photoSearchPending=false;cabinetLimit=18;
   const search=canSearchPhotos()&&query.length>0;
   $('photo-search-status').textContent=search?'Searching photo contents…':'';
+  scheduleNoteFind('library',query,immediate);
   renderCreative();
   if(search){
     if(immediate)searchPhotoContents();else photoSearchTimer=setTimeout(()=>searchPhotoContents(),850);

@@ -11,8 +11,8 @@
 <link rel="icon" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./studio-style.css?v=27">
-<script type="module" src="./app.js?v=26"></script>
+<link rel="stylesheet" href="./studio-style.css?v=28">
+<script type="module" src="./app.js?v=28"></script>
 </head>
 <body>
 <header class="topbar">
@@ -35,7 +35,7 @@
     <button id="cabinet-nav" class="workspace-link" type="button" disabled><svg class="nav-icon menu-sticker sticker-books ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M4 22 27 20 28 27 5 29Z M6 14 26 15 25 21 5 22Z M7 5 23 7 27 13 5 12Z M9 8l12 1 M9 17l13 1 M9 25l14-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Library</button>
   </nav>
   <div class="side-heading"><span class="eyebrow">Index</span><div class="side-actions"><button class="side-create" id="new-folder" type="button" title="New folder" aria-label="New folder" disabled><svg class="folder-sticker ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M3 8Q3 6 5 6H12l4 4h11q2 0 2 2v13q0 2-2 2H5q-2 0-2-2Z M3 14h26 M12 19h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="side-create" id="new-note" type="button" title="New note" aria-label="New note" disabled><svg class="new-note-sticker ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M7 3h13l6 6v20H7Z M20 3v7h6 M11 15h11m-11 5h11m-11 5h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>
-  <div class="search"><label class="sr" for="search">Search notes by title</label><span aria-hidden="true">⌕</span><input id="search" placeholder="Find a note…" type="search" autocomplete="off" disabled></div>
+  <div class="search"><label class="sr" for="search">Search note titles and contents</label><span aria-hidden="true">⌕</span><input id="search" placeholder="Find a note…" maxlength="300" type="search" autocomplete="off" disabled></div>
   <div id="folder-nav"></div><button id="new-project" type="button" class="primary new-project-button illustrated-text-action" hidden><svg class="nav-icon control-sticker sticker-plus ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M16 5Q15.5 16 16.4 27 M5 16Q15 15.6 27 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="new-project-label">New project</span></button>
   <div id="file-list" class="file-list" aria-label="Files"></div>
   <div class="side-footer"><span class="status-dot"></span><span id="vault-summary">Connect a vault to begin</span><button id="mobile-refresh" aria-label="Refresh vault" class="iconbtn mobile-only" hidden><svg class="nav-icon control-sticker sticker-refresh ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M26 12Q23 3 14 4Q6 4 4 13 M21 11l6 3 1-7 M5 20Q8 28 17 28Q25 27 28 19 M11 21l-7-3-1 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="mobile-settings" aria-label="Connection settings" class="iconbtn mobile-only" hidden><svg class="nav-icon control-sticker sticker-settings ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M14 3h4l1 4 3 1 4-2 3 4-3 3v4l3 3-3 4-4-2-3 1-1 5h-4l-1-5-4-1-3 2-3-4 3-3v-4l-3-3 3-4 4 2 3-1Z M16 11a5 5 0 1 0 .1 10 5 5 0 0 0-.1-10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
@@ -82,9 +82,9 @@
   </section>
   <section id="cabinet-view" class="creative-view" hidden aria-labelledby="cabinet-heading">
     <header class="archive-heading"><div class="spread-title"><h1 id="cabinet-heading">Library</h1><span class="spread-subtitle">collected &amp; kept</span></div><svg class="journal-sticker sticker-books ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M4 22 27 20 28 27 5 29Z M6 14 26 15 25 21 5 22Z M7 5 23 7 27 13 5 12Z M9 8l12 1 M9 17l13 1 M9 25l14-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><button id="cabinet-upload" type="button" class="primary attachment-button" title="Add media" aria-label="Add media" hidden><svg class="nav-icon control-sticker sticker-paperclip ink-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M11 17 21 7Q25 3 28 7Q30 10 26 14L13 27Q8 31 4 26Q1 22 6 17L19 4 M10 22Q8 24 7 22Q6 21 8 19L20 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></header>
-    <div class="cabinet-tools"><label class="cabinet-search"><span aria-hidden="true">⌕</span><input id="cabinet-search" type="search" placeholder="Find notes, files, photos" aria-label="Search your collection, including photo contents" maxlength="300"></label><select id="cabinet-sort" aria-label="Sort library"><option value="recent">Recent</option><option value="name">Title A–Z</option></select></div>
+    <div class="cabinet-tools"><label class="cabinet-search"><span aria-hidden="true">⌕</span><input id="cabinet-search" type="search" placeholder="Find notes, files, photos" aria-label="Search note text, files and photo contents" maxlength="300"></label><select id="cabinet-sort" aria-label="Sort library"><option value="recent">Recent</option><option value="name">Title A–Z</option></select></div>
     <div id="photo-search-controls" class="unified-search-status" hidden>
-      <p id="photo-search-status" class="muted" role="status" aria-live="polite"></p>
+      <p id="note-search-status" class="muted" role="status" aria-live="polite"></p><p id="photo-search-status" class="muted" role="status" aria-live="polite"></p>
       <button id="photo-index-now" class="secondary" type="button" hidden>Index now</button>
       <button id="photo-search-clear" class="secondary" type="button" hidden>Clear</button>
     </div>
