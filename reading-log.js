@@ -1,4 +1,4 @@
-import {sameBook} from './book-stream.js?v=42';
+import {sameBook} from './book-stream.js?v=43';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const labels={to_read:'Want to read',reading:'Currently reading',read:'Read',dnf:'Did not finish',paused:'Paused','':'No shelf change'};
@@ -24,7 +24,7 @@ export function selectedFormats(previous,print,audio){
 const metaFields=p=>['title','creator','url','cover','rating','ratings','reviews','personalTags',...(p==='storygraph'?['appeal']:['genres'])];
 function button(label,handler,cls='text-action'){const b=el('button',label,cls);b.type='button';b.onclick=handler;return b}
 export function createReadingLog({call,active,notify,onChange,maintenance=false}){
-  let records=[],editing=null,original=null,initialTags='',initialRating='',ratingChanged=false,loading=false,saving=false,epoch=0,revision=0,signature='';
+  let records=[],editing=null,original=null,loading=false,saving=false,epoch=0,revision=0,signature='';
   const form=$('reading-log-form'),dialog=$('reading-log-dialog'),resultDialog=$('reading-result-dialog');
   const status=s=>$('reading-log-status').textContent=s;
   const getField=name=>$('reading-'+name);
@@ -65,9 +65,22 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     original=data;
     for(const name of ['title','creator','isbn','status','startDate','finishDate','review'])fill(data,name);
     if(!found||!found.status)getField('status').value=r.captureDefault?'to_read':(found?.status||'reading');
+    const previous=$('reading-legacy-provider-request');
     const prior=data.tags?.commonplace??uniqueTags([...(data.tags?.goodreads||[]),...(data.tags?.storygraph||[])]);
-    initialTags=tagText(prior);$('reading-tags-both').value=initialTags;hideSuggestions();
-    initialRating=String(data.rating??data.goodreadsRating??'');ratingChanged=false;setRating(initialRating,false);
+    $('reading-tags-both').value=tagText(prior);hideSuggestions();
+    setRating(String(data.rating??data.goodreadsRating??''));
+    // An already queued legacy record may have separate provider values. Only expose
+    // those exact stored requests to the authenticated maintenance sync, not the editor.
+    if(previous){
+      previous.hidden=!maintenance||!found?.queued;
+      if(!previous.hidden){
+        $('reading-request-goodreads-rating').textContent=data.goodreadsRating??'';
+        $('reading-request-storygraph-rating').textContent=data.rating??'';
+        $('reading-request-goodreads-tags').textContent=tagText(data.tags?.goodreads);
+        $('reading-request-storygraph-tags').textContent=tagText(data.tags?.storygraph);
+        $('reading-request-progress').textContent=data.progressPercent??'';
+      }
+    }
     $('reading-review-finished').checked=data.status==='read'&&data.reviewFinished===true;syncReviewGate();
     $('reading-format-print').checked=(data.formats||[]).some(f=>f.format==='print'||f.format==='ebook');
     $('reading-format-audiobook').checked=(data.formats||[]).some(f=>f.format==='audiobook');
@@ -81,9 +94,8 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
   function syncReviewGate(){const b=$('reading-review-finished');b.disabled=getField('status').value!=='read'||!getField('review').value.trim();if(b.disabled)b.checked=false;}
   getField('status').onchange=syncReviewGate;getField('review').oninput=()=>{$('reading-review-finished').checked=false;syncReviewGate()};
   const stars=$('reading-stars');
-  function setRating(value,changed=true){
+  function setRating(value){
     const n=Number(value)||0;getField('rating').value=n?String(n):'';
-    if(changed)ratingChanged=true;
     stars.setAttribute?.('aria-valuenow',String(n));stars.setAttribute?.('aria-valuetext',n?n+' stars':'Not rated');
     [...stars.querySelectorAll('.rating-star')].forEach((star,i)=>star.style.setProperty('--fill',Math.max(0,Math.min(1,n-i))*100+'%'));
     $('reading-rating-value').textContent=n?n+' / 5':'Not rated';
@@ -136,12 +148,10 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     const queue=e.submitter?.value==='sync',body={...editing,queue};
     for(const name of ['title','creator','isbn','status','startDate','finishDate','review'])body[name]=getField(name).value;
     const rating=getField('rating').value;
-    body.rating=ratingChanged||!original?.rating?rating:original.rating;
-    body.goodreadsRating=ratingChanged||!original?.goodreadsRating?rating:original.goodreadsRating;
+    body.rating=rating;
+    body.goodreadsRating=rating;
     const common=tagInput.value;
-    const tagChanged=common!==initialTags;
-    body.tags={commonplace:common,...Object.fromEntries(Object.keys(providers).map(p=>[p,tagChanged||original?.tags?.commonplace!==undefined||!original?.tags?common:tagText(original.tags[p])]))};
-    if(!tagChanged&&original?.tags&&original.tags.commonplace===undefined)delete body.tags.commonplace;
+    body.tags={commonplace:common,goodreads:common,storygraph:common};
     body.reviewFinished=body.status==='read'&&$('reading-review-finished').checked;
     body.progressPercent=$('reading-progress').value;
     body.formats=selectedFormats(original?.formats,$('reading-format-print').checked,$('reading-format-audiobook').checked);
