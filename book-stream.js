@@ -41,5 +41,5 @@ export function bookStream(records, captures){
 }
 export function searchStream(groups,query){
  const words=String(query||'').toLowerCase().trim().split(/\s+/).filter(Boolean);
- return groups.filter(g=>{const d=g.identity;const text=[d.title,d.creator,d.isbn,g.record?.metadata?.goodreads?.title,g.record?.metadata?.storygraph?.title,...(g.record?.metadata?.goodreads?.genres||[]),...(g.record?.metadata?.goodreads?.personalTags||[]),...(g.record?.metadata?.storygraph?.personalTags||[]),...(g.record?.tags?.goodreads||[]),...(g.record?.tags?.storygraph||[]),...g.captures.flatMap(c=>[c.result?.details?.title,c.result?.details?.creator,c.result?.details?.isbn])].filter(Boolean).join(' ').toLowerCase();return words.every(w=>text.includes(w));});
+ return groups.filter(g=>{const d=g.identity;const text=[d.title,d.creator,d.isbn,g.record?.metadata?.goodreads?.title,g.record?.metadata?.storygraph?.title,...(g.record?.metadata?.goodreads?.genres||[]),...(g.record?.metadata?.goodreads?.personalTags||[]),...(g.record?.metadata?.storygraph?.personalTags||[]),...(g.record?.tags?.commonplace||[]),...(g.record?.tags?.goodreads||[]),...(g.record?.tags?.storygraph||[]),...g.captures.flatMap(c=>[c.result?.details?.title,c.result?.details?.creator,c.result?.details?.isbn])].filter(Boolean).join(' ').toLowerCase();return words.every(w=>text.includes(w));});
 }

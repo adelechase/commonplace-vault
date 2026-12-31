@@ -9,15 +9,15 @@ import os, json
 root=Path(__file__).resolve().parents[1]
 done=Event(); results=[]
 js=r'''
-import {createMediaArchive} from './media-archive.js?v=41';
-import {monthOf} from './book-stream.js?v=41';
+import {createMediaArchive} from './media-archive.js?v=42';
+import {monthOf} from './book-stream.js?v=42';
 const $=id=>document.getElementById(id);
 const wait=async pred=>{for(let i=0;i<100;i++){if(pred())return;await new Promise(r=>setTimeout(r,60))}throw Error('wait timed out')};
 const check=(v,msg)=>{if(!v)throw Error(msg)};
 const now=new Date().toISOString(),older=new Date();older.setMonth(older.getMonth()-2);const old=older.toISOString();
 const providers={storygraph:{state:'draft',note:''},goodreads:{state:'draft',note:''}};
 const rec=(id,title,updatedAt)=>({id,title,creator:'Test Author',isbn:'',updatedAt,revision:'r1',queued:false,status:'reading',startDate:'2026-12-20',finishDate:'',rating:null,goodreadsRating:null,formats:[],review:'draft words',providers});
-let records=[{...rec('a','Together',now),metadata:{goodreads:{title:'Together',creator:'Test Author',url:'https://www.goodreads.com/book/show/123',cover:'https://i.gr-assets.com/images/example.jpg',rating:4.15,ratings:12345,reviews:321},storygraph:{title:'Together',creator:'Test Author',url:'https://app.thestorygraph.com/books/example',rating:4.2,appeal:'Moods: tense; pace: fast'}}},rec('b','Earlier book',old)];
+let records=[{...rec('a','Together',now),metadata:{goodreads:{title:'Together',creator:'Test Author',url:'https://www.goodreads.com/book/show/123',cover:'https://i.gr-assets.com/images/example.jpg',rating:4.15,ratings:12345,reviews:321},storygraph:{title:'Together',creator:'Test Author',url:'https://app.thestorygraph.com/books/example',rating:4.2,appeal:'Moods: tense; pace: fast'}}},{...rec('b','Earlier book',old),tags:{commonplace:['Historical fiction','Horror']}}];
 let files=[{id:'captureA',kind:'book',modifiedTime:now,version:'1',hasDetails:true,detailVersion:'d1'},{id:'captureB',kind:'book',modifiedTime:old,version:'1',hasDetails:true,detailVersion:'d2'}];
 const call=async (path,body)=>{
  if(path==='media-archive')return {files};
@@ -25,6 +25,7 @@ const call=async (path,body)=>{
  if(path==='media-archive-reading-log')return {records};
  if(path==='media-archive-reading-save'){
   check(body.reviewFinished===false,'editing review resets completion');
+  if(body.id==='a'){check(body.rating==='4.25'&&body.goodreadsRating==='4.25','shared rating');check(body.progressPercent==='47.5','shared progress');check(body.tags.commonplace.includes('Historical fiction')&&body.tags.goodreads===body.tags.storygraph,'shared autocomplete tags');}
   records=records.map(r=>r.id===body.id?{...r,...body,revision:'r2',updatedAt:now,queued:body.queue,providers}:r);return {records};
  }
  throw Error(path);
@@ -45,6 +46,16 @@ try{
  check($('archive-entries').children.length===1&&$('archive-entries').textContent.includes('Together'),'search all months');
  [...$('archive-entries').querySelectorAll('button')].find(b=>b.textContent==='Edit reading update').click();
  check($('reading-review-finished').disabled,'review locked when not finished');
+ $('reading-format-print').click();$('reading-format-audiobook').click();$('reading-progress').value='47.5';
+ document.querySelector('[data-rating="4.25"]').click();check($('reading-rating-value').textContent==='4.25 / 5','star visual rating');
+ $('reading-tags-both').value='His';$('reading-tags-both').dispatchEvent(new Event('input'));
+ check($('reading-tag-suggestions').textContent.includes('Historical fiction'),'tag history suggested');
+ $('reading-tags-both').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+ $('reading-tags-both').dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));
+ check($('reading-tags-both').value==='Historical fiction, ','tab completes selected tag');
+ const top=id=>$(id).getBoundingClientRect().top;
+ check(Math.abs(top('reading-format-print')-top('reading-format-audiobook'))<2,'format checkboxes aligned');
+ check($('reading-progress').getBoundingClientRect().left>$('reading-format-audiobook').getBoundingClientRect().right,'progress beside both checkboxes');
  $('reading-status').value='read';$('reading-status').dispatchEvent(new Event('change'));check(!$('reading-review-finished').disabled,'review finish enabled for read');
  $('reading-review-finished').checked=true;$('reading-review').value='more notes';$('reading-review').dispatchEvent(new Event('input'));check(!$('reading-review-finished').checked,'editing notes resets finish');
  $('reading-log-form').requestSubmit($('reading-log-form').querySelector('[value=draft]'));await wait(()=>!$('reading-log-dialog').open);
@@ -59,7 +70,7 @@ class Handler(SimpleHTTPRequestHandler):
  def log_message(self,*args):pass
  def do_GET(self):
   if self.path in ('/','/qa.js'):
-   b=(root/'dist/index.html').read_text().replace('<script type="module" src="./app.js?v=41"></script>','<script type="module" src="/qa.js"></script>').encode() if self.path=='/' else js
+   b=(root/'dist/index.html').read_text().replace('<script type="module" src="./app.js?v=42"></script>','<script type="module" src="/qa.js"></script>').encode() if self.path=='/' else js
    self.send_response(200);self.send_header('Content-Type','text/html' if self.path=='/' else 'text/javascript');self.end_headers();self.wfile.write(b);return
   super().do_GET()
  def do_POST(self):

@@ -17,7 +17,9 @@ test('validation rejects duplicates, invalid positions, dates and unrequested em
  const [r]=updateReadingEntry([],req);
  assert.throws(()=>updateReadingEntry([r],{...req,id:'25e2f2d3-a662-4b0e-a28b-ca1f063e5665'}),/already has/);
  assert.throws(()=>updateReadingEntry([r],req),/changed/);
- assert.throws(()=>normalizeReadingEntry({...req,goodreadsRating:4.25}),/valid number/);
+ assert.equal(normalizeReadingEntry({...req,goodreadsRating:4.25}).goodreadsRating,4.25);
+ assert.throws(()=>normalizeReadingEntry({...req,goodreadsRating:4.3}),/valid number/);
+ assert.throws(()=>normalizeReadingEntry({...req,progressPercent:101}),/valid number/);
  assert.throws(()=>normalizeReadingEntry({...req,finishDate:'2026-12-28'}),/precede/);
  assert.throws(()=>normalizeReadingEntry({...req,formats:[{format:'ebook',unit:'pages',position:99,total:10}]}),/exceed/);
  assert.throws(()=>normalizeReadingEntry({...req,formats:[{format:'ebook'},{format:'ebook'}]}),/once/);
@@ -52,4 +54,10 @@ test('personal tags queue independently and never replace the review or shelf st
  assert.equal(draft.queued,false);assert.deepEqual(draft.tags.goodreads,['private draft']);
  const [legacy]=updateReadingEntry([tagged],{id,revision:tagged.revision,title:'Example',creator:'Author',status:'reading',queue:true});
  assert.deepEqual(legacy.tags,tagged.tags);
+});
+
+test('shared progress and quarter stars and local tags round trip without altering old formats',()=>{
+ const [r]=updateReadingEntry([], {...req,progressPercent:'42.5',rating:'4.75',goodreadsRating:'4.75',tags:{commonplace:'horror, satire',goodreads:'horror, satire',storygraph:'horror, satire'}});
+ assert.equal(r.progressPercent,42.5);assert.equal(r.rating,4.75);assert.equal(r.goodreadsRating,4.75);
+ assert.deepEqual(r.tags.commonplace,['horror','satire']);assert.deepEqual(r.formats.map(f=>f.position),[53,90]);
 });

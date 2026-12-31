@@ -1348,3 +1348,26 @@ dialog h2{font-size:28px;line-height:1.15}
 .book-tag-label{font-weight:600}
 .book-genre-tag{font-size:.9em;border-bottom:1px dotted var(--journal-rule)}
 .reading-tag-line{font-size:.88rem;color:var(--muted)}
+
+/* Reading entry: one work-level progress, one shared quarter-star rating, one tag input. */
+.reading-progress-row{display:grid;grid-template-columns:auto auto minmax(72px,1fr);align-items:end;gap:clamp(8px,3vw,22px)}
+#reading-log-dialog .reading-progress-row label{margin:0;min-width:0}
+#reading-log-dialog .reading-progress-input input{width:100%;min-width:0;box-sizing:border-box}
+.reading-rating-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#reading-stars{display:flex;gap:0;position:relative;max-width:100%;color:var(--ink);outline-offset:3px;touch-action:manipulation}
+.rating-star{position:relative;display:block;flex:0 1 44px;width:44px;height:44px;font-family:Arial,sans-serif;font-size:39px;line-height:44px;text-align:center}
+.rating-star-outline,.rating-star-fill{position:absolute;inset:0;pointer-events:none}
+.rating-star-outline{opacity:.75}
+.rating-star-fill{color:#e9bd55;clip-path:inset(0 calc(100% - var(--fill,0%)) 0 0)}
+.rating-hitboxes{position:absolute;inset:0;display:flex}
+#reading-stars .rating-hitboxes button{flex:1;min-width:0;min-height:44px;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;cursor:pointer;touch-action:manipulation}
+#reading-stars:focus-visible{outline:2px solid var(--ink)}
+#reading-rating-value{min-width:54px;font-variant-numeric:tabular-nums}
+#reading-rating-clear{font-size:.85rem}
+.reading-tag-combobox{position:relative}
+#reading-tags-both{width:100%;box-sizing:border-box}
+#reading-tag-suggestions{list-style:none;padding:0;margin:3px 0 0;border:1px solid var(--line);background:var(--paper);color:var(--ink);max-height:200px;overflow:auto}
+#reading-tag-suggestions[hidden]{display:none}
+#reading-tag-suggestions li{padding:9px 12px;cursor:pointer;overflow-wrap:anywhere}
+#reading-tag-suggestions li[aria-selected="true"]{outline:1px solid var(--ink);outline-offset:-1px;font-weight:600}
+@media(max-width:380px){.reading-progress-row{gap:8px}.rating-star{width:40px;flex-basis:40px;font-size:35px}}

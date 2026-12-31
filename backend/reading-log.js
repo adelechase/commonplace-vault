@@ -32,9 +32,9 @@ export function normalizeReadingEntry(input){
   const status=string(input.status,20);requireValid(status,readStatuses.includes(status),'Choose a valid reading status.');
   const start=date(input.startDate),finish=date(input.finishDate);
   requireValid(finish,!start||!finish||finish>=start,'Finish date cannot precede start date.');
-  const rating=number(input.rating,5,.25),goodreadsRating=number(input.goodreadsRating,5,1);
+  const rating=number(input.rating,5,.25),goodreadsRating=number(input.goodreadsRating,5,.25);
   requireValid(rating,rating===null||rating>=.25,'Rating must be between 0.25 and 5.');
-  requireValid(goodreadsRating,goodreadsRating===null||goodreadsRating>=1,'Goodreads rating must be 1–5 stars.');
+  requireValid(goodreadsRating,goodreadsRating===null||goodreadsRating>=.25,'Goodreads rating must be between 0.25 and 5.');
   const chosen=Array.isArray(input.formats)?input.formats:[];requireValid(chosen,chosen.length<=3&&chosen.every(f=>f&&formats.includes(f.format))&&new Set(chosen.map(x=>x.format)).size===chosen.length,'Choose each reading format once.');
   const positions=chosen.map(f=>{
     const units=f.format==='audiobook'?['percent','minutes']:['percent','pages'];const unit=string(f.unit,15)||'percent';requireValid(unit,units.includes(unit),'Choose a supported progress unit.');
@@ -45,7 +45,9 @@ export function normalizeReadingEntry(input){
   const review=typeof input.review==='string'?input.review.trim().slice(0,12000):'';
   const reviewFinished=input.reviewFinished===true&&status==='read'&&!!review;
   const tags={goodreads:normalizeTags(input.tags?.goodreads,{goodreads:true}),storygraph:normalizeTags(input.tags?.storygraph)};
-  return {title,creator,isbn:isbnValue,status,startDate:start,finishDate:finish,rating,goodreadsRating,formats:positions,review,reviewFinished,tags};
+  if(input.tags?.commonplace!==undefined)tags.commonplace=normalizeTags(input.tags.commonplace);
+  const progressPercent=number(input.progressPercent,100,.01);
+  return {title,creator,isbn:isbnValue,status,startDate:start,finishDate:finish,rating,goodreadsRating,progressPercent,formats:positions,review,reviewFinished,tags};
 }
 export function updateReadingEntry(records,input,now=new Date().toISOString()){
   requireValid(input.id,idOK(input.id),'Invalid reading entry.');
@@ -53,7 +55,7 @@ export function updateReadingEntry(records,input,now=new Date().toISOString()){
   requireValid(input.revision,(old?.revision||'')===(input.revision||''),'This reading entry changed. Refresh before saving.');
   const duplicate=records.find(r=>r.id!==input.id&&sameBook(r,fields));
   requireValid(duplicate,!duplicate,'This book already has a reading entry. Edit that entry instead.');
-  const queued=input.queue===true;requireValid(queued,!queued||!!(fields.status||fields.startDate||fields.finishDate||fields.rating||fields.goodreadsRating||fields.formats.length||fields.reviewFinished||fields.tags.goodreads.length||fields.tags.storygraph.length),'Choose at least one reading update before syncing.');
+  const queued=input.queue===true;requireValid(queued,!queued||!!(fields.status||fields.startDate||fields.finishDate||fields.rating||fields.goodreadsRating||fields.formats.length||fields.progressPercent!==null||fields.reviewFinished||fields.tags.goodreads.length||fields.tags.storygraph.length),'Choose at least one reading update before syncing.');
   const captureIds=mergeCaptureIds(old,input);
   const next={...fields,captureIds,metadata:old&&sameBook(old,fields)?old.metadata||{}:{},id:input.id,revision:crypto.randomUUID(),updatedAt:now,queued,providers:Object.fromEntries(providers.map(p=>[p,{state:queued?'pending':'draft',note:''}]))};
   return [...records.filter(r=>r.id!==input.id),next];
