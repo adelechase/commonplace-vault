@@ -9,8 +9,8 @@ import os, json
 root=Path(__file__).resolve().parents[1]
 done=Event(); results=[]
 js=r'''
-import {createMediaArchive} from './media-archive.js?v=43';
-import {monthOf} from './book-stream.js?v=43';
+import {createMediaArchive} from './media-archive.js?v=44';
+import {monthOf} from './book-stream.js?v=44';
 const $=id=>document.getElementById(id);
 const wait=async pred=>{for(let i=0;i<100;i++){if(pred())return;await new Promise(r=>setTimeout(r,60))}throw Error('wait timed out')};
 const check=(v,msg)=>{if(!v)throw Error(msg)};
@@ -34,7 +34,11 @@ try{
  $('media-archive-view').hidden=false;const archive=createMediaArchive({getStore:()=>({call}),notify:()=>{}});archive.start();
  await wait(()=>$('archive-entries').textContent.includes('12,345 ratings')&&$('archive-entries').textContent.includes('View photo 2'));
  check($('archive-entries').children.length===1,'one book for two covers and one reading update');
- check($('archive-entries').querySelectorAll('.book-provider-link').length===2,'one label per service');
+ check($('archive-entries').querySelectorAll('.book-provider-summary').length===2,'one disclosure per service');
+ check([...$('archive-entries').querySelectorAll('details')].every(d=>!d.open),'provider information collapsed');
+ $('archive-entries').querySelector('summary').click();
+ check($('archive-entries').querySelector('details').open,'triangle expands provider details');
+ check($('archive-entries').querySelector('.reading-book-status').textContent==='Currently reading','own-line status');
  check(!$('archive-entries').querySelector('select'),'provider facts read-only on normal archive');
  check($('book-metadata-dialog').hidden&&$('book-metadata-dialog').tagName==='SECTION','metadata panel not a popup');
  check(![...$('archive-entries').querySelectorAll('button')].some(b=>/Book information|Record provider metadata/.test(b.textContent)),'metadata form not available in normal archive');
@@ -45,6 +49,10 @@ try{
  $('reading-search').value='Together';$('reading-search').dispatchEvent(new Event('input'));
  check($('archive-entries').children.length===1&&$('archive-entries').textContent.includes('Together'),'search all months');
  [...$('archive-entries').querySelectorAll('button')].find(b=>b.textContent==='Edit reading update').click();
+ check($('reading-log-dialog').tagName==='SECTION'&&!$('reading-log-dialog').hidden,'inline editor');
+ check($('reading-log-dialog').closest('article')?.dataset.readingId==='a','editor inside record');
+ check($('reading-log-dialog').closest('article').querySelector('.reading-display').hidden,'summary not duplicated during edit');
+ check($('reading-log-dialog').closest('article').querySelectorAll('#reading-status').length===1,'one status control');
  check($('reading-review-finished').disabled,'review locked when not finished');
  $('reading-format-print').click();$('reading-format-audiobook').click();$('reading-progress').value='47.5';
  document.querySelector('[data-rating="4.25"]').click();check($('reading-rating-value').textContent==='4.25 / 5','star visual rating');
@@ -58,9 +66,9 @@ try{
  check($('reading-progress').getBoundingClientRect().left>$('reading-format-audiobook').getBoundingClientRect().right,'progress beside both checkboxes');
  $('reading-status').value='read';$('reading-status').dispatchEvent(new Event('change'));check(!$('reading-review-finished').disabled,'review finish enabled for read');
  $('reading-review-finished').checked=true;$('reading-review').value='more notes';$('reading-review').dispatchEvent(new Event('input'));check(!$('reading-review-finished').checked,'editing notes resets finish');
- $('reading-log-form').requestSubmit($('reading-log-form').querySelector('[value=draft]'));await wait(()=>!$('reading-log-dialog').open);
+ $('reading-log-form').requestSubmit($('reading-log-form').querySelector('[value=draft]'));await wait(()=>$('reading-log-dialog').hidden);
  $('reading-search').value='Earlier';$('reading-search').dispatchEvent(new Event('input'));check($('archive-entries').textContent.includes('Earlier book'),'search older record');
- [...$('archive-entries').querySelectorAll('button')].find(b=>b.textContent==='Edit reading update').click();$('reading-log-form').requestSubmit($('reading-log-form').querySelector('[value=draft]'));await wait(()=>!$('reading-log-dialog').open);
+ [...$('archive-entries').querySelectorAll('button')].find(b=>b.textContent==='Edit reading update').click();$('reading-log-form').requestSubmit($('reading-log-form').querySelector('[value=draft]'));await wait(()=>$('reading-log-dialog').hidden);
  $('reading-month').value=monthOf(now);$('reading-month').dispatchEvent(new Event('change'));check($('archive-entries').children.length===2,'updated old book moved into current month');
  check(document.documentElement.scrollWidth<=innerWidth,'no horizontal overflow');
  archive.stop();await fetch('/done',{method:'POST',body:JSON.stringify({ok:true,width:innerWidth})});
@@ -70,13 +78,13 @@ class Handler(SimpleHTTPRequestHandler):
  def log_message(self,*args):pass
  def do_GET(self):
   if self.path in ('/','/qa.js'):
-   b=(root/'dist/index.html').read_text().replace('<script type="module" src="./app.js?v=43"></script>','<script type="module" src="/qa.js"></script>').encode() if self.path=='/' else js
+   b=(root/'dist/index.html').read_text().replace('<script type="module" src="./app.js?v=44"></script>','<script type="module" src="/qa.js"></script>').encode() if self.path=='/' else js
    self.send_response(200);self.send_header('Content-Type','text/html' if self.path=='/' else 'text/javascript');self.end_headers();self.wfile.write(b);return
   super().do_GET()
  def do_POST(self):
   results.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))));self.send_response(200);self.end_headers();done.set()
 server=ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=root/'dist'));Thread(target=server.serve_forever,daemon=True).start()
-for width in [1280,550]:
+for width in [1280,550,390]:
  done.clear();results.clear()
  with TemporaryDirectory() as profile:
   browser=Popen([os.environ.get('CHROMIUM_PATH','/usr/bin/chromium'),'--headless','--no-sandbox','--disable-gpu','--disable-background-networking','--no-first-run','--user-data-dir='+profile,'--window-size='+str(width)+',850',f'http://127.0.0.1:{server.server_port}/'],stdout=DEVNULL,stderr=DEVNULL)

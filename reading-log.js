@@ -1,4 +1,4 @@
-import {sameBook} from './book-stream.js?v=43';
+import {sameBook} from './book-stream.js?v=44';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const labels={to_read:'Want to read',reading:'Currently reading',read:'Read',dnf:'Did not finish',paused:'Paused','':'No shelf change'};
@@ -24,7 +24,7 @@ export function selectedFormats(previous,print,audio){
 const metaFields=p=>['title','creator','url','cover','rating','ratings','reviews','personalTags',...(p==='storygraph'?['appeal']:['genres'])];
 function button(label,handler,cls='text-action'){const b=el('button',label,cls);b.type='button';b.onclick=handler;return b}
 export function createReadingLog({call,active,notify,onChange,maintenance=false}){
-  let records=[],editing=null,original=null,loading=false,saving=false,epoch=0,revision=0,signature='';
+  let records=[],editing=null,original=null,loading=false,saving=false,epoch=0,revision=0,signature='',editTarget=null;
   const form=$('reading-log-form'),dialog=$('reading-log-dialog'),resultDialog=$('reading-result-dialog');
   const status=s=>$('reading-log-status').textContent=s;
   const getField=name=>$('reading-'+name);
@@ -36,7 +36,8 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     const progress=r.progressPercent;
     const formatDetail=progress!=null?[formats.join(' + '),progress+'% complete']: (r.formats||[]).map(f=>formatLabels[f.format]+(f.position!=null?' '+f.position+(f.unit==='percent'?'%':f.format==='audiobook'?' min listened':' '+f.unit):'')+(f.format!=='audiobook'&&f.total!=null?' of '+f.total:''));
     const ratingDetail=r.rating===r.goodreadsRating&&r.rating!=null?['My rating '+r.rating+' ★']:[r.rating!=null?'My StoryGraph '+r.rating+' ★':'',r.goodreadsRating!=null?'My Goodreads '+r.goodreadsRating+' ★':''];
-    const details=[r.status?labels[r.status]:'',r.startDate?'Started '+r.startDate:'',r.finishDate?'Finished '+r.finishDate:'',...formatDetail,...ratingDetail,r.review?(r.reviewFinished?'Review marked finished':'Private review notes saved'):''].filter(Boolean);
+    if(r.status)main.append(el('p',labels[r.status],'reading-book-status'));
+    const details=[r.startDate?'Started '+r.startDate:'',r.finishDate?'Finished '+r.finishDate:'',...formatDetail,...ratingDetail,r.review?(r.reviewFinished?'Review marked finished':'Private review notes saved'):''].filter(Boolean);
     if(details.length)main.append(el('p',details.join(' · '),'reading-summary-line'));
     if(r.tags?.commonplace?.length)main.append(el('p','My tags: '+tagText(r.tags.commonplace),'reading-tag-line'));
     const results=el('div','','reading-results');
@@ -51,7 +52,7 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
       }
     }
     if(!providerBlocks&&results.children.length)main.append(results);
-    buttons.append(button('Edit reading update',()=>open({...r,captureIds:group?.captures.map(c=>c.file.id)||r.captureIds||[],captureDefault:!!group?.primary})));
+    buttons.append(button('Edit reading update',()=>open({...r,captureIds:group?.captures.map(c=>c.file.id)||r.captureIds||[],captureDefault:!!group?.primary},{item,display:main,actions:buttons})));
     if(r.queued)buttons.append(button('Record sync result',()=>openResult(r)));
   }
   async function refresh(){
@@ -59,8 +60,8 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     try{const data=await call('-reading-log',{});if(token!==epoch||!active()||previous!==revision)return;records=data.records||[];render();}
     catch(e){if(token===epoch&&active())status('Reading log unavailable: '+e.message)}finally{if(token===epoch)loading=false}
   }
-  function open(r={}){
-    if(saving)return;const found=records.find(x=>r.id===x.id||sameBook(x,r));const data=found||r;
+  function open(r={},target=null){
+    if(saving||editing)return;const found=records.find(x=>r.id===x.id||sameBook(x,r));const data=found||r;
     editing={id:found?.id||crypto.randomUUID(),revision:found?.revision||'',captureIds:[...new Set([...(found?.captureIds||[]),...(r.captureIds||[])])]};
     original=data;
     for(const name of ['title','creator','isbn','status','startDate','finishDate','review'])fill(data,name);
@@ -89,7 +90,28 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     const legacyNotice=$('reading-legacy-progress');
     legacyNotice.hidden=!legacy.length||data.progressPercent!=null;
     legacyNotice.textContent=legacy.length?'Previous progress: '+legacy.map(f=>formatLabels[f.format]+' '+f.position+(f.unit==='minutes'?' min':f.unit==='pages'?' pages':'%')).join(' · ')+'. Enter a percentage when ready.':'';
-    $('reading-editor-status').textContent='';dialog.showModal();
+    $('reading-editor-status').textContent='';
+    editTarget=target;
+    $('reading-editor-heading').hidden=!!target;
+    if(target){
+      target.item.classList.add('is-editing');
+      target.display.hidden=true;target.actions.hidden=true;
+      target.display.after(dialog);
+    }else $('reading-editor-home').append(dialog);
+    dialog.hidden=false;
+    for(const id of ['reading-month','reading-search','reading-clear-search','reading-log-new','archive-refresh'])$(id).disabled=true;
+    dialog.scrollIntoView?.({block:'nearest'});
+    getField('status').focus?.({preventScroll:true});
+  }
+  function closeEditor(shouldRender=true){
+    if(editTarget){
+      editTarget.item.classList.remove('is-editing');
+      editTarget.display.hidden=false;editTarget.actions.hidden=false;
+    }
+    dialog.hidden=true;$('reading-editor-home').append(dialog);
+    for(const id of ['reading-month','reading-search','reading-clear-search','reading-log-new','archive-refresh'])$(id).disabled=false;
+    editing=null;original=null;editTarget=null;hideSuggestions();
+    if(shouldRender)render();
   }
   function syncReviewGate(){const b=$('reading-review-finished');b.disabled=getField('status').value!=='read'||!getField('review').value.trim();if(b.disabled)b.checked=false;}
   getField('status').onchange=syncReviewGate;getField('review').oninput=()=>{$('reading-review-finished').checked=false;syncReviewGate()};
@@ -142,7 +164,7 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     for(const p of Object.keys(providers)){ $('reading-result-'+p+'-state').value=r.providers[p].state;$('reading-result-'+p+'-note').value=r.providers[p].note; }
     $('reading-result-status').textContent='';resultDialog.showModal();
   }
-  $('reading-log-new').onclick=()=>open();$('reading-log-close').onclick=()=>{if(!saving)dialog.close()};$('reading-result-close').onclick=()=>resultDialog.close();
+  $('reading-log-new').onclick=()=>open();$('reading-log-close').onclick=()=>{if(!saving)closeEditor()};$('reading-result-close').onclick=()=>resultDialog.close();
   form.onsubmit=async e=>{
     e.preventDefault();if(!editing||saving||!active())return;
     const queue=e.submitter?.value==='sync',body={...editing,queue};
@@ -156,7 +178,7 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     body.progressPercent=$('reading-progress').value;
     body.formats=selectedFormats(original?.formats,$('reading-format-print').checked,$('reading-format-audiobook').checked);
     saving=true;const token=epoch;const controls=[...form.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);$('reading-editor-status').textContent='Saving…';
-    try{const data=await call('-reading-save',body);if(token!==epoch||!active())return;revision++;records=data.records;render();dialog.close();notify(queue?'Saved. Queued for Goodreads and StoryGraph.':'Reading draft saved.')}
+    try{const data=await call('-reading-save',body);if(token!==epoch||!active())return;revision++;records=data.records;closeEditor();notify(queue?'Saved. Queued for Goodreads and StoryGraph.':'Reading draft saved.')}
     catch(e){if(token===epoch)$('reading-editor-status').textContent=e.message+' Your entries remain here.'}
     finally{if(token===epoch){saving=false;controls.forEach(b=>b.disabled=false)}}
   };
@@ -188,5 +210,5 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     try{const data=await call('-reading-metadata',body);if(token!==epoch||!active())return;revision++;records=data.records;const r=records.find(x=>x.id===body.id||sameBook(x,{title:body.bookTitle,creator:body.bookCreator,isbn:body.isbn}));metadataEditing.id=r.id;metadataEditing.revision=r.revision;render();$('book-metadata-status').textContent=providers[p]+' information saved.';notify(providers[p]+' information saved.');}
     catch(e){if(token===epoch)$('book-metadata-status').textContent=e.message;}finally{if(token===epoch){saving=false;buttons.forEach(b=>b.disabled=false)}}
   };
-  return {refresh,open,renderRecord,openMetadata,getRecords:()=>records,reset(){epoch++;loading=false;saving=false;editing=null;original=null;records=[];signature='';closeMetadata();if(dialog.open)dialog.close();if(resultDialog.open)resultDialog.close()}};
+  return {refresh,open,renderRecord,openMetadata,isEditing:()=>!!editing,getRecords:()=>records,reset(){epoch++;loading=false;saving=false;closeEditor(false);records=[];signature='';closeMetadata();if(resultDialog.open)resultDialog.close()}};
 }

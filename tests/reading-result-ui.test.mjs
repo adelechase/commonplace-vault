@@ -47,7 +47,7 @@ test('simple editor saves both formats, a shared percentage, quarter-star rating
     assert.deepEqual(mutation.formats.map(f=>f.format),['print','audiobook']);
     assert.equal(mutation.progressPercent,'42.5');assert.equal(mutation.rating,'4.25');assert.equal(mutation.goodreadsRating,'4.25');
     assert.deepEqual(mutation.tags,{commonplace:'horror, satire',goodreads:'horror, satire',storygraph:'horror, satire'});
-    assert.equal(n('reading-log-dialog').open,false);
+    assert.equal(n('reading-log-dialog').hidden,true);
   }finally{delete globalThis.document}
 });
 test('legacy progress is not treated as a percentage; selecting formats retains historical details',()=>{
@@ -59,4 +59,32 @@ test('legacy progress is not treated as a percentage; selecting formats retains 
 test('autocomplete uses prior private user tags and confirmed tags only, deduplicates and excludes already entered ones',()=>{
  const records=[{tags:{commonplace:['Horror','Historical'],goodreads:['horror']},metadata:{goodreads:{genres:['High fantasy'],personalTags:['Hive mind']}}}];
  assert.deepEqual(tagSuggestions(records,'h',['horror']),['Historical','Hive mind']);
+});
+test('existing entry editor replaces the visible summary in its own record and cancel restores it without saving',async()=>{
+  const nodes=new Map();
+  const node=()=>({dataset:{},value:'',checked:false,textContent:'',hidden:false,disabled:false,children:[],classList:{add(){},remove(){}},querySelectorAll(){return []},append(...children){this.children.push(...children)},after(child){this.afterNode=child},close(){this.open=false},showModal(){this.open=true}});
+  globalThis.document={getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},createElement(){return node()}};
+  try{
+    const n=id=>document.getElementById(id);
+    const record={id:'r',revision:'r1',title:'Example',creator:'Author',status:'read',startDate:'2026-12-20',formats:[],queued:false,rating:4.25,goodreadsRating:4.25,providers:{goodreads:{state:'draft'},storygraph:{state:'draft'}}};
+    let renders=0;
+    const log=createReadingLog({active:()=>true,notify:()=>{},onChange:()=>renders++,call:async(path)=>{assert.equal(path,'-reading-log');return {records:[record]}}});
+    await log.refresh();
+    const item=node(),main=node(),actions=node();
+    log.renderRecord(record,main,actions,item);
+    assert.equal(main.children.find(c=>c.className==='reading-book-status').textContent,'Read');
+    actions.children.find(c=>c.textContent==='Edit reading update').onclick();
+    assert.equal(log.isEditing(),true);
+    assert.equal(main.hidden,true);assert.equal(actions.hidden,true);
+    assert.equal(main.afterNode,n('reading-log-dialog'));
+    assert.equal(n('reading-log-dialog').hidden,false);
+    assert.equal(n('reading-status').value,'read');
+    assert.equal(n('reading-month').disabled,true);
+    n('reading-log-close').onclick();
+    assert.equal(log.isEditing(),false);
+    assert.equal(main.hidden,false);assert.equal(actions.hidden,false);
+    assert.equal(n('reading-log-dialog').hidden,true);
+    assert.equal(n('reading-month').disabled,false);
+    assert.equal(renders,2);
+  }finally{delete globalThis.document}
 });

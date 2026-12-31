@@ -1294,7 +1294,7 @@ dialog h2{font-size:28px;line-height:1.15}
 .reading-results{display:flex;gap:12px;flex-wrap:wrap;font-size:13px}
 .reading-log-actions{display:flex;flex-direction:column;min-width:150px;gap:2px}
 .reading-log-actions button{min-height:44px;text-align:left}
-#reading-log-dialog,#reading-result-dialog{width:min(95vw,650px);max-height:calc(100dvh - 24px);overflow:auto;border-radius:6px}
+#reading-result-dialog{width:min(95vw,650px);max-height:calc(100dvh - 24px);overflow:auto;border-radius:6px}
 #reading-log-dialog form,#reading-result-dialog form{min-width:0}
 #reading-log-dialog label,#reading-result-dialog label{display:flex;flex-direction:column;gap:5px;margin:10px 0}
 #reading-log-dialog select,#reading-result-dialog select,#reading-log-dialog textarea,#reading-result-dialog textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink);font:inherit}
@@ -1304,8 +1304,8 @@ dialog h2{font-size:28px;line-height:1.15}
 #reading-log-dialog .reading-check input{width:auto}
 .reading-two,.reading-format-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .reading-format-fields[hidden],#reading-log-dialog label[hidden]{display:none}
-#reading-log-dialog .dialog-actions{position:sticky;bottom:-24px;padding:10px 0;background:var(--paper);border-top:1px dotted var(--journal-rule)}
-@media(max-width:480px){.reading-log-entry{display:block}.reading-log-actions{flex-direction:row;flex-wrap:wrap}.reading-two,.reading-format-fields{grid-template-columns:1fr}#reading-log-dialog input,#reading-log-dialog select,#reading-log-dialog textarea{font-size:16px}#reading-log-dialog{padding:16px}.reading-log-heading h2{font-size:22px}}
+#reading-log-dialog .dialog-actions{padding:10px 0;border-top:1px dotted var(--journal-rule)}
+@media(max-width:480px){.reading-log-entry{display:block}.reading-log-actions{flex-direction:row;flex-wrap:wrap}.reading-two,.reading-format-fields{grid-template-columns:1fr}#reading-log-dialog input,#reading-log-dialog select,#reading-log-dialog textarea{font-size:16px}#reading-log-dialog{padding:0}.reading-log-heading h2{font-size:22px}}
 /* Reading journal: a single chronological notebook, not stacked cards. */
 .book-stream-header{margin:8px 0 4px;padding-top:10px}
 .reading-filter{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:3px 0 6px}
@@ -1373,3 +1373,34 @@ dialog h2{font-size:28px;line-height:1.15}
 @media(max-width:380px){.reading-progress-row{gap:8px}.rating-star{width:40px;flex-basis:40px;font-size:35px}}
 .rating-star-outline,.rating-star-fill{width:100%;height:100%;padding:4px;box-sizing:border-box}
 .rating-star-fill{clip-path:inset(0 calc(100% - var(--fill,0%)) 0 0)}
+
+
+/* Reading journal: edit the entry in place, with no duplicate summary or modal. */
+#reading-log-dialog{min-width:0;width:100%;max-width:650px;margin:0;padding:0;scroll-margin-top:16px}
+#reading-editor-home:not(:has(#reading-log-dialog[hidden])){max-width:900px}
+#reading-editor-home #reading-log-dialog:not([hidden]){padding:12px 0 18px;border-bottom:1px dotted var(--journal-rule)}
+#reading-log-dialog .dialog-heading{justify-content:space-between;min-height:32px}
+.archive-entry.is-editing #reading-log-dialog .dialog-heading{justify-content:flex-end;min-height:28px}
+#reading-log-dialog input:not([type=checkbox]):not([type=hidden]){width:100%;min-width:0}
+#reading-log-dialog #reading-title{font-size:20px;font-weight:700}
+.reading-book-status{display:block;font-weight:700;font-size:1.2rem;line-height:1.35;color:var(--ink)}
+#reading-log-dialog #reading-status{font-size:1.2rem;font-weight:700;line-height:1.35}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.archive-entry-info{min-width:0}
+.book-provider-disclosure{min-width:0}
+.book-provider-summary{cursor:pointer;font-weight:600;line-height:1.35;padding:5px 0;min-height:32px;list-style:disclosure-closed}
+.book-provider-disclosure[open]>.book-provider-summary{list-style:disclosure-open}
+.book-provider-summary:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.book-provider-disclosure .book-public-metadata{padding-left:18px;margin:1px 0 8px}
+.archive-providers{gap:1px}
+#reading-log-new.reading-add{background:#f6d96e;color:#000;border:1px solid #c8af57;border-radius:4px;box-shadow:none;display:inline-grid;place-items:center;flex:0 0 36px;width:36px;height:36px;min-height:36px;padding:0;font:600 28px/1 Arial,sans-serif}
+#reading-log-new.reading-add:hover:not(:disabled){background:#ffe99b}
+@media(max-width:600px){
+ .archive-entry.is-editing{grid-template-columns:minmax(0,1fr);gap:9px}
+ .archive-entry.is-editing>img,.archive-entry.is-editing>.book-cover-placeholder{width:100px;max-height:140px}
+ #reading-log-dialog input,#reading-log-dialog select,#reading-log-dialog textarea{font-size:16px}
+}
+@media(max-width:480px){
+ #reading-log-new.reading-add{flex-basis:40px;width:40px;height:40px;min-height:40px}
+ .reading-filter select{width:min(155px,42vw)}
+}

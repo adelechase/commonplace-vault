@@ -30,8 +30,11 @@ test('one read-only source block per service, with no duplicate confirmed tags o
     const grid=n('archive-entries'),all=walk(grid);
     assert.equal(grid.children.length,1);
     const links=all.filter(x=>x.tag==='a'&&/Goodreads|StoryGraph/.test(x.textContent));
-    assert.deepEqual(links.map(x=>x.textContent),['StoryGraph','Goodreads']);
+    assert.deepEqual(links.map(x=>x.textContent),['Open StoryGraph','Open Goodreads']);
     assert.deepEqual(links.map(x=>x.href),['https://app.thestorygraph.com/books/example','https://www.goodreads.com/book/show/123']);
+    assert.equal(all.filter(x=>x.tag==='details').length,2);
+    assert.ok(all.filter(x=>x.tag==='details').every(x=>!x.open));
+    assert.deepEqual(all.filter(x=>x.tag==='summary').map(x=>x.textContent),['StoryGraph','Goodreads']);
     assert.equal(all.filter(x=>x.tag==='h2'&&x.textContent==='The Example').length,1);
     assert.equal(all.filter(x=>x.textContent==='An Author').length,1);
     assert.equal(all.filter(x=>x.tag==='img').length,1);
@@ -48,7 +51,7 @@ test('one read-only source block per service, with no duplicate confirmed tags o
     const maintenance=createMediaArchive({getStore:()=>({call}),notify:()=>{}});await maintenance.reload();
     const maintenanceNodes=walk(n('archive-entries'));
     const update=maintenanceNodes.find(x=>x.textContent==='Record provider metadata');
-    assert.ok(update);assert.equal(maintenanceNodes.filter(x=>x.tag==='select').length,2);
+    assert.ok(update);assert.ok(maintenanceNodes.filter(x=>x.tag==='details').every(x=>x.open));assert.equal(maintenanceNodes.filter(x=>x.tag==='select').length,2);
     update.onclick();assert.equal(n('book-metadata-dialog').hidden,false);
     assert.equal(n('metadata-goodreads-url').value,record.metadata.goodreads.url);
     n('book-metadata-close').onclick();assert.equal(n('book-metadata-dialog').hidden,true);

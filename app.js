@@ -1,5 +1,5 @@
 import {rememberView,restoreView,clearView} from './view-state.js?v=34';
-import {createMediaArchive} from './media-archive.js?v=43';
+import {createMediaArchive} from './media-archive.js?v=44';
 import {DemoDrive,FOLDER,isNote} from './drive.js';
 import {SessionDrive, sessionStatus, signOut, startSignIn} from './session-drive.js?v=30';
 import {renderMarkdown} from './markdown.js';
@@ -33,7 +33,7 @@ function focusEditor(){if(state.mode==='markdown')source.focus();else if(state.m
 const attachmentUI=createAttachmentUI({getStore:()=>state.store,canInsert:()=>!!state.note&&!source.readOnly,insertLink:link=>{if(!state.note||source.readOnly)return;source.value=source.value.trimEnd()+'\n\n'+link+'\n';showMode('edit');controls();focusEditor()},attachFile:attachToCurrentNote,notify:toast,onUpload:savedAttachment,onSimilar:similarPhotos});
 $('attachments-nav').onclick=()=>{if(state.note&&!$('editor').hidden&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''));else attachmentUI.open()};
 $('note-attach').onclick=()=>{if(state.note&&!source.readOnly)attachmentUI.open(null,state.note.file.name.replace(/\.md$/i,''))};
-window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()||$('reading-log-dialog').open||$('archive-edit-dialog').open){e.preventDefault();e.returnValue=''}});
+window.addEventListener('beforeunload',e=>{if(attachmentUI.dirty()||!$('reading-log-dialog').hidden||$('archive-edit-dialog').open){e.preventDefault();e.returnValue=''}});
 const beeTogglePending=new Set();
 function linkedBeeTask(body){const p=noteProperties(body);return p?.type==='task'&&p.source==='bee'&&p.source_id?{id:p.source_id,completed:['done','completed'].includes(p.status)||!!p.completed_on}:null;}
 let toastTimer, sessionLost=false;
