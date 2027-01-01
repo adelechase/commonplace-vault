@@ -40,4 +40,23 @@ public class RemoteVaultCatalogTest {
         assertTrue(RemoteVaultCatalog.taskHint(e(4,1,"Note.md","04 Tasks/Note.md",false,false)));
         assertFalse(RemoteVaultCatalog.dashboardCandidate(e(5,1,"Private.md","11 Imports/Bee/Private.md",false,false)));
     }
+    @Test public void searchesBeeTextButNotRestrictedOrArchive(){
+        assertTrue(RemoteVaultCatalog.contentSearchCandidate(e(11,2,"Bee.md","11 Imports/Bee/Bee.md",false,false)));
+        assertFalse(RemoteVaultCatalog.contentSearchCandidate(e(12,2,"Bee.md","Media Archive/Bee.md",false,true)));
+        assertFalse(RemoteVaultCatalog.contentSearchCandidate(e(13,2,"config.md","02 System/config.md",false,false)));
+        assertTrue(RemoteVaultCatalog.contentMatches("---\ntype: memory\nprivacy: personal\n---\nPottery wheel", "POTTERY"));
+        assertFalse(RemoteVaultCatalog.contentMatches("---\nprivacy: restricted\n---\nPottery wheel", "pottery"));
+        assertFalse(RemoteVaultCatalog.contentMatches("Pottery wheel", " "));
+    }
+    @Test public void linkedMediaRequiresUniqueScopedFileAndExcludesArchive(){
+        RemoteVaultCatalog.Entry note=e(2,1,"Note.md","Notes/Note.md",false,false);
+        RemoteVaultCatalog c=new RemoteVaultCatalog(1,Arrays.asList(note,
+            e(3,1,"Mug.jpg","Attachments/Mug.jpg",false,false),
+            e(4,1,"Mug.jpg","Other/Mug.jpg",false,false),
+            e(5,1,"Glaze notes.pdf","Notes/Glaze notes.pdf",false,false),
+            e(6,1,"Secret.png","Media Archive/Secret.png",false,true)),false);
+        assertEquals("image", RemoteVaultCatalog.previewKind(c.entries.get(1)));
+        assertEquals("pdf", RemoteVaultCatalog.previewKind(c.entries.get(3)));
+        assertEquals(Arrays.asList(3L,5L), c.linkedMedia(note,"![[Attachments/Mug.jpg]] [glaze](Glaze%20notes.pdf) ![[Mug.jpg]] ![[Secret.png]] [external](https://example.com/mug.jpg)").stream().map(x->x.id).collect(java.util.stream.Collectors.toList()));
+    }
 }

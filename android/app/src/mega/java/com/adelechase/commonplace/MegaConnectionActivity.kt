@@ -57,9 +57,7 @@ class MegaConnectionActivity : Activity() {
         val heading=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=android.view.Gravity.CENTER_VERTICAL }
         heading.addView(TextView(this).apply {text=title; textSize=22f; setTextColor(ink); setPadding(dp(16),dp(12),0,dp(12))},
             LinearLayout.LayoutParams(0,-2,1f))
-        heading.addView(Button(this,null,android.R.attr.borderlessButtonStyle).apply {
-            text="Close"; setTextColor(gold); setAllCaps(false); setOnClickListener { finish() }
-        })
+        heading.addView(MegaControls.icon(this,R.drawable.action_close,"Close"){finish()},LinearLayout.LayoutParams(dp(48),dp(48)))
         layout.addView(heading)
         body=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(20))}
         layout.addView(ScrollView(this).apply {isFillViewport=true;addView(body)},LinearLayout.LayoutParams(-1,0,1f))
@@ -70,10 +68,7 @@ class MegaConnectionActivity : Activity() {
         body.addView(TextView(this).apply {text=value;textSize=size;setTextColor(ink); setPadding(0,dp(7),0,dp(7));setTextIsSelectable(false)})
     }
     private fun action(title:String, run:()->Unit) {
-        body.addView(Button(this,null,android.R.attr.borderlessButtonStyle).apply {
-            text=title;setTextColor(gold);setAllCaps(false);gravity=android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
-            minimumHeight=dp(48);setOnClickListener{run()}
-        },LinearLayout.LayoutParams(-1,-2))
+        body.addView(MegaControls.button(this,title,title=="Sign in"||title=="Use this folder as my vault",run),LinearLayout.LayoutParams(-1,-2))
     }
     private fun field(hint:String, type:Int, viewId:Int, autofillHint:String?=null):EditText=EditText(this).apply {
         this.hint=hint;inputType=type;setTextColor(ink);setHintTextColor(Color.LTGRAY);setSingleLine(true)
@@ -90,8 +85,10 @@ class MegaConnectionActivity : Activity() {
         label("Direct, read-only connection. It cannot move, upload, edit or delete your MEGA files.")
         if(info!=null)label(info)
         label("Sign in directly with your MEGA account. No application key is required.")
+        label("Email",13f)
         val email=field("MEGA email",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
             R.id.mega_login_username,View.AUTOFILL_HINT_USERNAME)
+        label("Password",13f)
         val pass=field("MEGA password",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
             R.id.mega_login_password,View.AUTOFILL_HINT_PASSWORD)
         body.removeView(pass)
@@ -116,6 +113,7 @@ class MegaConnectionActivity : Activity() {
         showPassword(false)
         maskPassword={showPassword(false)}
         eye.setOnClickListener{showPassword(!revealed)}
+        label("Two-factor code (optional)",13f)
         val otp=field("Two-factor code, if enabled",InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
             R.id.mega_login_mfa)
         email.nextFocusForwardId=pass.id;pass.nextFocusForwardId=otp.id
@@ -185,14 +183,8 @@ class MegaConnectionActivity : Activity() {
     private fun folderRow(node:MegaNode,selectable:Boolean) {
         val name=node.name?.takeIf{it.isNotBlank()}?:"Unnamed folder"
         val row=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
-        row.addView(Button(this,null,android.R.attr.borderlessButtonStyle).apply{
-            text="▸ $name";setTextColor(gold);setAllCaps(false);gravity=Gravity.START or Gravity.CENTER_VERTICAL
-            minHeight=dp(48);contentDescription="Open folder $name";setOnClickListener{browse(node.handle)}
-        },LinearLayout.LayoutParams(0,-2,1f))
-        if(selectable)row.addView(Button(this,null,android.R.attr.borderlessButtonStyle).apply{
-            text="Select";setTextColor(ink);setAllCaps(false);minHeight=dp(48)
-            contentDescription="Select folder $name as vault";setOnClickListener{selectVault(node)}
-        },LinearLayout.LayoutParams(-2,-2))
+        row.addView(MegaControls.rowButton(this,name,R.drawable.action_folder){browse(node.handle)}.apply{contentDescription="Open folder $name"},LinearLayout.LayoutParams(0,-2,1f))
+        if(selectable)row.addView(MegaControls.button(this,"Select",true){selectVault(node)}.apply{contentDescription="Select folder $name as vault"},LinearLayout.LayoutParams(-2,-2))
         body.addView(row,LinearLayout.LayoutParams(-1,-2))
     }
     private fun showShares(page:Int=0) {

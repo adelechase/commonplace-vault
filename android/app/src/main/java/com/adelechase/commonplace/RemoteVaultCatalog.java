@@ -56,6 +56,45 @@ final class RemoteVaultCatalog {
         return e.note()&&!e.archive&&!e.hidden&&!e.name.toLowerCase(Locale.ROOT).startsWith("template -")
             &&!pathHas(e,"imports","attachments","archive","system");
     }
+    static boolean contentSearchCandidate(Entry e){
+        return e.note()&&!e.archive&&!e.hidden&&!pathHas(e,"system","attachments","archive");
+    }
+    static boolean contentMatches(String raw,String query){
+        String q=query.trim().toLowerCase(Locale.ROOT);
+        if(q.isEmpty())return false;
+        Properties p=properties(raw);
+        return p.valid&&!p.restricted&&normalized(raw).toLowerCase(Locale.ROOT).contains(q);
+    }
+    static String previewKind(Entry e){
+        if(e.folder||e.hidden)return "";
+        String name=e.name.toLowerCase(Locale.ROOT);
+        if(name.matches(".*\\.(jpg|jpeg|png|webp|gif|heic|heif)$"))return "image";
+        if(name.endsWith(".pdf"))return "pdf";
+        return "";
+    }
+    /** Match Obsidian embeds or ordinary Markdown links only to unique files in this vault.
+        External URLs, absolute paths and archive items never become implicit reads. */
+    List<Entry> linkedMedia(Entry note,String body){
+        Set<Long> seen=new HashSet<>();List<Entry> out=new ArrayList<>();
+        Matcher links=Pattern.compile("!?\\[\\[([^\\]\\n]+)\\]\\]|!?\\[[^\\]\\n]*\\]\\(([^)\\n]+)\\)").matcher(body);
+        while(links.find()&&out.size()<30){
+            String raw=links.group(1)!=null?links.group(1).split("\\|",2)[0]:links.group(2).trim();
+            if(raw.startsWith("<")&&raw.endsWith(">"))raw=raw.substring(1,raw.length()-1);
+            try{raw=java.net.URLDecoder.decode(raw.replace("+","%2B"),java.nio.charset.StandardCharsets.UTF_8.name());}catch(Exception ignored){continue;}
+            raw=raw.trim();
+            if(raw.isEmpty()||raw.startsWith("/")||raw.contains(":")||raw.contains("\\")||raw.contains("#")||raw.contains("?"))continue;
+            String relative=note.path.contains("/")?note.path.substring(0,note.path.lastIndexOf('/')+1)+raw:raw;
+            Entry match=null;int best=0;boolean duplicate=false;
+            for(Entry e:entries){
+                if(e.archive||e.hidden||previewKind(e).isEmpty())continue;
+                int rank=e.path.equals(raw)||e.path.equals(relative)?2:(!raw.contains("/")&&e.name.equals(raw)?1:0);
+                if(rank>best){best=rank;match=e;duplicate=false;}
+                else if(rank>0&&rank==best&&match!=null&&match.id!=e.id)duplicate=true;
+            }
+            if(match!=null&&!duplicate&&seen.add(match.id))out.add(match);
+        }
+        return out;
+    }
     static boolean taskHint(Entry e){return pathHas(e,"tasks","todos","to-dos");}
     static boolean journalHint(Entry e){return pathHas(e,"memory","memories","journal","journals");}
     static final class Properties {

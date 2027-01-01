@@ -3,6 +3,15 @@ package com.adelechase.commonplace
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.exifinterface.media.ExifInterface
+import java.io.ByteArrayInputStream
+import java.io.File
+import android.view.inputmethod.InputMethodManager
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.Editable
@@ -50,11 +59,21 @@ class MegaWorkspaceActivity : Activity(){
     private val attempted=HashSet<Long>()
     private var propertiesRunning=false
     private var readRequest=0
+    private var searchRun=0
+    private var searching=false
+    private var searchProgress=0
+    private var searchTotal=0
+    private var searchSkipped=0
+    private var searchedQuery=""
+    private val contentHits=HashSet<Long>()
+    private var previewBitmap:Bitmap?=null
+    private var pdfFile:File?=null
     private val observer:(MegaRuntime.State)->Unit={connection(it)}
     private val limit=20000
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        cacheDir.listFiles()?.filter{it.name.startsWith("cp-pdf-")&&it.name.endsWith(".pdf")}?.forEach{it.delete()}
         window.statusBarColor=Color.BLACK;window.navigationBarColor=Color.BLACK
         view=getPreferences(MODE_PRIVATE).getString("view","Studio")?.takeIf{it in tabs||it=="Index"}?:"Studio"
         render()
@@ -66,11 +85,11 @@ class MegaWorkspaceActivity : Activity(){
         catch(_:Exception){status="Could not read the saved connection. Open MEGA settings to reconnect.";render()}
     }
     override fun onStop(){
-        foreground=false;MegaRuntime.unobserve(observer);readRequest++;showingNote=false
+        foreground=false;MegaRuntime.unobserve(observer);readRequest++;cancelSearch();if(showingNote)body.removeAllViews();closePreview();showingNote=false
         super.onStop()
     }
     override fun onDestroy(){
-        stopped.set(true);generation++;worker.shutdownNow();super.onDestroy()
+        stopped.set(true);generation++;closePreview();worker.shutdownNow();super.onDestroy()
     }
     private fun connection(state:MegaRuntime.State){
         if(isFinishing||isDestroyed)return
@@ -89,14 +108,14 @@ class MegaWorkspaceActivity : Activity(){
         }
     }
     private fun clearCatalog(){
-        generation++;readRequest++;api=null;rootHandle=null;catalog=null;catalogError=null;loading=false
+        generation++;readRequest++;cancelSearch(true);closePreview();api=null;rootHandle=null;catalog=null;catalogError=null;loading=false
         folder=null;mediaFolder=null;page=0;props.clear();attempted.clear();propertiesRunning=false;showingNote=false
     }
     private fun connectSettings(){startActivity(Intent(this,MegaConnectionActivity::class.java))}
     private fun refresh(){
         val a=api;val r=rootHandle
         if(a==null||r==null||busyConnection)return
-        generation++;readRequest++;catalog=null;loading=false;catalogError=null;props.clear();attempted.clear()
+        generation++;readRequest++;cancelSearch(true);closePreview();catalog=null;loading=false;catalogError=null;props.clear();attempted.clear()
         propertiesRunning=false;folder=null;mediaFolder=null;page=0;showingNote=false
         MegaRuntime.refresh(this)
     }
@@ -145,12 +164,26 @@ class MegaWorkspaceActivity : Activity(){
             setPadding(0,dp(6),0,dp(6));parent.addView(this,LinearLayout.LayoutParams(-1,-2))
         }
     }
-    private fun button(s:String,click:()->Unit)=Button(this,null,android.R.attr.borderlessButtonStyle).apply{
-        text=s;setAllCaps(false);setTextColor(gold);minimumHeight=dp(48);minHeight=dp(48)
-        setOnClickListener{click()}
-    }
+    private fun button(s:String,click:()->Unit)=MegaControls.button(this,s,false,click)
     private fun action(parent:LinearLayout,s:String,click:()->Unit){
-        parent.addView(button(s,click).apply{gravity=Gravity.CENTER_VERTICAL or Gravity.START},LinearLayout.LayoutParams(-1,-2))
+        parent.addView(MegaControls.button(this,s,s=="Connect to MEGA"||s=="Search note contents",click),LinearLayout.LayoutParams(-1,-2))
+    }
+    private fun folderRow(parent:LinearLayout,s:String,click:()->Unit){
+        parent.addView(MegaControls.rowButton(this,s,R.drawable.action_folder,click),LinearLayout.LayoutParams(-1,-2))
+    }
+    private fun mediaRow(parent:LinearLayout,e:RemoteVaultCatalog.Entry){
+        val kind=RemoteVaultCatalog.previewKind(e)
+        if(kind.isEmpty()) label(parent,e.name,14f,muted)
+        else parent.addView(MegaControls.rowButton(this,e.name,if(kind=="image")R.drawable.action_photo else R.drawable.action_file){openMedia(e)},LinearLayout.LayoutParams(-1,-2))
+    }
+    private fun closePreview(){
+        previewBitmap=null
+        pdfFile?.delete();pdfFile=null
+    }
+    private fun leaveReader(){showingNote=false;readRequest++;closePreview();render()}
+    private fun cancelSearch(clear:Boolean=false){
+        searchRun++;searching=false
+        if(clear){contentHits.clear();searchedQuery="";searchProgress=0;searchTotal=0;searchSkipped=0}
     }
     private fun divider(parent:LinearLayout){parent.addView(View(this).apply{setBackgroundColor(Color.rgb(47,47,47))},LinearLayout.LayoutParams(-1,dp(1)))}
     private fun navIcon(tab:String)=when(tab){
@@ -162,10 +195,10 @@ class MegaWorkspaceActivity : Activity(){
         val head=row()
         val header=TextView(this).apply{text=title;textSize=24f;setTextColor(ink);setTypeface(Typeface.DEFAULT,Typeface.BOLD);setPadding(dp(16),dp(8),0,dp(8))}
         head.addView(header,LinearLayout.LayoutParams(0,-2,1f))
-        if(back)head.addView(button("Back"){showingNote=false;readRequest++;render()})
+        if(back)head.addView(MegaControls.icon(this,R.drawable.action_back,"Back"){leaveReader()},LinearLayout.LayoutParams(dp(48),dp(48)))
         else{
-            head.addView(button("Index"){navigate("Index")})
-            head.addView(button("↻"){refresh()}.apply{contentDescription="Refresh vault"})
+            head.addView(MegaControls.icon(this,R.drawable.action_index,"Index"){navigate("Index")},LinearLayout.LayoutParams(dp(48),dp(48)))
+            head.addView(MegaControls.icon(this,R.drawable.action_refresh,"Refresh vault"){refresh()},LinearLayout.LayoutParams(dp(48),dp(48)))
         }
         root.addView(head);divider(root)
         body=col().apply{setPadding(dp(16),dp(8),dp(16),dp(20))}
@@ -184,12 +217,13 @@ class MegaWorkspaceActivity : Activity(){
         setContentView(root)
     }
     private fun navigate(next:String){
-        view=next;folder=null;mediaFolder=null;query="";page=0;showingNote=false;readRequest++
+        cancelSearch(true);closePreview();view=next;folder=null;mediaFolder=null;query="";page=0;showingNote=false;readRequest++
         getPreferences(MODE_PRIVATE).edit().putString("view",view).apply();render();maybeLoadProperties()
     }
     private fun render(){
         if(!foreground&&catalog!=null)return
         if(showingNote)return
+        if(searching)cancelSearch()
         layout(if(view=="Media")"Media Archive" else view)
         label(body,status,13f,muted)
         val c=catalog
@@ -221,9 +255,13 @@ class MegaWorkspaceActivity : Activity(){
     private fun noteRow(parent:LinearLayout,e:RemoteVaultCatalog.Entry,detail:String=""){
         val p=props[e.id]
         val symbol=when{p?.type=="task"->if(p.openTask())"• " else "× ";p?.type=="memory"->"○ ";p?.type=="idea"->"! ";else->""}
-        val line=col().apply{minimumHeight=dp(54);isClickable=true;isFocusable=true;setOnClickListener{openNote(e)}}
-        label(line,symbol+title(e),16f,ink,true)
-        label(line,listOf(e.folderPath(),e.day(),detail).filter{it.isNotBlank()}.joinToString(" · "),12f,muted)
+        val line=row().apply{minimumHeight=dp(64);setPadding(dp(8),dp(4),dp(8),dp(4));MegaControls.ripple(this);setOnClickListener{openNote(e)}}
+        line.addView(ImageView(this).apply{setImageResource(R.drawable.action_file);setColorFilter(muted);contentDescription=null},LinearLayout.LayoutParams(dp(24),dp(24)))
+        val copy=col().apply{setPadding(dp(12),0,dp(8),0)}
+        label(copy,symbol+title(e),16f,ink,true)
+        label(copy,listOf(e.folderPath(),e.day(),detail).filter{it.isNotBlank()}.joinToString(" · "),12f,muted)
+        line.addView(copy,LinearLayout.LayoutParams(0,-2,1f))
+        line.addView(ImageView(this).apply{setImageResource(R.drawable.action_chevron);setColorFilter(muted);contentDescription=null},LinearLayout.LayoutParams(dp(24),dp(24)))
         parent.addView(line);divider(parent)
     }
     private fun notePage(parent:LinearLayout,notes:List<RemoteVaultCatalog.Entry>,empty:String){
@@ -245,10 +283,10 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun index(c:RemoteVaultCatalog){
         label(body,"Vault folders",18f,ink,true)
-        action(body,"Vault root   ${c.noteCount(c.root)}"){view="Library";folder=c.root;page=0;render()}
+        folderRow(body,"Vault root   ${c.noteCount(c.root)}"){view="Library";folder=c.root;page=0;render()}
         val fs=c.folders()
         fs.drop(page*80).take(80).forEach{e->
-            action(body,"${e.path}   ${c.noteCount(e.id)}"){view="Library";folder=e.id;page=0;render()};divider(body)
+            folderRow(body,"${e.path}   ${c.noteCount(e.id)}"){view="Library";folder=e.id;page=0;render()};divider(body)
         }
         if(page>0)action(body,"Previous folders"){page--;render()}
         if((page+1)*80<fs.size)action(body,"More folders"){page++;render()}
@@ -266,29 +304,76 @@ class MegaWorkspaceActivity : Activity(){
             val children=c.children(id,false)
             if(children.isEmpty())label(body,"No items in this folder.",15f,muted)
             children.drop(page*80).take(80).forEach{e->
-                if(e.folder)action(body,"▸ ${e.name}"){folder=e.id;page=0;render()}
-                else if(e.note())noteRow(body,e) else label(body,e.name,14f,muted)
+                if(e.folder)folderRow(body,e.name){folder=e.id;page=0;render()}
+                else if(e.note())noteRow(body,e) else mediaRow(body,e)
             }
             if(page>0)action(body,"Previous"){page--;render()}
             if((page+1)*80<children.size)action(body,"More"){page++;render()}
         }
     }
     private fun search(c:RemoteVaultCatalog){
-        label(body,"Search note titles and paths",18f,ink,true)
-        label(body,"Full-text and AI photo search are not connected yet.",13f,muted)
-        val input=EditText(this).apply{setTextColor(ink);setHintTextColor(muted);hint="Search";setSingleLine(true);setText(query)}
+        label(body,"Search your notes",18f,ink,true)
+        label(body,"Search",13f,muted)
+        val input=EditText(this).apply{
+            setTextColor(ink);setHintTextColor(muted);hint="Title, path, or words in a note"
+            setSingleLine(true);setText(query);minHeight=dp(48)
+            imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        }
         body.addView(input)
+        val controls=row();body.addView(controls)
+        val start=MegaControls.button(this,"Search contents",true){}
+        val stop=MegaControls.button(this,"Stop",false){}
+        controls.addView(start,LinearLayout.LayoutParams(0,-2,1f));controls.addView(stop)
+        val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal)
+        body.addView(progress,LinearLayout.LayoutParams(-1,dp(8)))
+        val summary=label(body,"",13f,muted)
         val results=col();body.addView(results)
         fun draw(){
+            if(!results.isAttachedToWindow&&searching)return
+            val same=searchedQuery==query.trim()
+            val hits=c.notes().filter{e->e.path.contains(query.trim(),ignoreCase=true)||(same&&contentHits.contains(e.id))}
+            summary.text=if(same&&searchTotal>0)"${hits.size} matches · Checked $searchProgress/$searchTotal notes"+(if(searchSkipped>0)" · $searchSkipped unavailable or restricted" else "")+(if(searching)" · searching…" else "")
+                else "${hits.size} title/path matches. Tap Search contents to search inside notes."
+            progress.visibility=if(same&&searchTotal>0)View.VISIBLE else View.GONE
+            progress.max=searchTotal.coerceAtLeast(1);progress.progress=searchProgress
+            start.isEnabled=!searching&&query.trim().isNotEmpty();stop.isEnabled=searching
             results.removeAllViews()
-            val hits=c.search(query)
-            label(results,"${hits.size} matching notes",13f,muted)
-            hits.take(100).forEach{noteRow(results,it)}
+            hits.take(100).forEach{noteRow(results,it,if(contentHits.contains(it.id)&&same)"Content match" else "")}
             if(hits.size>100)label(results,"Showing the first 100. Narrow your search.",13f,muted)
         }
+        fun launch(){
+            val q=query.trim();if(q.isEmpty()||searching)return
+            cancelSearch(true);searchedQuery=q;searching=true
+            val ticket=searchRun
+            val notes=c.notes().filter{RemoteVaultCatalog.contentSearchCandidate(it)}
+            searchTotal=notes.size
+            getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
+            draw()
+            fun step(i:Int){
+                if(ticket!=searchRun||!foreground||view!="Search"||isDestroyed||showingNote)return
+                if(i>=notes.size){searching=false;draw();return}
+                val e=notes[i]
+                readBytes(e,2L*1024*1024,false){bytes->
+                    if(ticket!=searchRun||!foreground||view!="Search"||showingNote){bytes?.fill(0);return@readBytes}
+                    if(bytes==null)searchSkipped++ else {
+                        val text=bytes.toString(Charsets.UTF_8);bytes.fill(0)
+                        val properties=RemoteVaultCatalog.properties(text)
+                        if(properties.restricted||!properties.valid)searchSkipped++
+                        else if(RemoteVaultCatalog.contentMatches(text,q))contentHits.add(e.id)
+                    }
+                    searchProgress=i+1
+                    if(searchProgress%8==0||i+1==notes.size)draw()
+                    // Yield between items, even if the SDK rejects an oversized file synchronously.
+                    input.post{step(i+1)}
+                }
+            }
+            step(0)
+        }
+        start.setOnClickListener{launch()};stop.setOnClickListener{cancelSearch();draw()}
+        input.setOnEditorActionListener{_,actionId,_->if(actionId==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){launch();true}else false}
         input.addTextChangedListener(object:TextWatcher{
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
-            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){query=s?.toString()?:"";draw()}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){cancelSearch(true);query=s?.toString()?:"";draw()}
             override fun afterTextChanged(s:Editable?){}
         });draw()
     }
@@ -325,19 +410,19 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun media(c:RemoteVaultCatalog){
         label(body,"Stored media archive",18f,ink,true)
-        label(body,"Separate from note search and Index. Reading-log editing and cover previews are not connected yet.",13f,muted)
+        label(body,"Separate from note search and Index. Tap a picture or PDF to preview it.",13f,muted)
         val roots=c.entries.filter{it.archive&&it.parent==c.root&&it.folder}
         if(mediaFolder==null){
             if(roots.isEmpty())label(body,"No Media Archive folder found.",15f,muted)
-            roots.forEach{e->action(body,"▸ ${e.name}"){mediaFolder=e.id;page=0;render()}}
+            roots.forEach{e->folderRow(body,e.name){mediaFolder=e.id;page=0;render()}}
         }else{
             val node=c.entries.find{it.id==mediaFolder}
             label(body,node?.path?:"Media Archive",16f,gold,true)
             action(body,"↑ Back"){mediaFolder=if(node?.parent==c.root)null else node?.parent;page=0;render()}
             val children=c.children(mediaFolder!!,true)
             children.drop(page*80).take(80).forEach{e->
-                if(e.folder)action(body,"▸ ${e.name}"){mediaFolder=e.id;page=0;render()}
-                else label(body,e.name,14f,muted)
+                if(e.folder)folderRow(body,e.name){mediaFolder=e.id;page=0;render()}
+                else mediaRow(body,e)
             }
             if(page>0)action(body,"Previous"){page--;render()}
             if((page+1)*80<children.size)action(body,"More"){page++;render()}
@@ -357,7 +442,7 @@ class MegaWorkspaceActivity : Activity(){
         propertiesRunning=true;render()
         fun step(i:Int){
             if(g!=generation||isDestroyed)return
-            if(!foreground||i>=next.size){propertiesRunning=false;render();return}
+            if(!foreground||i>=next.size||searching){propertiesRunning=false;if(!searching)render();return}
             val e=next[i];attempted.add(e.id)
             readBytes(e,32768L,true){raw->
                 if(g!=generation||isDestroyed)return@readBytes
@@ -403,7 +488,7 @@ class MegaWorkspaceActivity : Activity(){
         })}catch(_:Throwable){done(null)}
     }
     private fun openNote(e:RemoteVaultCatalog.Entry){
-        val request=++readRequest;showingNote=true
+        cancelSearch();closePreview();val request=++readRequest;showingNote=true
         layout(title(e),true);label(body,"Reading from MEGA · Read-only",13f,muted)
         if(e.size>2L*1024*1024){label(body,"This note exceeds the 2 MB preview limit. Use your existing web app or Obsidian to open it.",15f,muted);return}
         readBytes(e,2L*1024*1024,false){bytes->
@@ -416,10 +501,88 @@ class MegaWorkspaceActivity : Activity(){
             var text=if(p.bodyOffset>0)raw.substring(p.bodyOffset) else raw
             if(text.trimStart().lineSequence().firstOrNull()=="# $noteTitle")text=text.trimStart().substringAfter('\n',"").trimStart()
             label(body,text.ifEmpty{"(Empty note)"},16f).setTextIsSelectable(true)
+            val links=catalog?.linkedMedia(e,text).orEmpty()
+            if(links.isNotEmpty()){
+                divider(body);label(body,"Attachments",18f,ink,true)
+                links.forEach{mediaRow(body,it)}
+            }
+        }
+    }
+    private fun openMedia(e:RemoteVaultCatalog.Entry){
+        cancelSearch();closePreview()
+        val request=++readRequest;showingNote=true
+        layout(e.name,true);label(body,"Loading from MEGA…",13f,muted)
+        val kind=RemoteVaultCatalog.previewKind(e)
+        readBytes(e,25L*1024*1024,false){bytes->
+            if(request!=readRequest||!showingNote||!foreground){bytes?.fill(0);return@readBytes}
+            if(bytes==null){label(body,"Could not preview this file (25 MB limit or unavailable).",14f,muted);return@readBytes}
+            worker.execute{
+                var bitmap:Bitmap?=null;var file:File?=null
+                try{
+                    if(kind=="image"){
+                        val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                        BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+                        if(options.outWidth>0&&options.outHeight>0){
+                            var sample=1;while(maxOf(options.outWidth,options.outHeight)/sample>1800)sample*=2
+                            options.inJustDecodeBounds=false;options.inSampleSize=sample
+                            bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+                            val rotation=try{ExifInterface(ByteArrayInputStream(bytes)).rotationDegrees}catch(_:Exception){0}
+                            if(rotation!=0&&bitmap!=null){
+                                val old=bitmap!!
+                                bitmap=Bitmap.createBitmap(old,0,0,old.width,old.height,Matrix().apply{postRotate(rotation.toFloat())},true)
+                                if(old!==bitmap)old.recycle()
+                            }
+                        }
+                    }else if(kind=="pdf"){
+                        file=File.createTempFile("cp-pdf-",".pdf",cacheDir);file!!.writeBytes(bytes)
+                    }
+                }catch(_:Exception){file?.delete();file=null;bitmap=null}
+                finally{bytes.fill(0)}
+                runOnUiThread{
+                    if(request!=readRequest||!showingNote||!foreground||isDestroyed){file?.delete();bitmap?.recycle();return@runOnUiThread}
+                    if(bitmap!=null){layout(e.name,true);label(body,e.folderPath()+" · "+e.day(),13f,muted);showBitmap(bitmap!!)}
+                    else if(file!=null){pdfFile=file;showPdf(e,0,request)}
+                    else{layout(e.name,true);label(body,"This file could not be previewed.",15f,muted)}
+                }
+            }
+        }
+    }
+    private fun showBitmap(bitmap:Bitmap){
+        previewBitmap=bitmap
+        body.addView(ImageView(this).apply{setImageBitmap(bitmap);adjustViewBounds=true;scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="File preview"},LinearLayout.LayoutParams(-1,-2))
+    }
+    private fun showPdf(e:RemoteVaultCatalog.Entry,index:Int,request:Int){
+        val file=pdfFile?:return
+        layout(e.name,true);label(body,"Loading PDF page…",13f,muted)
+        worker.execute{
+            var bitmap:Bitmap?=null;var count=0
+            try{
+                ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use{fd->
+                    PdfRenderer(fd).use{renderer->
+                        count=renderer.pageCount
+                        if(index in 0 until count)renderer.openPage(index).use{page->
+                            val scale=minOf(1.8f,1600f/maxOf(page.width,page.height))
+                            bitmap=Bitmap.createBitmap(maxOf(1,(page.width*scale).toInt()),maxOf(1,(page.height*scale).toInt()),Bitmap.Config.ARGB_8888)
+                            bitmap!!.eraseColor(Color.WHITE);page.render(bitmap!!,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        }
+                    }
+                }
+            }catch(_:Exception){bitmap=null}
+            runOnUiThread{
+                if(request!=readRequest||file!==pdfFile||!foreground||!showingNote||isDestroyed){bitmap?.recycle();return@runOnUiThread}
+                layout(e.name,true)
+                if(bitmap==null){label(body,"PDF preview unavailable.",14f,muted);return@runOnUiThread}
+                val controls=row();body.addView(controls)
+                controls.addView(button("Previous"){showPdf(e,index-1,request)}.apply{isEnabled=index>0})
+                val pageLabel=TextView(this).apply{text="${index+1} / $count";setTextColor(ink);gravity=Gravity.CENTER}
+                controls.addView(pageLabel,LinearLayout.LayoutParams(0,-2,1f))
+                controls.addView(button("Next"){showPdf(e,index+1,request)}.apply{isEnabled=index+1<count})
+                showBitmap(bitmap!!)
+            }
         }
     }
     override fun onBackPressed(){
-        if(showingNote){showingNote=false;readRequest++;render();return}
+        if(showingNote){leaveReader();return}
         if(view=="Library"&&folder!=null){folder=null;page=0;render();return}
         if(view!="Studio"){navigate("Studio");return}
         super.onBackPressed()
