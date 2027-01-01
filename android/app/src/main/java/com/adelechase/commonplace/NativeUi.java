@@ -13,7 +13,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 final class NativeUi {
-    static final int GREEN=Color.rgb(28,36,32);
+    static final int GREEN=Color.BLACK;
     static final int INK=Color.rgb(239,231,203);
     static final int GOLD=Color.rgb(234,198,90);
 

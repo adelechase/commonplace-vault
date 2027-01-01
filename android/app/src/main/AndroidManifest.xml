@@ -1,6 +1,4 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- The first build relies on browser-hosted Google authentication and the existing
-         private web app. No health, accessibility, notification or broad storage permissions. -->
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
@@ -8,10 +6,10 @@
         android:icon="@drawable/commonplace_icon"
         android:theme="@style/CommonplaceTheme"
         android:supportsRtl="true">
-        <activity android:name=".ReadingImportActivity" android:exported="true"
+        <activity android:name=".ReadingImportActivity" android:exported="false"
             android:label="@string/reading_imports"/>
         <activity android:name=".MainActivity" android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

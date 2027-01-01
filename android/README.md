@@ -1,21 +1,22 @@
 # Commonplace for Android
-A native Android project maintained alongside the existing owner-only Commonplace web app, not a fork of Readync and not dependent on a Readync installation.
 
-## Preview 0.1
-- Launcher opens the current web app in a system-browser Custom Tab rather than an embedded WebView. If the default browser does not support Custom Tabs, the normal browser is used. This preserves existing web behavior and Google sign-in without copying browser credentials.
-- Back returns to a native navigation screen. A Custom Tab menu action and launcher shortcut open the native reading import screen.
-- Local, bounded Libby Reading Journey JSON preview demonstrates reading-file access with the Android document picker. It does not upload, update reading progress, publish reviews, or assume a loan date is a reading date.
-- The web application remains unchanged and keeps its current MEGA storage, OAuth and reading sync. No health, cross-app accessibility or broad storage permissions are requested.
+A standalone Android app, with native Android views and an all-black interface, not a website wrapper or a fork of Readync. The live Commonplace web app and MEGA vault remain untouched.
 
-## Build
-Open this directory in Android Studio, or run Gradle 8.13 with JDK 17 and Android SDK Platform 36:
-`gradle :app:testDebugUnitTest :app:assembleDebug`
+## 0.2 native foundation
+- Native Studio, Today, Journal, Library, Index, note search, and Media Archive, with the last primary screen restored.
+- Local note/task/memory/idea creation, one-page title and body entry, project folder templates, task completion, and app-private atomic storage.
+- Android file picker grants access to chosen attachments only; no broad storage permission or file copying. Save before choosing the attachment. The native system opens the selected file.
+- Reading journal is a single recency-sorted local collection with monthly views, search across months, duplicate title/author protection, print/audio and percentage, quarter-star rating selection and private review drafts. Libby export preview remains local.
+- No account credentials, Google or Cloudflare dependency, browser launcher, or network permission in this milestone.
 
-The Android-only CI workflow creates a debug APK for phone testing. It does not deploy the website. Debug package `com.adelechase.commonplace.preview` is intentionally separate from the future release app; CI debug keys are not persistent, so subsequent debug builds may require uninstalling the old preview. A stable owner-controlled signing key is needed for release upgrades and Digital Asset Links (full-screen Trusted Web Activity).
+**This is an isolated preview**, not yet connected to your MEGA vault. Use test notes only: debug signing is not stable and uninstalling the preview clears its local data. Attachment grants may expire. No live reading-provider updates are sent. Plain text editor, attachments, reading metadata, and local search are first steps; full rich editing, media viewing, book cover lookup and AI are not yet implemented.
 
-## Roadmap
-1. Verify launch, sign-in reuse, attachments and mobile navigation on the owner's Android/Brave setup. Add stable app signing and an authenticated connection to the existing private backend; a one-use device pairing flow must issue new credentials, never copy browser cookies.
-2. Connect native file and share imports to the Media Archive; preserve explicit review-publishing gates and match books by verified identity, without duplicating records.
-3. Add permitted reading-source integrations, reading session timers, highlights, statistics, and a private import queue. Kindle and Libby live connectors are not included in the published Readync code; Android alone does not expose another app's private data.
-4. Add Health Connect as a native module only after explicit permission. Keep all health data private and separate from the Media Archive.
-5. The eventual Android application may retain the shared browser-backed UI where convenient while using native modules for device capabilities. No paid services or permanent third-party app dependency are required for this foundation.
+## Next milestones
+1. Direct official MEGA SDK Android bindings, private Keystore-protected account session (never hardcode a password), folder selection and read-only compatibility check against the existing vault; validate conflict-safe writes before enabling edits. Preserve the web app until the native app and storage have been verified.
+2. Direct Bee API daily import using Android's persistent background work, stable IDs, resumable imports and connected network constraints. Add two-way todo status after validating matching.
+3. Native attachment/photo capture, captions, metadata corrections, on-device searchable content and notes. Optional model downloads with a storage check; work queues for heavy inference while charging; no paid AI service or automatic cloud fallback.
+4. Full Media Archive, source metadata, reading services with explicitly authorized and verified write integrations, later Health Connect and permitted reading-source integrations. Android cannot read other apps' private data merely because it is native.
+5. Production signing, on-device testing, and migration verification before retiring Cloudflare/Google sign-in for Commonplace. Other Google connectors remain unaffected.
+
+## Build and tests
+Gradle 8.13, JDK 17, Android SDK 36. Run `gradle :app:testDebugUnitTest :app:assembleDebug` in this directory. CI builds, checks APK signing/package metadata, and uploads a debug APK on the android-app branch only. Unit tests cover models and Libby imports; UI/device behavior requires handset testing. No website deployment occurs.

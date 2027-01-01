@@ -32,8 +32,8 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | sed -n '1,12p'
           mkdir -p android-preview
-          cp "$apk" android-preview/Commonplace-0.1.0-preview.apk
-          sha256sum android-preview/Commonplace-0.1.0-preview.apk > android-preview/SHA256SUMS.txt
+          cp "$apk" android-preview/Commonplace-0.2.0-native-preview.apk
+          sha256sum android-preview/Commonplace-0.2.0-native-preview.apk > android-preview/SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Commonplace-Android-preview
