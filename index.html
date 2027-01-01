@@ -11,8 +11,8 @@
 <link rel="icon" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./studio-style.css?v=45">
-<script type="module" src="./app.js?v=45"></script>
+<link rel="stylesheet" href="./studio-style.css?v=46">
+<script type="module" src="./app.js?v=46"></script>
 </head>
 <body>
 <header class="topbar">
@@ -113,6 +113,7 @@
     <div class="dialog-heading"><h2 id="book-metadata-heading">Provider data entry</h2><button type="button" id="book-metadata-close" class="iconbtn" aria-label="Close provider data entry">×</button></div>
     <p id="book-metadata-title"></p><p class="muted">Public book details from verified sources, kept separately from your own reading information. Missing fields stay blank.</p>
 <fieldset><legend>Goodreads</legend><label>Official title<input id="metadata-goodreads-title" maxlength="240"></label><label>Official author<input id="metadata-goodreads-creator" maxlength="200"></label><label>Book page URL<input type="url" id="metadata-goodreads-url"></label><label>Official cover URL<input type="url" id="metadata-goodreads-cover"></label><div class="reading-two"><label>Average rating<input type="number" step=".01" min="0" max="5" id="metadata-goodreads-rating"></label><label>Number of ratings<input type="number" step="1" min="0" id="metadata-goodreads-ratings"></label></div><label>Number of reviews<input type="number" step="1" min="0" id="metadata-goodreads-reviews"></label><label>Public Goodreads genre tags<textarea id="metadata-goodreads-genres" maxlength="8000" rows="3" placeholder="Comma-separated"></textarea></label><label>Verified personal Goodreads tags / shelves<textarea id="metadata-goodreads-personalTags" rows="2" maxlength="8000"></textarea></label><button type="submit" value="goodreads" class="secondary">Save Goodreads information</button></fieldset><fieldset><legend>StoryGraph</legend><label>Official title<input id="metadata-storygraph-title" maxlength="240"></label><label>Official author<input id="metadata-storygraph-creator" maxlength="200"></label><label>Book page URL<input type="url" id="metadata-storygraph-url"></label><label>Official cover URL<input type="url" id="metadata-storygraph-cover"></label><div class="reading-two"><label>Average rating<input type="number" step=".01" min="0" max="5" id="metadata-storygraph-rating"></label><label>Number of ratings<input type="number" step="1" min="0" id="metadata-storygraph-ratings"></label></div><label>Number of reviews<input type="number" step="1" min="0" id="metadata-storygraph-reviews"></label><label>Verified personal StoryGraph tags<textarea id="metadata-storygraph-personalTags" rows="2" maxlength="8000"></textarea></label><label>Appeal factors (moods, pace, character/plot focus &amp; other published statistics)<textarea id="metadata-storygraph-appeal" maxlength="2500" rows="4"></textarea></label><button type="submit" value="storygraph" class="secondary">Save StoryGraph information</button></fieldset><p id="book-metadata-status" role="status" class="muted"></p></form></section>
+    <button id="reading-wake-test" type="button" class="text-action" hidden>Test sync notification</button>
     <section id="reading-vocabulary-panel" hidden>
     <form id="reading-vocabulary-form"><details><summary>Import previous personal tags</summary>
     <p class="muted">Add previously used labels as suggestions only. No book or external shelf is changed.</p>

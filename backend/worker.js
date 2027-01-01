@@ -392,7 +392,7 @@ const BEE_TASKS_INTERNAL_URL='https://commonplace-internal.invalid/bee-tasks-syn
 const beeTaskPaths=new Set(['/api/bee-todo-status','/api/bee-todo-now','/api/bee-todo-toggle']);
 const NOTE_INTERNAL_URL='https://commonplace-internal.invalid/note-sync';
 const MEDIA_INTERNAL_URL='https://commonplace-internal.invalid/media-archive-sync';
-const archivePaths=new Set(['/api/media-archive','/api/media-archive-upload','/api/media-archive-image','/api/media-archive-details','/api/media-archive-retry','/api/media-archive-edit','/api/media-archive-reading-status','/api/media-archive-reading-log','/api/media-archive-reading-save','/api/media-archive-reading-result','/api/media-archive-reading-metadata','/api/media-archive-reading-tags']);
+const archivePaths=new Set(['/api/media-archive','/api/media-archive-upload','/api/media-archive-image','/api/media-archive-details','/api/media-archive-retry','/api/media-archive-edit','/api/media-archive-reading-status','/api/media-archive-reading-log','/api/media-archive-reading-save','/api/media-archive-reading-result','/api/media-archive-reading-metadata','/api/media-archive-reading-tags','/api/media-archive-reading-wake-test']);
 const notePaths=new Set(['/api/note-search','/api/note-search-status','/api/note-search-now']);
 export class MegaCompute {
   constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;this.todoRun=null;this.todoAction=null;this.archiveRun=null;this.archiveAction=false;this.readingWake=new ReadingWake(state.storage,env);}
@@ -467,6 +467,13 @@ export class MegaCompute {
           return json({file},200,[await touch(env,s)]);
         }
         const body=await jsonBody(req);
+        if(path==='/api/media-archive-reading-wake-test'){
+          if(body.test!==true)fail(400,'Confirm a notification-only test.');
+          if(!await this.readingWake.enqueue())fail(503,'Reading notification is not configured.');
+          const delivered=await this.readingWake.flush();
+          if(!delivered)fail(503,'Reading notification is waiting for delivery.');
+          return json({delivered:true});
+        }
         if(['/api/media-archive-reading-status','/api/media-archive-edit','/api/media-archive-reading-save','/api/media-archive-reading-result','/api/media-archive-reading-metadata','/api/media-archive-reading-tags'].includes(path)){
           if(this.archiveRun||this.archiveAction)fail(409,'Another archive operation is running; try again shortly.');
           this.archiveAction=true;writeLocked=true;

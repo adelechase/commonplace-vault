@@ -1,4 +1,4 @@
-import {sameBook} from './book-stream.js?v=45';
+import {sameBook} from './book-stream.js?v=46';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const labels={to_read:'Want to read',reading:'Currently reading',read:'Read',dnf:'Did not finish',paused:'Paused','':'No shelf change'};
@@ -216,6 +216,12 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     catch(e){if(token===epoch)$('book-metadata-status').textContent=e.message;}finally{if(token===epoch){saving=false;buttons.forEach(b=>b.disabled=false)}}
   };
   $('reading-vocabulary-panel').hidden=!maintenance;
+  $('reading-wake-test').hidden=!maintenance;
+  $('reading-wake-test').onclick=async()=>{
+    if(!maintenance||!active())return;const b=$('reading-wake-test');b.disabled=true;
+    try{const r=await call('-reading-wake-test',{test:true});if(!r.delivered)throw Error('Notification not confirmed.');notify('Test notification delivered. No book information changed.');}
+    catch(e){notify(e.message);}finally{b.disabled=false;}
+  };
   $('reading-vocabulary-form').onsubmit=async e=>{
     e.preventDefault();if(!maintenance||!active()||saving||editing)return;
     const input=$('reading-vocabulary-input'),message=$('reading-vocabulary-status');
