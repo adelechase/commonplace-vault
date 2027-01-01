@@ -15,7 +15,7 @@ import org.json.JSONObject
 
 /** Account session, never the user's password or MFA code, encrypted with a device-only key. */
 internal class MegaSessionStore(context: Context) {
-    data class State(val appKey: String, val session: String, val vault: Long?)
+    data class State(val session: String, val vault: Long?)
     private val file = AtomicFile(File(context.noBackupFilesDir, "mega-session.enc"))
     private val alias = "commonplace-mega-session-v1"
     private fun key(create: Boolean): SecretKey {
@@ -41,12 +41,13 @@ internal class MegaSessionStore(context: Context) {
         val raw = cipher.doFinal(blob.copyOfRange(13, blob.size))
         try {
             val o = JSONObject(String(raw, Charsets.UTF_8))
-            return State(o.getString("appKey"), o.getString("session"),
+            // Ignore the obsolete appKey field in 0.3.0 sessions.
+            return State(o.getString("session"),
                 if (o.isNull("vault")) null else o.getString("vault").toLong())
         } finally { raw.fill(0) }
     }
     fun save(state: State) {
-        val bytes = JSONObject().put("appKey", state.appKey).put("session", state.session)
+        val bytes = JSONObject().put("session", state.session)
             .put("vault", state.vault?.toString() ?: JSONObject.NULL).toString().toByteArray(Charsets.UTF_8)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key(true))

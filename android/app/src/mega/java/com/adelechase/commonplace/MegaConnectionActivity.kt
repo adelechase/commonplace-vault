@@ -39,7 +39,7 @@ class MegaConnectionActivity : Activity() {
             message("Saved connection is unavailable","Forget this device's stored connection and sign in again.",true); return
         }
         val s=saved
-        if(s!=null) connect(s.appKey,s.session,null,null,null) else form()
+        if(s!=null) connect(s.session,null,null,null) else form()
     }
 
     private fun dp(n:Int)=(resources.displayMetrics.density*n).toInt()
@@ -77,16 +77,15 @@ class MegaConnectionActivity : Activity() {
         busy=false;screen("Connect to MEGA")
         label("Direct, read-only connection. It cannot move, upload, edit or delete your MEGA files.")
         if(info!=null)label(info)
-        label("Use your own free MEGA application key from mega.nz/#sdk (not your password).")
-        val key=field("MEGA application key",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        label("Sign in directly with your MEGA account. No application key is required.")
         val email=field("MEGA email",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         val pass=field("MEGA password",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         val otp=field("Two-factor code, if enabled",InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
         action("Sign in") {
-            val a=key.text.toString().trim();val e=email.text.toString().trim();val p=pass.text.toString();val m=otp.text.toString().trim()
-            if(a.isEmpty()||e.isEmpty()||p.isEmpty()) { label("Enter your application key, email and password.");return@action }
+            val e=email.text.toString().trim();val p=pass.text.toString();val m=otp.text.toString().trim()
+            if(e.isEmpty()||p.isEmpty()) { label("Enter your email and password.");return@action }
             pass.text.clear();otp.text.clear()
-            connect(a,null,e,p,m.ifEmpty { null })
+            connect(null,e,p,m.ifEmpty { null })
         }
         if(saved!=null)action("Forget stored connection"){confirmForget()}
     }
@@ -99,12 +98,12 @@ class MegaConnectionActivity : Activity() {
             if(active(g))finished(error.errorCode)
         }
     }
-    private fun connect(key:String,session:String?,email:String?,password:String?,otp:String?) {
+    private fun connect(session:String?,email:String?,password:String?,otp:String?) {
         if(busy)return
         busy=true;val g=++generation
         api?.localLogout();api=null
         screen("Connecting to MEGA");label("Establishing a private connection…")
-        val client=try { MegaApiJava.setLogLevel(MegaApiJava.LOG_LEVEL_FATAL); MegaApiAndroid(key,"CommonplaceAndroid/0.3",null) } catch (_:Throwable) {
+        val client=try { MegaApiJava.setLogLevel(MegaApiJava.LOG_LEVEL_FATAL); MegaApiAndroid(null,"CommonplaceAndroid/0.3.1",null) } catch (_:Throwable) {
             message("MEGA unavailable","This device could not initialize the native MEGA library.",false);return
         }
         api=client
@@ -123,7 +122,7 @@ class MegaConnectionActivity : Activity() {
                     if(token.isNullOrEmpty()) { message("Could not save session","No vault files were changed.",true);return@request }
                     selectedRoot=if(session!=null)saved?.vault else null
                     if(selectedRoot!=null && client.getNodeByHandle(selectedRoot!!)?.isFolder!=true)selectedRoot=null
-                    val next=MegaSessionStore.State(key,token,selectedRoot)
+                    val next=MegaSessionStore.State(token,selectedRoot)
                     try {store.save(next);saved=next} catch (_:Exception) {message("Could not protect session","No unencrypted session was saved.",true);return@request}
                     val root=selectedRoot?:client.rootNode?.handle
                     if(root==null)message("No cloud drive available","Check your MEGA account.",true)
@@ -137,7 +136,7 @@ class MegaConnectionActivity : Activity() {
     }
     private fun message(title:String, detail:String, canForget:Boolean) {
         busy=false;screen(title);label(detail)
-        action("Try again") { val s=saved;if(s!=null)connect(s.appKey,s.session,null,null,null) else form() }
+        action("Try again") { val s=saved;if(s!=null)connect(s.session,null,null,null) else form() }
         if(canForget)action("Forget stored connection"){confirmForget()}
     }
     private fun confirmForget() {
