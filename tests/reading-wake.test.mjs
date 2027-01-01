@@ -34,3 +34,20 @@ test('disabled and unexpected relay URLs fail closed',async()=>{
   const w=new ReadingWake(values(),{},async()=>assert.fail('must not send'));
   assert.equal(await w.enqueue(),false);assert.equal(await w.flush(),false);
 });
+test('Apps Script response redirect never carries a token or request body',async()=>{
+ const calls=[];
+ const w=new ReadingWake(values(),env,async(url,opts)=>{
+  calls.push([url,opts]);
+  return calls.length===1?new Response(null,{status:302,headers:{location:'https://script.googleusercontent.com/macros/echo?test=1'}}):Response.json({ok:true});
+ });
+ await w.enqueue('redirect-event');assert.equal(await w.flush(),true);
+ assert.equal(calls[1][1].method,'GET');assert.equal(calls[1][1].body,undefined);
+ assert.equal(calls[1][1].headers,undefined);
+});
+test('default fetch uses the global receiver, not the ReadingWake instance',async()=>{
+ const saved=globalThis.fetch;
+ try{
+  globalThis.fetch=function(){assert.equal(this,undefined);return Promise.resolve(Response.json({ok:true}));};
+  const w=new ReadingWake(values(),env);await w.enqueue('bound-event');assert.equal(await w.flush(),true);
+ }finally{globalThis.fetch=saved;}
+});

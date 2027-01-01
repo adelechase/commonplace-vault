@@ -471,7 +471,7 @@ export class MegaCompute {
           if(body.test!==true)fail(400,'Confirm a notification-only test.');
           if(!await this.readingWake.enqueue())fail(503,'Reading notification is not configured.');
           const delivered=await this.readingWake.flush();
-          if(!delivered)fail(503,'Reading notification is waiting for delivery.');
+          if(!delivered)fail(503,'Reading notification is waiting for delivery ('+(this.readingWake.lastFailure||'not confirmed')+').');
           return json({delivered:true});
         }
         if(['/api/media-archive-reading-status','/api/media-archive-edit','/api/media-archive-reading-save','/api/media-archive-reading-result','/api/media-archive-reading-metadata','/api/media-archive-reading-tags'].includes(path)){
