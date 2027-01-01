@@ -104,7 +104,7 @@ class MegaConnectionActivity : Activity() {
         busy=true;val g=++generation
         api?.localLogout();api=null
         screen("Connecting to MEGA");label("Establishing a private connection…")
-        val client=try { MegaApiAndroid(key,"CommonplaceAndroid/0.3",null) } catch (_:Throwable) {
+        val client=try { MegaApiJava.setLogLevel(MegaApiJava.LOG_LEVEL_FATAL); MegaApiAndroid(key,"CommonplaceAndroid/0.3",null) } catch (_:Throwable) {
             message("MEGA unavailable","This device could not initialize the native MEGA library.",false);return
         }
         api=client

@@ -56,7 +56,9 @@ jobs:
           set -euo pipefail
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | sed -n '1,12p'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > /tmp/commonplace-apk-badging.txt
+          sed -n '1,12p' /tmp/commonplace-apk-badging.txt
+          ! grep -q application-debuggable /tmp/commonplace-apk-badging.txt
           unzip -l "$apk" > /tmp/commonplace-apk-list.txt
           grep -F 'lib/arm64-v8a/libmega.so' /tmp/commonplace-apk-list.txt
           grep -F 'assets/third-party/mega/LICENSE' /tmp/commonplace-apk-list.txt

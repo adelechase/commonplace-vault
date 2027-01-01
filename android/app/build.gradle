@@ -30,6 +30,7 @@ android {
         debug {
             applicationIdSuffix '.preview'
             versionNameSuffix '-preview'
+            if (megaEnabled) debuggable false
         }
         release {
             minifyEnabled false
