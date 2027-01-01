@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="mega_login_username" type="id" />
+    <item name="mega_login_password" type="id" />
+    <item name="mega_login_mfa" type="id" />
+</resources>

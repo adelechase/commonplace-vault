@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.View
 import android.view.WindowManager
+import android.view.autofill.AutofillManager
 import android.widget.*
 import nz.mega.sdk.*
 import java.io.File
@@ -68,9 +69,14 @@ class MegaConnectionActivity : Activity() {
             minimumHeight=dp(48);setOnClickListener{run()}
         },LinearLayout.LayoutParams(-1,-2))
     }
-    private fun field(hint:String, type:Int):EditText=EditText(this).apply {
+    private fun field(hint:String, type:Int, viewId:Int, autofillHint:String?=null):EditText=EditText(this).apply {
         this.hint=hint;inputType=type;setTextColor(ink);setHintTextColor(Color.LTGRAY);setSingleLine(true)
-        importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO;isSaveEnabled=false
+        id=viewId
+        // Credentials are eligible for the configured Android password manager, but
+        // never persisted in the Activity state. MFA remains manual.
+        importantForAutofill=if(autofillHint!=null) View.IMPORTANT_FOR_AUTOFILL_YES else View.IMPORTANT_FOR_AUTOFILL_NO
+        if(autofillHint!=null)setAutofillHints(autofillHint)
+        isSaveEnabled=false
         body.addView(this,LinearLayout.LayoutParams(-1,-2))
     }
     private fun form(info:String?=null) {
@@ -78,9 +84,20 @@ class MegaConnectionActivity : Activity() {
         label("Direct, read-only connection. It cannot move, upload, edit or delete your MEGA files.")
         if(info!=null)label(info)
         label("Sign in directly with your MEGA account. No application key is required.")
-        val email=field("MEGA email",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-        val pass=field("MEGA password",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val otp=field("Two-factor code, if enabled",InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        val email=field("MEGA email",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            R.id.mega_login_username,View.AUTOFILL_HINT_USERNAME)
+        val pass=field("MEGA password",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            R.id.mega_login_password,View.AUTOFILL_HINT_PASSWORD)
+        val otp=field("Two-factor code, if enabled",InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
+            R.id.mega_login_mfa)
+        email.nextFocusForwardId=pass.id;pass.nextFocusForwardId=otp.id
+        action("Use password manager") {
+            val manager=getSystemService(AutofillManager::class.java)
+            if(manager?.isEnabled==true) {
+                email.requestFocus()
+                manager.requestAutofill(email)
+            } else label("Enable your preferred password manager in Android autofill settings.")
+        }
         action("Sign in") {
             val e=email.text.toString().trim();val p=pass.text.toString();val m=otp.text.toString().trim()
             if(e.isEmpty()||p.isEmpty()) { label("Enter your email and password.");return@action }
@@ -103,7 +120,7 @@ class MegaConnectionActivity : Activity() {
         busy=true;val g=++generation
         api?.localLogout();api=null
         screen("Connecting to MEGA");label("Establishing a private connection…")
-        val client=try { MegaApiJava.setLogLevel(MegaApiJava.LOG_LEVEL_FATAL); MegaApiAndroid(null,"CommonplaceAndroid/0.3.1",null) } catch (_:Throwable) {
+        val client=try { MegaApiJava.setLogLevel(MegaApiJava.LOG_LEVEL_FATAL); MegaApiAndroid(null,"CommonplaceAndroid/0.3.2",null) } catch (_:Throwable) {
             message("MEGA unavailable","This device could not initialize the native MEGA library.",false);return
         }
         api=client
