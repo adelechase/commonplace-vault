@@ -1,4 +1,4 @@
-import {updateReadingEntry,updateProviderResult,updateBookMetadata} from './reading-log.js';
+import {updateReadingEntry,updateProviderResult,updateBookMetadata,mergeTagVocabulary} from './reading-log.js';
 import {MAX_COVER,processArchive,storygraphURL,goodreadsURL,readingState,READING_STATES,validISBN} from './media-archive.js';
 import {syncBeeTodos,beeTodoStatus,toggleBeeTodo} from './bee-todos.js';
 import {syncNoteIndex,noteIndexStatus,queryNoteIndex} from './note-search.js';
@@ -391,7 +391,7 @@ const BEE_TASKS_INTERNAL_URL='https://commonplace-internal.invalid/bee-tasks-syn
 const beeTaskPaths=new Set(['/api/bee-todo-status','/api/bee-todo-now','/api/bee-todo-toggle']);
 const NOTE_INTERNAL_URL='https://commonplace-internal.invalid/note-sync';
 const MEDIA_INTERNAL_URL='https://commonplace-internal.invalid/media-archive-sync';
-const archivePaths=new Set(['/api/media-archive','/api/media-archive-upload','/api/media-archive-image','/api/media-archive-details','/api/media-archive-retry','/api/media-archive-edit','/api/media-archive-reading-status','/api/media-archive-reading-log','/api/media-archive-reading-save','/api/media-archive-reading-result','/api/media-archive-reading-metadata']);
+const archivePaths=new Set(['/api/media-archive','/api/media-archive-upload','/api/media-archive-image','/api/media-archive-details','/api/media-archive-retry','/api/media-archive-edit','/api/media-archive-reading-status','/api/media-archive-reading-log','/api/media-archive-reading-save','/api/media-archive-reading-result','/api/media-archive-reading-metadata','/api/media-archive-reading-tags']);
 const notePaths=new Set(['/api/note-search','/api/note-search-status','/api/note-search-now']);
 export class MegaCompute {
   constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;this.todoRun=null;this.todoAction=null;this.archiveRun=null;this.archiveAction=false;}
@@ -458,17 +458,25 @@ export class MegaCompute {
           return json({file},200,[await touch(env,s)]);
         }
         const body=await jsonBody(req);
-        if(['/api/media-archive-reading-status','/api/media-archive-edit','/api/media-archive-reading-save','/api/media-archive-reading-result','/api/media-archive-reading-metadata'].includes(path)){
+        if(['/api/media-archive-reading-status','/api/media-archive-edit','/api/media-archive-reading-save','/api/media-archive-reading-result','/api/media-archive-reading-metadata','/api/media-archive-reading-tags'].includes(path)){
           if(this.archiveRun||this.archiveAction)fail(409,'Another archive operation is running; try again shortly.');
           this.archiveAction=true;writeLocked=true;
         }
         const drive=await megaDrive(env);
         if(path==='/api/media-archive')return json({files:await drive.listMediaArchive()});
         if(path==='/api/media-archive-reading-log')return json(await drive.readReadingLog());
-        if(['/api/media-archive-reading-save','/api/media-archive-reading-result','/api/media-archive-reading-metadata'].includes(path)){
+        if(['/api/media-archive-reading-save','/api/media-archive-reading-result','/api/media-archive-reading-metadata','/api/media-archive-reading-tags'].includes(path)){
           const current=await drive.readReadingLog();let next;
+          if(path.endsWith('-tags')){
+            let vocabulary;try{vocabulary=mergeTagVocabulary(current.vocabulary,body.tags)}catch(e){fail(400,e.message);}
+            return json(await drive.saveReadingLog(current.records,current.version,vocabulary));
+          }
           try{next=path.endsWith('-save')?updateReadingEntry(current.records,body):path.endsWith('-metadata')?updateBookMetadata(current.records,body):updateProviderResult(current.records,body)}catch(e){fail(/changed/.test(e.message)?409:400,e.message);}
-          return json(await drive.saveReadingLog(next,current.version));
+          // Remember explicitly saved labels even if the user later removes them from a book.
+          const changed=next.find(r=>r.id===body.id);
+          const additions=path.endsWith('-save')?[...(changed?.tags?.commonplace||[]),...(changed?.tags?.goodreads||[]),...(changed?.tags?.storygraph||[])]:[];
+          const vocabulary=additions.length?mergeTagVocabulary(current.vocabulary,additions):current.vocabulary;
+          return json(await drive.saveReadingLog(next,current.version,vocabulary));
         }
         if(!goodId(body.id))fail(400,'Select an archive image.');
         const {file,details,detailVersion}=await drive.archiveDetails(body.id);

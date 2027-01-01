@@ -195,20 +195,20 @@ export class DirectMegaDrive {
   }
 
   async readReadingLog() {
-    const folder=await this.archiveDir();if(!folder)return {records:[],version:''};
+    const folder=await this.archiveDir();if(!folder)return {records:[],vocabulary:[],version:''};
     const matches=(folder.children||[]).filter(n=>n.name==='reading-log.json');
-    if(!matches.length)return {records:[],version:''};
+    if(!matches.length)return {records:[],vocabulary:[],version:''};
     if(matches.length!==1||matches[0].directory||matches[0].size>5_000_000)throw Error('The reading log is unavailable.');
     const value=JSON.parse((await matches[0].downloadBuffer({forceHttps:true})).toString('utf8'));
     if(!Array.isArray(value.records))throw Error('The reading log is unavailable.');
-    return {records:value.records,version:matches[0].nodeId};
+    return {records:value.records,vocabulary:Array.isArray(value.vocabulary)?value.vocabulary:[],version:matches[0].nodeId};
   }
-  async saveReadingLog(records,version) {
-    const data=Buffer.from(JSON.stringify({records}));if(data.length>5_000_000||records.length>1000)throw Error('The reading log is too large.');
+  async saveReadingLog(records,version,vocabulary=[]) {
+    const data=Buffer.from(JSON.stringify({records,vocabulary}));if(data.length>5_000_000||records.length>1000)throw Error('The reading log is too large.');
     const folder=await this.archiveDir(true),name='reading-log.json';
     const matches=(folder.children||[]).filter(n=>n.name===name);
     if(matches.length>1||matches[0]?.directory||(matches[0]?.nodeId||'')!==version)throw Error('The reading log changed. Refresh and retry.');
-    const saved=await upload(folder,name,data,matches[0]);return {records,version:saved.nodeId};
+    const saved=await upload(folder,name,data,matches[0]);return {records,vocabulary,version:saved.nodeId};
   }
 
   async listMediaArchive() {

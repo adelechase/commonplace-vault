@@ -26,6 +26,11 @@ export function normalizeTags(value,{goodreads=false,max=40}={}){
  if(result.length>max)throw Error('Use at most '+max+' tags per service.');
  return result;
 }
+// Import only labels for suggestions, not book assignments or sync requests.
+export function mergeTagVocabulary(previous,incoming){
+ const tags=normalizeTags(incoming,{max:2000}).filter(t=>!['read','want-to-read','to-read','currently-reading','all'].includes(t.normalize('NFKC').toLowerCase().replace(/[ _-]+/g,'-')));
+ return normalizeTags([...(Array.isArray(previous)?previous:[]),...tags],{max:2000});
+}
 export function normalizeReadingEntry(input){
   const title=string(input.title,240),creator=string(input.creator,200),isbnValue=isbn(input.isbn);
   requireValid(title,!!title&&!!creator,'Enter a title and author.');

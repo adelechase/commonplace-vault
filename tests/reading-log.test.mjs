@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeReadingEntry,updateReadingEntry,updateProviderResult} from '../backend/reading-log.js';
+import {normalizeReadingEntry,updateReadingEntry,updateProviderResult,mergeTagVocabulary} from '../backend/reading-log.js';
 import worker from '../backend/worker.js';
 import {DirectMegaDrive,MEDIA_ARCHIVE} from '../backend/direct-mega-drive.js';
 const id='04e2f2d3-a662-4b0e-a28b-ca1f063e5665';
@@ -26,15 +26,15 @@ test('validation rejects duplicates, invalid positions, dates and unrequested em
  assert.throws(()=>updateReadingEntry([],{id,title:'X',creator:'Y',queue:true}),/at least one/);
 });
 test('reading log is private, isolated and its endpoints route to the archive',async()=>{
- const r=updateReadingEntry([],req)[0];const bytes=Buffer.from(JSON.stringify({records:[r]}));
+ const r=updateReadingEntry([],req)[0];const bytes=Buffer.from(JSON.stringify({records:[r],vocabulary:['historical-fiction','horror']}));
  const file={name:'reading-log.json',nodeId:'private-version',size:bytes.length,downloadBuffer:async()=>bytes};
  const makeFolder=(name,children)=>{const n={directory:true,name,nodeId:name,children};children.forEach(c=>c.parent=n);return n};
  const drive=new DirectMegaDrive(makeFolder('Vault',[makeFolder(MEDIA_ARCHIVE,[file])]));
- const log=await drive.readReadingLog();assert.equal(log.records[0].title,'Example');assert.equal(log.version,'private-version');
+ const log=await drive.readReadingLog();assert.equal(log.records[0].title,'Example');assert.equal(log.version,'private-version');assert.deepEqual(log.vocabulary,['historical-fiction','horror']);
  assert.equal((await drive.listMediaArchive()).length,0);assert.ok(![...(await drive.index()).values()].some(x=>x.name===MEDIA_ARCHIVE||x.name===file.name));
  const paths=[];const origin='https://app.example';const env={APP_ORIGIN:origin,STORAGE_PROVIDER:'mega-direct',MEGA_COMPUTE:{idFromName:n=>n,get:n=>({fetch:async r=>{paths.push([n,new URL(r.url).pathname]);return new Response('{}')}})}};
- for(const path of ['log','save','result'])await worker.fetch(new Request(origin+'/api/media-archive-reading-'+path,{method:'POST'}),env);
- assert.ok(paths.every(([scope])=>scope==='private-media-archive'));assert.equal(paths.length,3);
+ for(const path of ['log','save','result','tags'])await worker.fetch(new Request(origin+'/api/media-archive-reading-'+path,{method:'POST'}),env);
+ assert.ok(paths.every(([scope])=>scope==='private-media-archive'));assert.equal(paths.length,4);
 });
 test('review remains private until the book and review are explicitly finished',()=>{
  const [reading]=updateReadingEntry([], {...req,reviewFinished:true});
@@ -60,4 +60,8 @@ test('shared progress and quarter stars and local tags round trip without alteri
  const [r]=updateReadingEntry([], {...req,progressPercent:'42.5',rating:'4.75',goodreadsRating:'4.75',tags:{commonplace:'horror, satire',goodreads:'horror, satire',storygraph:'horror, satire'}});
  assert.equal(r.progressPercent,42.5);assert.equal(r.rating,4.75);assert.equal(r.goodreadsRating,4.75);
  assert.deepEqual(r.tags.commonplace,['horror','satire']);assert.deepEqual(r.formats.map(f=>f.position),[53,90]);
+});
+
+test('imported tag vocabulary is additive and excludes standard shelf statuses',()=>{
+ assert.deepEqual(mergeTagVocabulary(['Horror'], 'horror\nread\ncurrently-reading\nhistorical-fiction'),['Horror','historical-fiction']);
 });

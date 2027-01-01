@@ -1,4 +1,4 @@
-import {sameBook} from './book-stream.js?v=44';
+import {sameBook} from './book-stream.js?v=45';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const labels={to_read:'Want to read',reading:'Currently reading',read:'Read',dnf:'Did not finish',paused:'Paused','':'No shelf change'};
@@ -8,8 +8,9 @@ const providers={goodreads:'Goodreads',storygraph:'StoryGraph'};
 const tagText=v=>(Array.isArray(v)?v:[]).join(', ');
 const tagKey=v=>v.normalize('NFKC').toLowerCase();
 const uniqueTags=values=>[...new Map(values.filter(v=>typeof v==='string'&&v.trim()).map(v=>[tagKey(v),v])).values()];
-export const tagSuggestions=(records,query,used=[])=>uniqueTags(records.flatMap(r=>[...(r.tags?.commonplace||[]),...(r.tags?.goodreads||[]),...(r.tags?.storygraph||[]),...(r.metadata?.goodreads?.personalTags||[]),...(r.metadata?.storygraph?.personalTags||[])]))
-  .filter(t=>tagKey(t).startsWith(tagKey(query))&&!used.some(u=>tagKey(u)===tagKey(t))).sort((a,b)=>a.localeCompare(b,undefined,{sensitivity:'base'})).slice(0,12);
+const matchKey=v=>tagKey(v).replace(/[-_ ]+/g,' ');
+export const tagSuggestions=(records,query,used=[],vocabulary=[])=>uniqueTags([...vocabulary,...records.flatMap(r=>[...(r.tags?.commonplace||[]),...(r.tags?.goodreads||[]),...(r.tags?.storygraph||[]),...(r.metadata?.goodreads?.personalTags||[]),...(r.metadata?.storygraph?.personalTags||[])])])
+  .filter(t=>matchKey(t).startsWith(matchKey(query))&&!used.some(u=>tagKey(u)===tagKey(t))).sort((a,b)=>a.localeCompare(b,undefined,{sensitivity:'base'})).slice(0,12);
 export function sharedProgress(record){
   if(record.progressPercent!=null)return record.progressPercent;
   const values=[...new Set((record.formats||[]).filter(f=>f.unit==='percent'&&f.position!=null).map(f=>f.position))];
@@ -24,7 +25,7 @@ export function selectedFormats(previous,print,audio){
 const metaFields=p=>['title','creator','url','cover','rating','ratings','reviews','personalTags',...(p==='storygraph'?['appeal']:['genres'])];
 function button(label,handler,cls='text-action'){const b=el('button',label,cls);b.type='button';b.onclick=handler;return b}
 export function createReadingLog({call,active,notify,onChange,maintenance=false}){
-  let records=[],editing=null,original=null,loading=false,saving=false,epoch=0,revision=0,signature='',editTarget=null;
+  let records=[],vocabulary=[],editing=null,original=null,loading=false,saving=false,epoch=0,revision=0,signature='',editTarget=null;
   const form=$('reading-log-form'),dialog=$('reading-log-dialog'),resultDialog=$('reading-result-dialog');
   const status=s=>$('reading-log-status').textContent=s;
   const getField=name=>$('reading-'+name);
@@ -57,7 +58,7 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
   }
   async function refresh(){
     if(!active()||loading)return;const token=epoch,previous=revision;loading=true;
-    try{const data=await call('-reading-log',{});if(token!==epoch||!active()||previous!==revision)return;records=data.records||[];render();}
+    try{const data=await call('-reading-log',{});if(token!==epoch||!active()||previous!==revision)return;records=data.records||[];vocabulary=data.vocabulary||[];if(editing&&document.activeElement===tagInput)updateSuggestions();render();}
     catch(e){if(token===epoch&&active())status('Reading log unavailable: '+e.message)}finally{if(token===epoch)loading=false}
   }
   function open(r={},target=null){
@@ -125,8 +126,8 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
   stars.onclick=e=>{const b=e.target?.closest?.('[data-rating]');if(b)setRating(b.dataset.rating)};
   stars.onkeydown=e=>{const n=Number(getField('rating').value)||0;const v={ArrowRight:n+.25,ArrowUp:n+.25,ArrowLeft:n-.25,ArrowDown:n-.25,Home:.25,End:5}[e.key];if(v!==undefined){e.preventDefault();setRating(Math.max(.25,Math.min(5,v)))}};
   $('reading-rating-clear').onclick=()=>setRating('');
-  const tagInput=$('reading-tags-both'),suggestionList=$('reading-tag-suggestions');let suggestions=[],selectedSuggestion=-1;
-  function hideSuggestions(){suggestions=[];selectedSuggestion=-1;suggestionList.hidden=true;suggestionList.replaceChildren?.();tagInput.setAttribute?.('aria-expanded','false');tagInput.removeAttribute?.('aria-activedescendant');}
+  const tagInput=$('reading-tags-both'),suggestionList=$('reading-tag-suggestions');let suggestions=[],selectedSuggestion=-1,blurTimer=null;
+  function hideSuggestions(){clearTimeout(blurTimer);suggestions=[];selectedSuggestion=-1;suggestionList.hidden=true;suggestionList.replaceChildren?.();tagInput.setAttribute?.('aria-expanded','false');tagInput.removeAttribute?.('aria-activedescendant');}
   function currentToken(){
     const value=tagInput.value,caret=tagInput.selectionStart??value.length;
     const start=value.lastIndexOf(',',Math.max(-1,caret-1))+1;const end=value.indexOf(',',caret);
@@ -148,15 +149,19 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
   }
   function updateSuggestions(){
     const {query,used}=currentToken();if(!query){hideSuggestions();return}
-    suggestions=tagSuggestions(records,query,used);selectedSuggestion=-1;
-    suggestionList.replaceChildren?.(...suggestions.map((t,i)=>{const li=el('li',t);li.id='reading-tag-option-'+i;li.setAttribute('role','option');li.setAttribute('aria-selected','false');li.onmousedown=e=>e.preventDefault();li.onclick=()=>{setSelected(i);commitTag();tagInput.focus()};return li;}));
+    suggestions=tagSuggestions(records,query,used,vocabulary);selectedSuggestion=-1;
+    suggestionList.replaceChildren?.(...suggestions.map((t,i)=>{const li=el('li',t);li.id='reading-tag-option-'+i;li.setAttribute('role','option');li.setAttribute('aria-selected','false');li.onpointerdown=e=>{clearTimeout(blurTimer);e.preventDefault()};li.onmousedown=e=>e.preventDefault();li.onclick=()=>{setSelected(i);commitTag();tagInput.focus()};return li;}));
     suggestionList.hidden=!suggestions.length;tagInput.setAttribute?.('aria-expanded',String(!!suggestions.length));tagInput.removeAttribute?.('aria-activedescendant');
   }
-  tagInput.oninput=updateSuggestions;tagInput.onfocus=updateSuggestions;tagInput.onblur=hideSuggestions;
+  tagInput.oninput=updateSuggestions;tagInput.oncompositionend=updateSuggestions;
+  tagInput.onfocus=()=>{clearTimeout(blurTimer);updateSuggestions()};
+  // A mobile browser may blur the field before dispatching the option click.
+  tagInput.onblur=()=>{clearTimeout(blurTimer);blurTimer=setTimeout(hideSuggestions,300)};
+
   tagInput.onkeydown=e=>{if(e.key==='Escape'&&!suggestionList.hidden){e.preventDefault();e.stopPropagation();hideSuggestions();return}
     if(!suggestions.length)return;
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();setSelected(selectedSuggestion<0?(e.key==='ArrowDown'?0:suggestions.length-1):(selectedSuggestion+(e.key==='ArrowDown'?1:-1)+suggestions.length)%suggestions.length);}
-    if((e.key==='Tab'&&!e.shiftKey||e.key==='Enter')&&selectedSuggestion>=0){e.preventDefault();commitTag();}
+    if((e.key==='Tab'&&!e.shiftKey||e.key==='Enter')&&suggestions.length&&!e.isComposing){e.preventDefault();if(selectedSuggestion<0)setSelected(0);commitTag();}
   };
   function openResult(r){
     $('reading-result-title').textContent=r.title;
@@ -178,7 +183,7 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     body.progressPercent=$('reading-progress').value;
     body.formats=selectedFormats(original?.formats,$('reading-format-print').checked,$('reading-format-audiobook').checked);
     saving=true;const token=epoch;const controls=[...form.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);$('reading-editor-status').textContent='Saving…';
-    try{const data=await call('-reading-save',body);if(token!==epoch||!active())return;revision++;records=data.records;closeEditor();notify(queue?'Saved. Queued for Goodreads and StoryGraph.':'Reading draft saved.')}
+    try{const data=await call('-reading-save',body);if(token!==epoch||!active())return;revision++;records=data.records;vocabulary=data.vocabulary||vocabulary;closeEditor();notify(queue?'Saved. Queued for Goodreads and StoryGraph.':'Reading draft saved.')}
     catch(e){if(token===epoch)$('reading-editor-status').textContent=e.message+' Your entries remain here.'}
     finally{if(token===epoch){saving=false;controls.forEach(b=>b.disabled=false)}}
   };
@@ -187,7 +192,7 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     e.preventDefault();const provider=e.submitter?.value;if(!providers[provider])return;
     const controls=[...$('reading-result-form').querySelectorAll('button')];controls.forEach(b=>b.disabled=true);
     const id=resultDialog.dataset.id,recordRevision=resultDialog.dataset.revision;
-    try{const data=await call('-reading-result',{id,revision:recordRevision,provider,state:$('reading-result-'+provider+'-state').value,note:$('reading-result-'+provider+'-note').value});revision++;records=data.records;render();resultDialog.close();notify(providers[provider]+' result saved.');}
+    try{const data=await call('-reading-result',{id,revision:recordRevision,provider,state:$('reading-result-'+provider+'-state').value,note:$('reading-result-'+provider+'-note').value});revision++;records=data.records;vocabulary=data.vocabulary||vocabulary;render();resultDialog.close();notify(providers[provider]+' result saved.');}
     catch(e){$('reading-result-status').textContent=e.message;}finally{controls.forEach(b=>b.disabled=false)}
   };
   let metadataEditing=null;
@@ -207,8 +212,18 @@ export function createReadingLog({call,active,notify,onChange,maintenance=false}
     for(const f of metaFields(p))body[f]=$('metadata-'+p+'-'+f).value;
     if(!body.personalTags.trim())body.personalTags=null;
     saving=true;const token=epoch;const buttons=[...$('book-metadata-form').querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);$('book-metadata-status').textContent='Saving…';
-    try{const data=await call('-reading-metadata',body);if(token!==epoch||!active())return;revision++;records=data.records;const r=records.find(x=>x.id===body.id||sameBook(x,{title:body.bookTitle,creator:body.bookCreator,isbn:body.isbn}));metadataEditing.id=r.id;metadataEditing.revision=r.revision;render();$('book-metadata-status').textContent=providers[p]+' information saved.';notify(providers[p]+' information saved.');}
+    try{const data=await call('-reading-metadata',body);if(token!==epoch||!active())return;revision++;records=data.records;vocabulary=data.vocabulary||vocabulary;const r=records.find(x=>x.id===body.id||sameBook(x,{title:body.bookTitle,creator:body.bookCreator,isbn:body.isbn}));metadataEditing.id=r.id;metadataEditing.revision=r.revision;render();$('book-metadata-status').textContent=providers[p]+' information saved.';notify(providers[p]+' information saved.');}
     catch(e){if(token===epoch)$('book-metadata-status').textContent=e.message;}finally{if(token===epoch){saving=false;buttons.forEach(b=>b.disabled=false)}}
   };
-  return {refresh,open,renderRecord,openMetadata,isEditing:()=>!!editing,getRecords:()=>records,reset(){epoch++;loading=false;saving=false;closeEditor(false);records=[];signature='';closeMetadata();if(resultDialog.open)resultDialog.close()}};
+  $('reading-vocabulary-panel').hidden=!maintenance;
+  $('reading-vocabulary-form').onsubmit=async e=>{
+    e.preventDefault();if(!maintenance||!active()||saving||editing)return;
+    const input=$('reading-vocabulary-input'),message=$('reading-vocabulary-status');
+    const tags=input.value.trim();if(!tags)return;
+    saving=true;const token=epoch;message.textContent='Saving suggestions…';
+    try{const data=await call('-reading-tags',{tags});if(token!==epoch||!active())return;revision++;records=data.records;vocabulary=data.vocabulary||[];input.value='';message.textContent=vocabulary.length+' previous tags available for autocomplete.';render();}
+    catch(e){if(token===epoch)message.textContent=e.message;}
+    finally{if(token===epoch)saving=false;}
+  };
+  return {refresh,open,renderRecord,openMetadata,isEditing:()=>!!editing,getRecords:()=>records,reset(){epoch++;loading=false;saving=false;closeEditor(false);records=[];vocabulary=[];signature='';closeMetadata();if(resultDialog.open)resultDialog.close()}};
 }

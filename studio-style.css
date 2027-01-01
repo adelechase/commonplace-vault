@@ -1404,3 +1404,10 @@ dialog h2{font-size:28px;line-height:1.15}
  #reading-log-new.reading-add{flex-basis:40px;width:40px;height:40px;min-height:40px}
  .reading-filter select{width:min(155px,42vw)}
 }
+
+/* Touch-friendly tag suggestions; do not require keyboard navigation. */
+#reading-tag-suggestions{max-height:245px;touch-action:pan-y;overscroll-behavior:contain}
+#reading-tag-suggestions li{min-height:44px;display:flex;align-items:center;touch-action:pan-y;border-bottom:1px dotted var(--journal-rule)}
+#reading-tag-suggestions li:last-child{border-bottom:0}
+#reading-vocabulary-panel{max-width:650px;margin:12px 0;border-bottom:1px dotted var(--journal-rule);padding-bottom:10px}
+#reading-vocabulary-input{display:block;width:100%;font:inherit;min-height:100px}

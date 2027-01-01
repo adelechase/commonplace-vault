@@ -88,3 +88,15 @@ test('existing entry editor replaces the visible summary in its own record and c
     assert.equal(renders,2);
   }finally{delete globalThis.document}
 });
+
+test('previous vocabulary is available without a current book tag, and both clicks and Tab complete a suggestion',async()=>{
+ const nodes=new Map();const node=()=>({dataset:{},value:'',checked:false,textContent:'',hidden:false,disabled:false,children:[],querySelectorAll(){return []},append(...children){this.children.push(...children)},replaceChildren(...children){this.children=children},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},focus(){},setSelectionRange(a,b){this.selectionStart=a},close(){},showModal(){}});
+ globalThis.document={getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},createElement(){return node()}};
+ try{
+  const n=id=>document.getElementById(id);const log=createReadingLog({active:()=>true,notify(){},call:async()=>({records:[],vocabulary:['historical-fiction','historical-fantasy','horror']})});await log.refresh();log.open({title:'Example',creator:'Author'});
+  const input=n('reading-tags-both'),list=n('reading-tag-suggestions');input.value='historical f';input.selectionStart=input.value.length;input.oninput();assert.equal(list.hidden,false);assert.deepEqual(list.children.map(c=>c.textContent),['historical-fantasy','historical-fiction']);
+  // Simulate mobile pointer interaction and blur before the click.
+  list.children[1].onpointerdown({preventDefault(){}});input.onblur();list.children[1].onclick();assert.equal(input.value,'historical-fiction, ');
+  input.value+='hor';input.selectionStart=input.value.length;input.oncompositionend();assert.equal(list.children[0].textContent,'horror');input.onkeydown({key:'Tab',preventDefault(){}});assert.equal(input.value,'historical-fiction, horror, ');
+ }finally{delete globalThis.document}
+});
