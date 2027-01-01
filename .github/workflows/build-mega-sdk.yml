@@ -19,7 +19,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y swig build-essential autoconf automake libtool libtool-bin pkg-config nasm ninja-build zip unzip
+          sudo apt-get install -y swig build-essential autoconf autoconf-archive automake libtool libtool-bin pkg-config nasm ninja-build zip unzip
           sdk_home="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           test -x "$sdk_home/ndk/$NDK_VERSION/ndk-build"
           echo "ANDROID_HOME=$sdk_home" >> "$GITHUB_ENV"
