@@ -42,7 +42,7 @@ internal object MegaRuntime {
         // A new process has no active transfers; clean abandoned note previews.
         File(context.cacheDir,"mega-note-preview").listFiles()?.filter{it.name.endsWith(".tmp")}?.forEach{it.delete()}
         MegaApiJava.setLogLevel(MegaApiJava.LOG_LEVEL_FATAL)
-        return MegaApiAndroid(null,"CommonplaceAndroid/0.3.4",directory.absolutePath).also{
+        return MegaApiAndroid(null,"CommonplaceAndroid/0.4.0",directory.absolutePath).also{
             cacheDir=directory;client=it
         }
     }

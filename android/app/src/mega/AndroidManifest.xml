@@ -11,7 +11,7 @@
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".ReadingImportActivity" android:exported="false"
             android:label="@string/reading_imports"/>
-        <activity android:name=".MainActivity" android:exported="true"
+        <activity android:name=".MegaWorkspaceActivity" android:exported="true"
             android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

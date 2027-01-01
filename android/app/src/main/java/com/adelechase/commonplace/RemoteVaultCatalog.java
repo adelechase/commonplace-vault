@@ -1,0 +1,112 @@
+package com.adelechase.commonplace;
+
+import java.time.*;
+import java.util.*;
+import java.util.regex.*;
+
+/** Metadata only. Stable remote handles distinguish same-name files and folders. */
+final class RemoteVaultCatalog {
+    static final class Entry {
+        final long id,parent,size,modified,created;
+        final String name,path;
+        final boolean folder,archive,hidden;
+        Entry(long id,long parent,String name,String path,boolean folder,long size,long modified,long created,boolean archive,boolean hidden){
+            this.id=id;this.parent=parent;this.name=name;this.path=path;this.folder=folder;this.size=size;
+            this.modified=modified;this.created=created;this.archive=archive;this.hidden=hidden;
+        }
+        boolean note(){return !folder&&(name.toLowerCase(Locale.ROOT).endsWith(".md")||name.toLowerCase(Locale.ROOT).endsWith(".txt"));}
+        String title(){return name.replaceFirst("(?i)\\.(md|txt)$","");}
+        String folderPath(){int i=path.lastIndexOf('/');return i<0?"Vault root":path.substring(0,i);}
+        String day(){return timestampDay(modified>0?modified:created);}
+    }
+    final long root;
+    final List<Entry> entries;
+    final boolean partial;
+    final Map<Long,Integer> counts=new HashMap<>();
+    RemoteVaultCatalog(long root,List<Entry> entries,boolean partial){
+        this.root=root;this.entries=Collections.unmodifiableList(new ArrayList<>(entries));this.partial=partial;
+        Map<Long,Long> parent=new HashMap<>();for(Entry e:entries)parent.put(e.id,e.parent);
+        for(Entry e:entries)if(e.note()&&!e.archive&&!e.hidden){
+            long p=e.parent;Set<Long> visited=new HashSet<>();
+            while(visited.add(p)){counts.merge(p,1,Integer::sum);if(p==root)break;Long next=parent.get(p);if(next==null)break;p=next;}
+        }
+    }
+    List<Entry> notes(){List<Entry> out=new ArrayList<>();for(Entry e:entries)if(e.note()&&!e.archive&&!e.hidden)out.add(e);out.sort(Comparator.comparingLong((Entry e)->e.modified).reversed().thenComparing(e->e.path));return out;}
+    List<Entry> folders(){List<Entry> out=new ArrayList<>();for(Entry e:entries)if(e.folder&&!e.archive&&!e.hidden)out.add(e);out.sort(Comparator.comparing(e->e.path.toLowerCase(Locale.ROOT)));return out;}
+    List<Entry> children(long parent,boolean archive){
+        List<Entry> out=new ArrayList<>();for(Entry e:entries)if(e.parent==parent&&!e.hidden&&e.archive==archive)out.add(e);
+        out.sort(Comparator.comparing((Entry e)->!e.folder).thenComparing(e->e.name.toLowerCase(Locale.ROOT)));return out;
+    }
+    List<Entry> search(String query){
+        String q=query.trim().toLowerCase(Locale.ROOT);List<Entry> out=new ArrayList<>();
+        for(Entry e:notes())if((e.path+" "+e.name).toLowerCase(Locale.ROOT).contains(q))out.add(e);return out;
+    }
+    int noteCount(long folder){return counts.getOrDefault(folder,0);}
+    static boolean hiddenName(String name){return name.startsWith(".");}
+    static boolean archiveName(String name){return "Media Archive".equalsIgnoreCase(name.trim());}
+    static String timestampDay(long value){
+        if(value<=0)return "";
+        try{return Instant.ofEpochSecond(value).atZone(ZoneId.systemDefault()).toLocalDate().toString();}catch(Exception e){return "";}
+    }
+    static String segment(String s){return s.replaceFirst("^\\d{2}\\s+","").trim().toLowerCase(Locale.ROOT);}
+    static boolean pathHas(Entry e,String... names){
+        String[] parts=e.path.split("/");for(int i=0;i<parts.length-1;i++)for(String n:names)if(segment(parts[i]).equals(n))return true;return false;
+    }
+    static boolean dashboardCandidate(Entry e){
+        return e.note()&&!e.archive&&!e.hidden&&!e.name.toLowerCase(Locale.ROOT).startsWith("template -")
+            &&!pathHas(e,"imports","attachments","archive","system");
+    }
+    static boolean taskHint(Entry e){return pathHas(e,"tasks","todos","to-dos");}
+    static boolean journalHint(Entry e){return pathHas(e,"memory","memories","journal","journals");}
+    static final class Properties {
+        final String title,type,status,created,updated,due,scheduled,occurred,completed,privacy;
+        final boolean valid,restricted;
+        final int bodyOffset;
+        Properties(Map<String,String> p,boolean valid,boolean restricted,int offset){
+            this.valid=valid;this.restricted=restricted;bodyOffset=offset;
+            title=p.getOrDefault("title","");type=p.getOrDefault("type","").toLowerCase(Locale.ROOT);
+            status=p.getOrDefault("status","").toLowerCase(Locale.ROOT);privacy=p.getOrDefault("privacy","");
+            created=date(p.get("created"));updated=date(p.get("updated"));due=date(p.get("due"));scheduled=date(p.get("scheduled"));
+            occurred=date(p.get("occurred_on"));completed=date(p.get("completed_on"));
+        }
+        boolean openTask(){return valid&&!restricted&&"task".equals(type)&&completed.isEmpty()&&!Arrays.asList("done","completed","cancelled","canceled","archived").contains(status);}
+        boolean memory(){return valid&&!restricted&&"memory".equals(type);}
+        boolean today(String day){return valid&&!restricted&&(day.equals(created)||day.equals(updated)||day.equals(occurred)||day.equals(completed)||day.equals(due)||day.equals(scheduled));}
+    }
+    private static String date(String s){if(s==null||!s.matches("\\d{4}-\\d{2}-\\d{2}"))return "";try{return LocalDate.parse(s).toString();}catch(Exception e){return "";}}
+    private static final Pattern FRONT=Pattern.compile("^---[ \\t]*\\n([\\s\\S]*?)\\n---[ \\t]*(?:\\n|$)");
+    private static final Set<String> KEYS=new HashSet<>(Arrays.asList("title","type","status","created","updated","due","scheduled","occurred_on","completed_on","privacy"));
+    static String normalized(String body){return body.replaceFirst("^\\uFEFF","").replace("\r\n","\n");}
+    /** Parse only the scalar Properties subset used by the existing website. */
+    static Properties properties(String input){
+        String body=normalized(input);Map<String,String> vals=new HashMap<>();Matcher m=FRONT.matcher(body);
+        if(!m.find()){
+            boolean looksLikeFront=body.matches("(?s)^---[ \\t]*\\n.*");
+            return new Properties(vals,!looksLikeFront,looksLikeFront,0);
+        }
+        boolean ambiguous=false;Set<String> seen=new HashSet<>();
+        for(String line:m.group(1).split("\n")){
+            Matcher kv=Pattern.compile("^([a-z_]+):[ \\t]*(.*)$").matcher(line);if(!kv.matches()||!KEYS.contains(kv.group(1)))continue;
+            String key=kv.group(1);if(!seen.add(key)){vals.remove(key);if(Arrays.asList("type","status","privacy").contains(key))ambiguous=true;continue;}
+            vals.put(key,scalar(kv.group(2)));
+        }
+        String privacy=vals.getOrDefault("privacy","");
+        boolean restricted=ambiguous||(seen.contains("privacy")&&privacy.isEmpty())||"restricted".equalsIgnoreCase(privacy);
+        return new Properties(vals,!ambiguous,restricted,m.end());
+    }
+    static String scalar(String raw){
+        String s=raw.trim();if(s.isEmpty()||s.equals("~")||s.equalsIgnoreCase("null"))return "";
+        if(s.charAt(0)=='"'){
+            int end=-1;boolean escape=false;
+            for(int i=1;i<s.length();i++){char c=s.charAt(i);if(escape){escape=false;continue;}if(c==92){escape=true;continue;}if(c=='"'){end=i;break;}}
+            if(end<0)return "";String rest=s.substring(end+1).trim();if(!rest.isEmpty()&&!rest.startsWith("#"))return "";
+            try{return (String)new org.json.JSONTokener(s.substring(0,end+1)).nextValue();}catch(Exception e){return "";}
+        }
+        if(s.charAt(0)=='\''){
+            Matcher m=Pattern.compile("^'((?:[^']|'')*)'(?:\\s+#.*)?$").matcher(s);
+            return m.matches()?m.group(1).replace("''","'"):"";
+        }
+        if("[\\]{|>&*!".indexOf(s.charAt(0))>=0)return "";
+        return s.replaceFirst("\\s+#.*$","").trim();
+    }
+}
