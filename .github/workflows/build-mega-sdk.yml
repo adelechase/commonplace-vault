@@ -1,0 +1,67 @@
+name: Build pinned MEGA Android SDK
+on:
+  push:
+    branches: [android-app]
+    paths: ['.github/workflows/build-mega-sdk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      MEGA_REV: f9ca0dc74d922ce7925449bed3bc1941824c79c3
+      VCPKG_REV: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+      NDK_VERSION: 27.1.12297006
+    steps:
+      - name: Prepare Android and native build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y swig build-essential autoconf automake libtool libtool-bin pkg-config nasm ninja-build zip unzip
+          sdkmanager "ndk;$NDK_VERSION"
+          echo "NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Fetch pinned official MEGA SDK and vcpkg sources
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/mega-sdk"
+          git -C "$RUNNER_TEMP/mega-sdk" remote add origin https://github.com/meganz/sdk.git
+          git -C "$RUNNER_TEMP/mega-sdk" fetch --depth=1 origin "$MEGA_REV"
+          git -C "$RUNNER_TEMP/mega-sdk" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/mega-sdk" rev-parse HEAD)" = "$MEGA_REV"
+          git clone --filter=blob:none --no-checkout https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout --detach "$VCPKG_REV"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+          echo "VCPKG_DISABLE_METRICS=1" >> "$GITHUB_ENV"
+      - name: Build official MEGA Java / JNI bindings for S23 Ultra
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/mega-sdk/examples/android/ExampleApp/app/src/main/jni"
+          BUILD_ARCHS=arm64-v8a bash cmake.sh
+      - name: Collect bindings, source licenses and checksums
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/mega-sdk"
+          app="$src/examples/android/ExampleApp/app/src/main"
+          mkdir -p sdk-artifact/jniLibs/arm64-v8a sdk-artifact/java/nz/mega/sdk sdk-artifact/licenses
+          cp "$app/jniLibs/arm64-v8a/libmega.so" sdk-artifact/jniLibs/arm64-v8a/
+          cp "$src/bindings/java/nz/mega/sdk/"*.java sdk-artifact/java/nz/mega/sdk/
+          cp "$app/java/nz/mega/sdk/"*.java sdk-artifact/java/nz/mega/sdk/
+          rm -f sdk-artifact/java/nz/mega/sdk/MegaApiSwing.java
+          find "$src" -maxdepth 1 -type f -iname 'license*' -exec cp {} sdk-artifact/licenses/ \;
+          find "$app/jni/build-dir/arm64-v8a/vcpkg_installed" -path '*/share/*/copyright' -type f -print0 | while IFS= read -r -d '' f; do
+            triplet="$(basename "$(dirname "$(dirname "$(dirname "$f")")")")"
+            package="$(basename "$(dirname "$f")")"
+            cp "$f" "sdk-artifact/licenses/${triplet}-${package}.txt"
+          done
+          readelf -h sdk-artifact/jniLibs/arm64-v8a/libmega.so | grep -q AArch64
+          printf 'MEGA SDK %s\nvcpkg %s\nNDK %s\n' "$MEGA_REV" "$VCPKG_REV" "$NDK_VERSION" > sdk-artifact/SOURCES.txt
+          (cd sdk-artifact; find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MEGA-SDK-arm64-pinned
+          path: sdk-artifact/
+          if-no-files-found: error
+          retention-days: 30
