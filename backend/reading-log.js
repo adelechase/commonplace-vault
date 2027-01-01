@@ -62,6 +62,13 @@ export function updateReadingEntry(records,input,now=new Date().toISOString()){
   requireValid(duplicate,!duplicate,'This book already has a reading entry. Edit that entry instead.');
   const queued=input.queue===true;requireValid(queued,!queued||!!(fields.status||fields.startDate||fields.finishDate||fields.rating||fields.goodreadsRating||fields.formats.length||fields.progressPercent!==null||fields.reviewFinished||fields.tags.goodreads.length||fields.tags.storygraph.length),'Choose at least one reading update before syncing.');
   const captureIds=mergeCaptureIds(old,input);
+  // Identical already-synced submissions should not create a new request.
+  // A deliberate Sync both on a pending/partial entry can still retry it.
+  if(queued&&old?.queued&&providers.every(p=>old.providers?.[p]?.state==='synced')){
+    let unchanged=false;
+    try{unchanged=JSON.stringify(fields)===JSON.stringify(normalizeReadingEntry(old))&&JSON.stringify(captureIds)===JSON.stringify(old.captureIds||[]);}catch{}
+    if(unchanged)return records;
+  }
   const next={...fields,captureIds,metadata:old&&sameBook(old,fields)?old.metadata||{}:{},id:input.id,revision:crypto.randomUUID(),updatedAt:now,queued,providers:Object.fromEntries(providers.map(p=>[p,{state:queued?'pending':'draft',note:''}]))};
   return [...records.filter(r=>r.id!==input.id),next];
 }

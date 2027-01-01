@@ -65,3 +65,10 @@ test('shared progress and quarter stars and local tags round trip without alteri
 test('imported tag vocabulary is additive and excludes standard shelf statuses',()=>{
  assert.deepEqual(mergeTagVocabulary(['Horror'], 'horror\nread\ncurrently-reading\nhistorical-fiction'),['Horror','historical-fiction']);
 });
+test('unchanged synced submission does not generate a new revision or wake request',()=>{
+ const [r]=updateReadingEntry([],req);
+ let records=updateProviderResult([r],{id,revision:r.revision,provider:'goodreads',state:'synced'});
+ records=updateProviderResult(records,{id,revision:r.revision,provider:'storygraph',state:'synced'});
+ assert.strictEqual(updateReadingEntry(records,{...req,revision:r.revision}),records);
+ assert.notEqual(updateReadingEntry(records,{...req,revision:r.revision,rating:'4.5'})[0].revision,r.revision);
+});

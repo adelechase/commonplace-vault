@@ -77,5 +77,5 @@ export async function processArchive({drive,storage,ai,id=null}){
   }
   await drive.saveArchiveDetails(f.id,f.version,details);
   await storage.delete('cover-retries:'+f.id);
-  return {processed:1};
+  return {processed:1,readingWake:details.kind==='book'&&details.state==='identified'&&(!previous||previous.state!=='identified'||previous.title!==details.title||previous.creator!==details.creator||previous.isbn!==details.isbn)};
 }

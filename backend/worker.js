@@ -1,3 +1,4 @@
+import {ReadingWake} from './reading-wake.js';
 import {updateReadingEntry,updateProviderResult,updateBookMetadata,mergeTagVocabulary} from './reading-log.js';
 import {MAX_COVER,processArchive,storygraphURL,goodreadsURL,readingState,READING_STATES,validISBN} from './media-archive.js';
 import {syncBeeTodos,beeTodoStatus,toggleBeeTodo} from './bee-todos.js';
@@ -394,7 +395,7 @@ const MEDIA_INTERNAL_URL='https://commonplace-internal.invalid/media-archive-syn
 const archivePaths=new Set(['/api/media-archive','/api/media-archive-upload','/api/media-archive-image','/api/media-archive-details','/api/media-archive-retry','/api/media-archive-edit','/api/media-archive-reading-status','/api/media-archive-reading-log','/api/media-archive-reading-save','/api/media-archive-reading-result','/api/media-archive-reading-metadata','/api/media-archive-reading-tags']);
 const notePaths=new Set(['/api/note-search','/api/note-search-status','/api/note-search-now']);
 export class MegaCompute {
-  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;this.todoRun=null;this.todoAction=null;this.archiveRun=null;this.archiveAction=false;}
+  constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;this.todoRun=null;this.todoAction=null;this.archiveRun=null;this.archiveAction=false;this.readingWake=new ReadingWake(state.storage,env);}
   async syncBee(force=false){
     if(!this.state?.storage||!this.env.BEE_API_TOKEN||!usesDirectMega(this.env))return {configured:false,phase:'not_started',counts:{}};
     if(this.beeRun)return {...await beeImportStatus(this.state.storage,true),running:true};
@@ -425,6 +426,9 @@ export class MegaCompute {
     this.todoRun=syncBeeTodos({storage,token:env.BEE_API_TOKEN,openDrive:()=>megaDrive(env)});
     try{return await this.todoRun;}finally{this.todoRun=null;}
   }
+  async signalReadingChange(){
+    try{if(await this.readingWake.enqueue())this.state.waitUntil(this.readingWake.flush().catch(()=>{}));}catch{}
+  }
   async syncArchive(id=null,force=false){
     if(!usesDirectMega(this.env)||!this.env.AI||!this.state.storage)return {processed:0};
     if(this.archiveRun||this.archiveAction)return {processed:0,running:true};
@@ -433,13 +437,18 @@ export class MegaCompute {
       if(!force&&!id&&(!(await storage.get('archive-active'))||(await storage.get('archive-next')||0)>Date.now()))return {processed:0,idle:true};
       const result=await processArchive({drive:await megaDrive(this.env),storage,ai:this.env.AI,id});
       await storage.put('archive-next',result.idle?Date.now()+1800000:Date.now());
+      if(result.readingWake)await this.signalReadingChange();
       return result;
     })();
     try{return await this.archiveRun}finally{this.archiveRun=null}
   }
   async fetch(req){
     const url=new URL(req.url),env=this.env;
-    if(req.method==='POST'&&req.url===MEDIA_INTERNAL_URL)return json(await this.syncArchive().catch(()=>({processed:0,retry:true})));
+    if(req.method==='POST'&&req.url===MEDIA_INTERNAL_URL){
+      // Only retry a previously queued delivery here; do not wake Dot without a change.
+      this.state.waitUntil(this.readingWake.flush().catch(()=>{}));
+      return json(await this.syncArchive().catch(()=>({processed:0,retry:true})));
+    }
     if(archivePaths.has(url.pathname)){
       if(!configured(env)||!usesDirectMega(env))return json({error:'Media Archive unavailable.'},503);
       if(url.origin!==env.APP_ORIGIN||req.headers.get('Sec-Fetch-Site')==='cross-site'||(req.method==='POST'&&req.headers.get('Origin')!==env.APP_ORIGIN))return json({error:'Cross-site request blocked.'},403);
@@ -476,7 +485,9 @@ export class MegaCompute {
           const changed=next.find(r=>r.id===body.id);
           const additions=path.endsWith('-save')?[...(changed?.tags?.commonplace||[]),...(changed?.tags?.goodreads||[]),...(changed?.tags?.storygraph||[])]:[];
           const vocabulary=additions.length?mergeTagVocabulary(current.vocabulary,additions):current.vocabulary;
-          return json(await drive.saveReadingLog(next,current.version,vocabulary));
+          const saved=await drive.saveReadingLog(next,current.version,vocabulary);
+          if(path.endsWith('-save')&&body.queue===true&&changed?.queued&&changed.revision!==current.records.find(r=>r.id===body.id)?.revision)await this.signalReadingChange();
+          return json(saved);
         }
         if(!goodId(body.id))fail(400,'Select an archive image.');
         const {file,details,detailVersion}=await drive.archiveDetails(body.id);
@@ -493,6 +504,7 @@ export class MegaCompute {
             let next;try{next=readingState(details,body.provider,body.state)}catch(e){if(e.message==='already_read_hold')fail(409,'This book is already read. Clear the hold only if you intend to add it again.');throw e;}
             const updated=await drive.saveArchiveDetails(body.id,file.version,next);
             const {detailVersion:dv,...d}=updated;
+            if(body.state==='unverified'&&details[body.provider]!=='unverified')await this.signalReadingChange();
             return json(response(d,dv));
           }
           if(body.version!==file.version)fail(409,'The photograph changed.');
@@ -503,6 +515,7 @@ export class MegaCompute {
           const stateFor=provider=>kind!=='book'?null:!identityChanged&&READING_STATES.includes(details?.[provider])?details[provider]:'unverified';
           const updated=await drive.saveArchiveDetails(body.id,file.version,{kind,title,creator,isbn,year,state:'identified',updatedAt:new Date().toISOString(),storygraph:stateFor('storygraph'),goodreads:stateFor('goodreads')});
           const {detailVersion:dv,...d}=updated;
+          if(kind==='book'&&(identityChanged||details?.state!=='identified'))await this.signalReadingChange();
           return json(response(d,dv));
         }
       }catch(e){return json({error:e instanceof Problem?e.message:e.status===401?'Please sign in to Commonplace.':'Media Archive temporarily unavailable.'},e.status||503);}finally{if(writeLocked)this.archiveAction=false;}
