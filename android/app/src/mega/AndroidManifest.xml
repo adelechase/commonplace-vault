@@ -1,0 +1,22 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false"
+        android:label="Commonplace MEGA Preview"
+        android:icon="@drawable/commonplace_icon"
+        android:theme="@style/CommonplaceTheme"
+        android:supportsRtl="true">
+        <activity android:name=".MegaConnectionActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity android:name=".ReadingImportActivity" android:exported="false"
+            android:label="@string/reading_imports"/>
+        <activity android:name=".MainActivity" android:exported="true"
+            android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

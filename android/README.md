@@ -22,3 +22,8 @@ Fresh previews start without invented folders. Root-level notes need no folder; 
 
 ## Build and tests
 Gradle 8.13, JDK 17, Android SDK 36. Run `gradle :app:testDebugUnitTest :app:assembleDebug` in this directory. CI builds, checks APK signing/package metadata, and uploads a debug APK on the android-app branch only. Unit tests cover models and Libby imports; UI/device behavior requires handset testing. No website deployment occurs.
+
+## Direct MEGA read-only preview (0.3.0)
+A separately installed ARM64 preview (com.adelechase.commonplace.mega.preview) offers an explicit MEGA vault connection in Studio. Enter a personal MEGA application key and log in on the phone; the account password and optional MFA code are never saved. The resumable MEGA session and selected folder handle are encrypted using Android Keystore AES-GCM in app-private, non-backed-up storage. The user selects the real vault by folder handle and can browse live folders and read bounded Markdown/text files. This does not merge data into the local notebook or write remote files. No other app permissions beyond network access are added. Forgetting a connection deletes only this device's saved session; the live web app and vault remain unchanged. Native SDK cache is off and text previews are temporary private files. The SDK's optional media metadata parser is disabled; Android can handle media metadata separately later. Device testing is still required; do not use this preview for live changes.
+
+The CI workflow checks the pinned verified MEGA SDK artifact and official Kotlin wrappers before packaging the preview with its third-party licenses. Rebuild the pinned SDK workflow and update its verified artifact ID/digest once the 30-day artifact retention expires.

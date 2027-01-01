@@ -83,6 +83,7 @@ public final class MainActivity extends Activity {
     private void studio(){
         text(body,"Your commonplace book",24,WHITE,true);
         text(body,"Local preview • No live MEGA data connected",14,MUTED,false);
+        if(BuildConfig.MEGA_ENABLED)link(body,"MEGA vault (read-only)",()->startActivity(new Intent().setClassName(this,"com.adelechase.commonplace.MegaConnectionActivity")));
         link(body,"+  Quick capture",this::captureKind); divider(body);
         text(body,"Recent notes",18,WHITE,true);
         List<VaultData.Entry> list=data.findNotes("",null,null);
