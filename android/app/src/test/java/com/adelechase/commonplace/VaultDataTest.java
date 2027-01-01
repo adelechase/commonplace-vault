@@ -13,6 +13,30 @@ public class VaultDataTest {
         assertEquals(e.id,copy.notes.get(0).id);assertEquals("content://private/photo",copy.notes.get(0).attachments.get(0));assertEquals(1,copy.findNotes("stoneware",null,null).size());
         assertEquals(17,copy.books.get(0).ratingQuarters);assertEquals(51,copy.books.get(0).progress);assertTrue(copy.books.get(0).print&&copy.books.get(0).audio);
     }
+    @Test public void noPredefinedFoldersInNewVault() throws Exception {
+        VaultData v=new VaultData();
+        assertTrue(v.folders.isEmpty());
+        assertEquals(java.util.Collections.singletonList(VaultData.ROOT_FOLDER),v.folderChoices());
+        assertEquals(VaultData.ROOT_FOLDER,new VaultData.Entry().folder);
+        assertTrue(VaultData.read(v.toJson()).folders.isEmpty());
+    }
+    @Test public void userFolderHierarchyAndRootNotesRoundTrip() throws Exception {
+        VaultData v=new VaultData();assertTrue(v.addFolder("Creative/Sketches"));assertFalse(v.addFolder("../escape"));
+        assertFalse(v.addFolder("Bad//Path"));assertFalse(v.addFolder("/absolute"));
+        VaultData.Entry note=new VaultData.Entry();note.folder="Creative/Sketches";v.notes.add(note);
+        VaultData.Entry root=new VaultData.Entry();root.kind="Memory";v.notes.add(root);
+        VaultData copy=VaultData.read(v.toJson());
+        assertEquals(java.util.Arrays.asList("","Creative","Creative/Sketches"),copy.folderChoices());
+        assertEquals(1,copy.findNotes("",VaultData.ROOT_FOLDER,null).size());
+        assertEquals(1,copy.findNotes("",null,"Memory").size());
+        assertEquals(1,copy.findNotes("","Creative/Sketches",null).size());
+    }
+    @Test public void oldStoredFoldersRemainWithoutImplicitDefaults() throws Exception {
+        VaultData v=new VaultData();assertTrue(v.addFolder("Inbox"));
+        VaultData.Entry e=new VaultData.Entry();e.folder="Journal";e.kind="Memory";v.notes.add(e);
+        VaultData copy=VaultData.read(v.toJson());assertTrue(copy.folders.contains("Inbox"));assertTrue(copy.folders.contains("Journal"));
+        assertFalse(copy.folders.contains("Projects/Pottery"));assertEquals("Journal",copy.notes.get(0).folder);
+    }
     @Test public void searchExcludesMediaArchive() {
         VaultData v=new VaultData();VaultData.Book b=new VaultData.Book();b.title="Hidden book";v.books.add(b);
         assertTrue(v.findNotes("Hidden",null,null).isEmpty());assertEquals(1,v.findBooks("Hidden",null,ZoneId.of("America/New_York")).size());

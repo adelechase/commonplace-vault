@@ -3,13 +3,15 @@
 A standalone Android app, with native Android views and an all-black interface, not a website wrapper or a fork of Readync. The live Commonplace web app and MEGA vault remain untouched.
 
 ## 0.2 native foundation
-- Native Studio, Today, Journal, Library, Index, note search, and Media Archive, with the last primary screen restored.
-- Local note/task/memory/idea creation, one-page title and body entry, project folder templates, task completion, and app-private atomic storage.
+- Native Studio, Today, Journal, Library, Index, note search, and Media Archive, with the last primary screen restored. Bottom navigation uses the original Commonplace line icons (Studio, Today, Journal, Library, Media Archive and Search), with descriptive accessibility labels and visible active selection.
+- Local note/task/memory/idea creation, one-page title and body entry, user-created folder paths, optional project templates, task completion, and app-private atomic storage.
 - Android file picker grants access to chosen attachments only; no broad storage permission or file copying. Save before choosing the attachment. The native system opens the selected file.
 - Reading journal is a single recency-sorted local collection with monthly views, search across months, duplicate title/author protection, print/audio and percentage, quarter-star rating selection and private review drafts. Libby export preview remains local.
 - No account credentials, Google or Cloudflare dependency, browser launcher, or network permission in this milestone.
 
 **This is an isolated preview**, not yet connected to your MEGA vault. Use test notes only: debug signing is not stable and uninstalling the preview clears its local data. Attachment grants may expire. No live reading-provider updates are sent. Plain text editor, attachments, reading metadata, and local search are first steps; full rich editing, media viewing, book cover lookup and AI are not yet implemented.
+
+Fresh previews start without invented folders. Root-level notes need no folder; the Index reflects folders that exist in the local store, including nested paths. Journal displays memory entries independently of folder name. Pottery, writing and general project templates are optional and independent of folder paths. Existing saved folders are preserved. The MEGA-connected build will obtain its folder tree from the selected remote vault and allow configurable destinations, not force the user to adopt a predefined hierarchy.
 
 ## Next milestones
 1. Direct official MEGA SDK Android bindings, private Keystore-protected account session (never hardcode a password), folder selection and read-only compatibility check against the existing vault; validate conflict-safe writes before enabling edits. Preserve the web app until the native app and storage have been verified.

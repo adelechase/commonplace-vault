@@ -7,12 +7,13 @@ import java.text.Normalizer;
 
 /** Local-first model. No provider credentials, remote writes or implicit publication. */
 final class VaultData {
-    static final List<String> DEFAULT_FOLDERS=Arrays.asList("Inbox","Journal","Projects/Pottery","Projects/Writing","Projects/Other");
+    // Empty path denotes the vault root, not a folder created by the app.
+    static final String ROOT_FOLDER="";
     final List<Entry> notes=new ArrayList<>();
     final List<Book> books=new ArrayList<>();
-    final Set<String> folders=new TreeSet<>(DEFAULT_FOLDERS);
+    final Set<String> folders=new TreeSet<>();
     static final class Entry {
-        String id=UUID.randomUUID().toString(), title="", body="", folder="Inbox", kind="Note";
+        String id=UUID.randomUUID().toString(), title="", body="", folder=ROOT_FOLDER, kind="Note";
         String date=LocalDate.now().toString();
         long updated=System.currentTimeMillis();
         boolean done=false;
@@ -23,7 +24,7 @@ final class VaultData {
         }
         static Entry read(JSONObject o) throws JSONException {
             Entry n=new Entry();n.id=o.getString("id");n.title=o.optString("title");n.body=o.optString("body");
-            n.folder=o.optString("folder","Inbox");n.kind=o.optString("kind","Note");n.date=o.optString("date",LocalDate.now().toString());
+            n.folder=o.optString("folder",ROOT_FOLDER);n.kind=o.optString("kind","Note");n.date=o.optString("date",LocalDate.now().toString());
             n.updated=o.optLong("updated");n.done=o.optBoolean("done");JSONArray a=o.optJSONArray("attachments");
             if(a!=null)for(int i=0;i<a.length();i++)n.attachments.add(a.getString(i));return n;
         }
@@ -48,6 +49,28 @@ final class VaultData {
             b.ratingQuarters=clamp(o.optInt("ratingQuarters"),0,20);b.updated=o.optLong("updated");return b;
         }
         boolean publishReady(){return "Read".equals(status)&&reviewFinished&&!review.trim().isEmpty();}
+    }
+    static String folderLabel(String path){return ROOT_FOLDER.equals(path)?"Vault root":path;}
+    static boolean validFolder(String path){
+        if(path==null||path.isEmpty()||path.startsWith("/")||path.endsWith("/")||path.contains("\\")||path.indexOf(0)>=0)return false;
+        for(String part:path.split("/",-1))if(part.trim().isEmpty()||part.equals(".")||part.equals(".."))return false;
+        return true;
+    }
+    void rememberFolder(String path){
+        if(path.isEmpty())return;
+        folders.add(path);
+        int slash=path.lastIndexOf('/');
+        if(slash>0)rememberFolder(path.substring(0,slash));
+    }
+    boolean addFolder(String path){
+        if(!validFolder(path))return false;
+        rememberFolder(path);return true;
+    }
+    List<String> folderChoices(){
+        TreeSet<String> paths=new TreeSet<>(folders);
+        for(Entry n:notes)if(!n.folder.isEmpty())paths.add(n.folder);
+        paths.remove(ROOT_FOLDER);
+        List<String> choices=new ArrayList<>();choices.add(ROOT_FOLDER);choices.addAll(paths);return choices;
     }
     static int clamp(int value,int min,int max){return Math.max(min,Math.min(max,value));}
     static String key(String s){return Normalizer.normalize(s==null?"":s,Normalizer.Form.NFKC).trim().replaceAll("\\s+"," ").toLowerCase(Locale.ROOT);}
@@ -77,8 +100,8 @@ final class VaultData {
         if(o.getInt("version")!=1)throw new JSONException("Unknown vault format");
         VaultData v=new VaultData();JSONArray n=o.getJSONArray("notes"),b=o.getJSONArray("books"),f=o.optJSONArray("folders");
         Set<String> ids=new HashSet<>();
-        for(int i=0;i<n.length();i++){Entry e=Entry.read(n.getJSONObject(i));if(!ids.add(e.id))throw new JSONException("Duplicate note id");v.notes.add(e);v.folders.add(e.folder);}
+        for(int i=0;i<n.length();i++){Entry e=Entry.read(n.getJSONObject(i));if(!ids.add(e.id))throw new JSONException("Duplicate note id");v.notes.add(e);v.rememberFolder(e.folder);}
         ids.clear();for(int i=0;i<b.length();i++){Book e=Book.read(b.getJSONObject(i));if(!ids.add(e.id))throw new JSONException("Duplicate book id");v.books.add(e);}
-        if(f!=null)for(int i=0;i<f.length();i++)v.folders.add(f.getString(i));return v;
+        if(f!=null)for(int i=0;i<f.length();i++)v.rememberFolder(f.getString(i));return v;
     }
 }

@@ -15,7 +15,7 @@ import java.util.*;
 /** Native Android views. This milestone is an isolated local workspace, not a web session. */
 public final class MainActivity extends Activity {
     private static final int BLACK=Color.BLACK, WHITE=0xfff1f1ec, MUTED=0xffb4b4ad, GOLD=0xfff1ce57, LINE=0xff343434;
-    private static final String[] TABS={"Studio","Today","Journal","Library","Media"};
+    private static final String[] TABS={"Studio","Today","Journal","Library","Media","Search"};
     private static final String[] STATUSES={"Want to read","Currently reading","Read","DNF"};
     private VaultData data;private LocalVault store;private String current="Studio",folder=null;private LinearLayout root,body;
     private EditText noteTitle,noteBody,bookTitle,bookAuthor;
@@ -38,6 +38,24 @@ public final class MainActivity extends Activity {
     private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     private void divider(LinearLayout p){View v=new View(this);v.setBackgroundColor(LINE);p.addView(v,new LinearLayout.LayoutParams(-1,dp(1)));}
     private Button button(String label,Runnable action){Button b=new Button(this,null,android.R.attr.borderlessButtonStyle);b.setAllCaps(false);b.setText(label);b.setTextColor(GOLD);b.setTextSize(15);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(10),dp(8),dp(10),dp(8));b.setOnClickListener(v->action.run());return b;}
+    private ImageButton navButton(String tab){
+        ImageButton b=new ImageButton(this,null,android.R.attr.borderlessButtonStyle);
+        int icon;
+        switch(tab){
+            case "Today":icon=R.drawable.nav_today;break;
+            case "Journal":icon=R.drawable.nav_journal;break;
+            case "Library":icon=R.drawable.nav_library;break;
+            case "Media":icon=R.drawable.nav_media;break;
+            case "Search":icon=R.drawable.nav_search;break;
+            default:icon=R.drawable.nav_studio;break;
+        }
+        String label=tab.equals("Media")?"Media Archive":tab;
+        b.setImageResource(icon);b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        b.setPadding(dp(8),dp(8),dp(8),dp(8));
+        b.setContentDescription(label);b.setTooltipText(label);
+        b.setSelected(tab.equals(current));b.setColorFilter(tab.equals(current)?GOLD:MUTED,PorterDuff.Mode.SRC_IN);
+        b.setOnClickListener(v->navigate(tab));return b;
+    }
     private void link(LinearLayout p,String label,Runnable action){Button b=button(label,action);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);p.addView(b,new LinearLayout.LayoutParams(-1,-2));}
     private EditText input(LinearLayout p,String hint,String value,boolean multiline){
         EditText e=new EditText(this);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setTextSize(16);e.setHint(hint);e.setText(value);e.setSelectAllOnFocus(false);
@@ -50,10 +68,10 @@ public final class MainActivity extends Activity {
             android.graphics.Insets b=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(b.left,b.top,b.right,b.bottom);return insets;});}
         LinearLayout header=row();header.setPadding(dp(12),dp(4),dp(8),dp(2));root.addView(header);
         TextView label=new TextView(this);label.setText(title);label.setTextColor(WHITE);label.setTextSize(25);label.setTypeface(Typeface.DEFAULT,Typeface.BOLD);header.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-        if(navigation){Button index=button("Index",()->navigate("Index"));header.addView(index);Button add=button("+",()->newNote("Note",folder==null?"Inbox":folder));add.setContentDescription("New note");header.addView(add);Button find=button("⌕",()->navigate("Search"));find.setContentDescription("Search notes");header.addView(find);}
+        if(navigation){Button index=button("Index",()->navigate("Index"));header.addView(index);Button add=button("+",()->newNote("Note",folder==null?VaultData.ROOT_FOLDER:folder));add.setContentDescription("New note");header.addView(add);}
         else header.addView(button("Back",this::backFromEditor));
         divider(root);ScrollView sc=new ScrollView(this);sc.setFillViewport(true);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));body=col();body.setPadding(dp(18),dp(12),dp(18),dp(22));sc.addView(body);
-        if(navigation){divider(root);LinearLayout nav=row();for(String tab:TABS){Button b=button(tab,()->navigate(tab));b.setTextSize(12);b.setPadding(0,0,0,0);b.setTextColor(tab.equals(current)?GOLD:MUTED);nav.addView(b,new LinearLayout.LayoutParams(0,dp(54),1));}root.addView(nav);}
+        if(navigation){divider(root);LinearLayout nav=row();for(String tab:TABS){ImageButton b=navButton(tab);nav.addView(b,new LinearLayout.LayoutParams(0,dp(56),1));}root.addView(nav);}
         setContentView(root);root.requestApplyInsets();
     }
     private void navigate(String view){current=view;folder=null;search="";editingNote=null;editingBook=null;getPreferences(MODE_PRIVATE).edit().putString("view",view).apply();render();}
@@ -74,43 +92,50 @@ public final class MainActivity extends Activity {
         link(body,"Reading journal",()->navigate("Media"));
         text(body,"Private to this device. Sync and downloadable AI models are being developed next.",13,MUTED,false);
     }
-    private void captureKind(){String[] kinds={"Note","Task","Memory","Idea"};new AlertDialog.Builder(this).setTitle("Quick capture").setItems(kinds,(d,i)->newNote(kinds[i],"Inbox")).show();}
+    private void captureKind(){String[] kinds={"Note","Task","Memory","Idea"};new AlertDialog.Builder(this).setTitle("Quick capture").setItems(kinds,(d,i)->newNote(kinds[i],VaultData.ROOT_FOLDER)).show();}
     private void today(){
         text(body,LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),23,WHITE,true);
-        LinearLayout actions=row();actions.addView(button("+ Task",()->newNote("Task","Inbox")));actions.addView(button("+ Memory",()->newNote("Memory","Journal")));actions.addView(button("+ Note",()->newNote("Note","Inbox")));body.addView(actions);divider(body);
+        LinearLayout actions=row();actions.addView(button("+ Task",()->newNote("Task",VaultData.ROOT_FOLDER)));actions.addView(button("+ Memory",()->newNote("Memory",VaultData.ROOT_FOLDER)));actions.addView(button("+ Note",()->newNote("Note",VaultData.ROOT_FOLDER)));body.addView(actions);divider(body);
         boolean show=false;for(VaultData.Entry n:data.findNotes("",null,null))if(n.date.equals(LocalDate.now().toString())||("Task".equals(n.kind)&&!n.done)){noteRow(body,n);show=true;}
         if(!show)text(body,"Nothing to do yet. Add a task.",15,MUTED,false);
     }
-    private void journal(){link(body,"+ New entry",()->newNote("Memory","Journal"));divider(body);
-        List<VaultData.Entry> list=data.findNotes("","Journal",null);if(list.isEmpty())text(body,"Your journal entries will appear here.",15,MUTED,false);for(VaultData.Entry n:list)noteRow(body,n);}
-    private void library(){text(body,"Notes and attachments",18,WHITE,true);if(folder!=null){text(body,folder,16,GOLD,false);link(body,"All folders",()->{folder=null;render();});}
+    private void journal(){link(body,"+ New entry",()->newNote("Memory",VaultData.ROOT_FOLDER));divider(body);
+        List<VaultData.Entry> list=data.findNotes("",null,"Memory");if(list.isEmpty())text(body,"Your journal entries will appear here.",15,MUTED,false);for(VaultData.Entry n:list)noteRow(body,n);}
+    private void library(){text(body,"Notes and attachments",18,WHITE,true);if(folder!=null){text(body,VaultData.folderLabel(folder),16,GOLD,false);link(body,"All folders",()->{folder=null;render();});}
         List<VaultData.Entry> list=data.findNotes("",folder,null);if(list.isEmpty())text(body,"No notes in this view.",15,MUTED,false);
         for(VaultData.Entry n:list)noteRow(body,n);}
-    private void index(){text(body,"Folders",18,WHITE,true);link(body,"+ New folder",()->{EditText e=new EditText(this);e.setHint("Folder name or path");new AlertDialog.Builder(this).setTitle("New folder").setView(e).setPositiveButton("Add",(d,w)->{String v=e.getText().toString().trim();if(!v.isEmpty()&&!v.contains("..")){data.folders.add(v);save();render();}}).setNegativeButton("Cancel",null).show();});
-        for(String f:data.folders){long count=data.notes.stream().filter(n->f.equals(n.folder)).count();link(body,f+"    "+count,()->{current="Library";folder=f;render();});divider(body);}}
+    private void index(){text(body,"Folders",18,WHITE,true);link(body,"+ New folder",()->{EditText e=new EditText(this);e.setHint("Folder name or path");new AlertDialog.Builder(this).setTitle("New folder").setView(e).setPositiveButton("Add",(d,w)->{String v=e.getText().toString().trim();if(data.addFolder(v)){save();render();}else Toast.makeText(this,"Enter a valid relative folder path.",Toast.LENGTH_LONG).show();}).setNegativeButton("Cancel",null).show();});
+        for(String f:data.folderChoices()){long count=data.notes.stream().filter(n->f.equals(n.folder)).count();if(f.isEmpty()&&count==0)continue;link(body,VaultData.folderLabel(f)+"    "+count,()->{current="Library";folder=f;render();});divider(body);}}
     private void noteRow(LinearLayout p,VaultData.Entry n){
         LinearLayout r=row();if("Task".equals(n.kind)){CheckBox box=new CheckBox(this);box.setContentDescription("Complete "+n.label());box.setChecked(n.done);box.setOnCheckedChangeListener((b,c)->{n.done=c;n.updated=System.currentTimeMillis();save();});r.addView(box);}
         LinearLayout info=col();String prefix="Memory".equals(n.kind)?"○ ":"Idea".equals(n.kind)?"! ":"";
-        text(info,prefix+n.label(),17,WHITE,true);text(info,n.folder+"  •  "+n.date+(n.attachments.isEmpty()?"":"  •  "+n.attachments.size()+" attached"),12,MUTED,false);
-        r.addView(info,new LinearLayout.LayoutParams(0,-2,1));r.setMinimumHeight(dp(62));info.setOnClickListener(v->editNote(n));info.setFocusable(true);info.setContentDescription("Open "+n.label()+", "+n.folder);p.addView(r);divider(p);
+        text(info,prefix+n.label(),17,WHITE,true);text(info,VaultData.folderLabel(n.folder)+"  •  "+n.date+(n.attachments.isEmpty()?"":"  •  "+n.attachments.size()+" attached"),12,MUTED,false);
+        r.addView(info,new LinearLayout.LayoutParams(0,-2,1));r.setMinimumHeight(dp(62));info.setOnClickListener(v->editNote(n));info.setFocusable(true);info.setContentDescription("Open "+n.label()+", "+VaultData.folderLabel(n.folder));p.addView(r);divider(p);
     }
     private void searchView(){EditText q=input(body,"Search note titles and text",search,false);LinearLayout results=col();body.addView(results);
         Runnable refresh=()->{results.removeAllViews();for(VaultData.Entry n:data.findNotes(q.getText().toString(),null,null))noteRow(results,n);};q.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){search=s.toString();refresh.run();}public void afterTextChanged(Editable e){}});refresh.run();}
     private void newNote(String kind,String f){VaultData.Entry n=new VaultData.Entry();n.kind=kind;n.folder=f;
-        if(f.equals("Projects/Pottery"))n.body="Clay type:\nGlaze:\n\nNotes:\n";
-        else if(f.equals("Projects/Writing"))n.body="Working idea:\n\nDraft:\n";
-        else if(f.equals("Projects/Other"))n.body="Goal:\n\nNext steps:\n";
         editNote(n);}
     private void editNote(VaultData.Entry n){editingNote=n;editingBook=null;layout("Note",false);
         noteTitle=input(body,"Title",n.title,false);noteTitle.setTextSize(24);
-        Spinner sp=new Spinner(this);ArrayList<String> fs=new ArrayList<>(data.folders);if(!fs.contains(n.folder))fs.add(n.folder);
-        ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,fs);sp.setAdapter(a);sp.setSelection(fs.indexOf(n.folder));body.addView(sp);
+        Spinner sp=new Spinner(this);ArrayList<String> fs=new ArrayList<>(data.folderChoices());if(!fs.contains(n.folder))fs.add(n.folder);
+        List<String> labels=new ArrayList<>();for(String f:fs)labels.add(VaultData.folderLabel(f));
+        ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels);sp.setAdapter(a);sp.setSelection(fs.indexOf(n.folder));body.addView(sp);
         noteBody=input(body,"Write here…",n.body,true);
+        if(!data.notes.contains(n))link(body,"+ Use a template",()->chooseTemplate());
         for(String uri:n.attachments){link(body,"Open attachment",()->openAttachment(uri));}
-        link(body,"+ Save and attach a file",()->{captureNote(sp);if(!save())return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,21);});
-        link(body,"Save note",()->{captureNote(sp);if(save()){editingNote=null;render();}});
+        link(body,"+ Save and attach a file",()->{captureNote(sp,fs);if(!save())return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,21);});
+        link(body,"Save note",()->{captureNote(sp,fs);if(save()){editingNote=null;render();}});
     }
-    private void captureNote(Spinner sp){VaultData.Entry n=editingNote;n.title=noteTitle.getText().toString();n.body=noteBody.getText().toString();n.folder=String.valueOf(sp.getSelectedItem());n.updated=System.currentTimeMillis();if(!data.notes.contains(n))data.notes.add(n);}
+    private void chooseTemplate(){
+        if(!noteBody.getText().toString().trim().isEmpty()){
+            Toast.makeText(this,"Templates are available for blank notes.",Toast.LENGTH_SHORT).show();return;
+        }
+        String[] labels={"Pottery","Writing","Other project"};
+        String[] templates={"Clay type:\nGlaze:\n\nNotes:\n","Working idea:\n\nDraft:\n","Goal:\n\nNext steps:\n"};
+        new AlertDialog.Builder(this).setTitle("Choose a note template").setItems(labels,(d,i)->noteBody.setText(templates[i])).setNegativeButton("Cancel",null).show();
+    }
+    private void captureNote(Spinner sp,List<String> fs){VaultData.Entry n=editingNote;n.title=noteTitle.getText().toString();n.body=noteBody.getText().toString();n.folder=fs.get(sp.getSelectedItemPosition());data.rememberFolder(n.folder);n.updated=System.currentTimeMillis();if(!data.notes.contains(n))data.notes.add(n);}
     @Override protected void onActivityResult(int req,int code,Intent i){super.onActivityResult(req,code,i);if(req==21&&code==RESULT_OK&&i!=null&&i.getData()!=null&&editingNote!=null){Uri uri=i.getData();try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);if(!editingNote.attachments.contains(uri.toString()))editingNote.attachments.add(uri.toString());if(save())editNote(editingNote);}catch(Exception e){Toast.makeText(this,"This provider did not grant lasting access.",Toast.LENGTH_LONG).show();}}}
     private void openAttachment(String uri){try{Uri u=Uri.parse(uri);Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(u,getContentResolver().getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(i);}catch(Exception e){Toast.makeText(this,"Attachment unavailable.",Toast.LENGTH_LONG).show();}}
     private void media(){text(body,"Reading journal",22,WHITE,true);LinearLayout controls=row();controls.addView(button("+ Book",()->editBook(new VaultData.Book())));controls.addView(button("Libby import",()->startActivity(new Intent(this,ReadingImportActivity.class))));body.addView(controls);
