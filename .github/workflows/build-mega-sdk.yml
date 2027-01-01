@@ -43,6 +43,10 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/mega-sdk/examples/android/ExampleApp/app/src/main/jni"
+          # The vault client retrieves original files and uses Android media APIs.
+          # Disable optional SDK MediaInfo/ZenLib parsing (host/NDK PCH scanner mismatch).
+          sed -i 's/-DCMAKE_BUILD_TYPE=RelWithDebInfo/-DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_MEDIA_FILE_METADATA=OFF/' cmake.sh
+          grep -q -- '-DENABLE_MEDIA_FILE_METADATA=OFF' cmake.sh
           BUILD_ARCHS=arm64-v8a bash cmake.sh
       - name: Collect bindings, source licenses and checksums
         run: |
@@ -61,7 +65,7 @@ jobs:
             cp "$f" "sdk-artifact/licenses/${triplet}-${package}.txt"
           done
           readelf -h sdk-artifact/jniLibs/arm64-v8a/libmega.so | grep -q AArch64
-          printf 'MEGA SDK %s\nvcpkg %s\nNDK %s\n' "$MEGA_REV" "$VCPKG_REV" "$NDK_VERSION" > sdk-artifact/SOURCES.txt
+          printf 'MEGA SDK %s\nvcpkg %s\nNDK %s\nENABLE_MEDIA_FILE_METADATA=OFF\n' "$MEGA_REV" "$VCPKG_REV" "$NDK_VERSION" > sdk-artifact/SOURCES.txt
           (cd sdk-artifact; find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
