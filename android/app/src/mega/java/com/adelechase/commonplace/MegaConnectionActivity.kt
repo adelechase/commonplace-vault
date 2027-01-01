@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
+import android.text.method.PasswordTransformationMethod
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.autofill.AutofillManager
@@ -26,6 +28,7 @@ class MegaConnectionActivity : Activity() {
     private var busy = false
     private var generation = 0
     private var cancelDownload: MegaCancelToken? = null
+    private var maskPassword: (() -> Unit)? = null
     private val maxNote = 2L*1024*1024
 
     override fun onCreate(state: Bundle?) {
@@ -45,6 +48,7 @@ class MegaConnectionActivity : Activity() {
 
     private fun dp(n:Int)=(resources.displayMetrics.density*n).toInt()
     private fun screen(title:String) {
+        maskPassword?.invoke();maskPassword=null
         val layout=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
             fitsSystemWindows=true
@@ -57,7 +61,7 @@ class MegaConnectionActivity : Activity() {
         })
         layout.addView(heading)
         body=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(20))}
-        layout.addView(ScrollView(this).apply {isFillViewport=true;addView(body)})
+        layout.addView(ScrollView(this).apply {isFillViewport=true;addView(body)},LinearLayout.LayoutParams(-1,0,1f))
         setContentView(layout)
     }
     private fun label(value:String,size:Float=15f) {
@@ -88,6 +92,28 @@ class MegaConnectionActivity : Activity() {
             R.id.mega_login_username,View.AUTOFILL_HINT_USERNAME)
         val pass=field("MEGA password",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
             R.id.mega_login_password,View.AUTOFILL_HINT_PASSWORD)
+        body.removeView(pass)
+        val passwordRow=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+        passwordRow.addView(pass,LinearLayout.LayoutParams(0,-2,1f))
+        val eye=ImageButton(this,null,android.R.attr.borderlessButtonStyle).apply {
+            setColorFilter(gold);setPadding(dp(12),dp(12),dp(12),dp(12))
+            scaleType=ImageView.ScaleType.FIT_CENTER
+        }
+        passwordRow.addView(eye,LinearLayout.LayoutParams(dp(48),dp(48)))
+        body.addView(passwordRow,LinearLayout.LayoutParams(-1,-2))
+        var revealed=false
+        fun showPassword(show:Boolean) {
+            val start=pass.selectionStart.coerceIn(0,pass.length())
+            val end=pass.selectionEnd.coerceIn(0,pass.length())
+            revealed=show
+            pass.transformationMethod=if(show)null else PasswordTransformationMethod.getInstance()
+            pass.setSelection(start,end)
+            eye.setImageResource(if(show)R.drawable.password_hide else R.drawable.password_show)
+            eye.contentDescription=if(show)"Hide password" else "Show password"
+        }
+        showPassword(false)
+        maskPassword={showPassword(false)}
+        eye.setOnClickListener{showPassword(!revealed)}
         val otp=field("Two-factor code, if enabled",InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
             R.id.mega_login_mfa)
         email.nextFocusForwardId=pass.id;pass.nextFocusForwardId=otp.id
@@ -120,7 +146,7 @@ class MegaConnectionActivity : Activity() {
         busy=true;val g=++generation
         api?.localLogout();api=null
         screen("Connecting to MEGA");label("Establishing a private connection…")
-        val client=try { MegaApiJava.setLogLevel(MegaApiJava.LOG_LEVEL_FATAL); MegaApiAndroid(null,"CommonplaceAndroid/0.3.2",null) } catch (_:Throwable) {
+        val client=try { MegaApiJava.setLogLevel(MegaApiJava.LOG_LEVEL_FATAL); MegaApiAndroid(null,"CommonplaceAndroid/0.3.3",null) } catch (_:Throwable) {
             message("MEGA unavailable","This device could not initialize the native MEGA library.",false);return
         }
         api=client
@@ -138,7 +164,7 @@ class MegaConnectionActivity : Activity() {
                     val token=client.dumpSession()
                     if(token.isNullOrEmpty()) { message("Could not save session","No vault files were changed.",true);return@request }
                     selectedRoot=if(session!=null)saved?.vault else null
-                    if(selectedRoot!=null && client.getNodeByHandle(selectedRoot!!)?.isFolder!=true)selectedRoot=null
+                    if(selectedRoot!=null && nodeFor(selectedRoot!!)?.isFolder!=true)selectedRoot=null
                     val next=MegaSessionStore.State(token,selectedRoot)
                     try {store.save(next);saved=next} catch (_:Exception) {message("Could not protect session","No unencrypted session was saved.",true);return@request}
                     val root=selectedRoot?:client.rootNode?.handle
@@ -164,37 +190,118 @@ class MegaConnectionActivity : Activity() {
                 try {store.forget();form()} catch (_:Exception){message("Could not remove stored connection","Try again.",true)}
             }.setNegativeButton("Cancel",null).show()
     }
-    private fun browse(handle:Long) {
-        val client=api?:return;val node=client.getNodeByHandle(handle)
-        if(node==null||!node.isFolder){message("Folder unavailable","Return to the account root.",false);return}
+    private fun nodeFor(handle:Long):MegaNode? {
+        val client=api?:return null
+        val root=client.rootNode
+        return if(root?.handle==handle)root else client.getNodeByHandle(handle)
+    }
+    private fun selectVault(node:MegaNode) {
+        val client=api?:return
+        val path=client.getNodePath(node)?:node.name?:"Cloud drive"
+        val wholeDrive=node.handle==client.rootNode?.handle
+        AlertDialog.Builder(this).setTitle("Use this folder as your vault?")
+            .setMessage((if(wholeDrive)"This is the entire cloud drive. Choose a smaller folder if your notes are stored inside one.\n\n" else "")+path+"\nRead-only preview; no MEGA files will change.")
+            .setPositiveButton("Use folder"){_,_->
+                val previous=saved
+                if(previous==null){label("Session not saved; sign in again.");return@setPositiveButton}
+                val updated=previous.copy(vault=node.handle)
+                try{store.save(updated);saved=updated;selectedRoot=node.handle;browse(node.handle)}
+                catch (_:Exception){label("Could not save the vault selection. Try again.")}
+            }.setNegativeButton("Cancel",null).show()
+    }
+    private fun folderRow(node:MegaNode,selectable:Boolean) {
+        val name=node.name?.takeIf{it.isNotBlank()}?:"Unnamed folder"
+        val row=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+        row.addView(Button(this,null,android.R.attr.borderlessButtonStyle).apply{
+            text="▸ $name";setTextColor(gold);setAllCaps(false);gravity=Gravity.START or Gravity.CENTER_VERTICAL
+            minHeight=dp(48);contentDescription="Open folder $name";setOnClickListener{browse(node.handle)}
+        },LinearLayout.LayoutParams(0,-2,1f))
+        if(selectable)row.addView(Button(this,null,android.R.attr.borderlessButtonStyle).apply{
+            text="Select";setTextColor(ink);setAllCaps(false);minHeight=dp(48)
+            contentDescription="Select folder $name as vault";setOnClickListener{selectVault(node)}
+        },LinearLayout.LayoutParams(-2,-2))
+        body.addView(row,LinearLayout.LayoutParams(-1,-2))
+    }
+    private fun showShares(page:Int=0) {
+        val client=api?:return
+        screen("Shared with me")
+        action("↑ Cloud drive"){client.rootNode?.let{browse(it.handle)}}
+        val folders=client.getInShares().filter{it.isFolder}.sortedBy{it.name?.lowercase()?:""}
+        label(if(folders.isEmpty())"No incoming shared folders." else "${folders.size} shared folders")
+        folders.drop(page*100).take(100).forEach{folderRow(it,true)}
+        if(page>0)action("Previous folders"){showShares(page-1)}
+        if((page+1)*100<folders.size)action("More folders"){showShares(page+1)}
+    }
+    private fun browse(handle:Long,page:Int=0) {
+        val client=api?:return;val node=nodeFor(handle)
+        if(node==null||!node.isFolder){
+            selectedRoot=null
+            screen("Folder unavailable");label("The folder is not accessible in this account.")
+            action("Return to cloud drive"){client.rootNode?.let{browse(it.handle)}}
+            action("Choose shared folder"){showShares()}
+            return
+        }
         current=handle;screen(if(selectedRoot==null)"Select your vault" else "MEGA vault")
         label("Signed in to "+(client.myEmail?:"MEGA"))
-        label(node.name?:"Cloud drive",20f)
-        if(selectedRoot==null){
-            label("Browse to the exact folder that holds your Commonplace notes.")
-            action("Use this folder as my vault") {
-                AlertDialog.Builder(this).setTitle("Use this folder?")
-                    .setMessage((node.name?:"Cloud drive")+" — read-only access")
-                    .setPositiveButton("Select"){_,_->
-                        val s=saved?:return@setPositiveButton
-                        val updated=s.copy(vault=handle)
-                        try{store.save(updated);saved=updated;selectedRoot=handle;browse(handle)}
-                        catch (_:Exception){label("Could not save folder selection.")}
-                    }.setNegativeButton("Cancel",null).show()
+        val path=client.getNodePath(node)
+        label(if(handle==client.rootNode?.handle)"Cloud drive" else node.name?:"Folder",20f)
+        if(!path.isNullOrBlank()&&path!="/")label(path,13f)
+        val choosing=selectedRoot==null
+        if(choosing){
+            label("Open a folder to see its contents, or tap Select beside the folder you want.")
+            action("Use this folder as my vault"){selectVault(node)}
+            if(handle==client.rootNode?.handle){
+                val shareCount=client.getInShares().count{it.isFolder}
+                action("Shared with me ($shareCount folders)"){showShares()}
+                action("Refresh folders"){
+                    if(busy)return@action
+                    busy=true
+                    screen("Refreshing MEGA");label("Reloading the cloud drive folders…")
+                    client.fetchNodes(request(generation){code->
+                        busy=false
+                        val root=client.rootNode
+                        if(root!=null){browse(root.handle);if(code!=MegaError.API_OK)label("Refresh failed (MEGA code $code).")}
+                        else message("Cloud drive unavailable","MEGA returned code $code. Check your account.",true)
+                    })
+                }
+                val typed=EditText(this).apply {
+                    hint="Optional: full MEGA folder path";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    setTextColor(ink);setHintTextColor(Color.LTGRAY);setSingleLine(true);isSaveEnabled=false
+                    importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+                }
+                body.addView(typed,LinearLayout.LayoutParams(-1,-2))
+                action("Open folder path"){
+                    val raw=typed.text.toString().trim()
+                    if(raw.isEmpty()){label("Enter a folder path, or use the list.");return@action}
+                    val target=if(raw.startsWith("/"))client.getNodeByPath(raw) else client.getNodeByPath(raw,node)
+                    if(target?.isFolder==true)browse(target.handle) else label("That folder path was not found. Browse the list below.")
+                }
             }
         } else label("Read-only · live MEGA folders")
         val parent=client.getParentNode(node)
-        if(parent!=null&&handle!=selectedRoot)action("↑ Parent folder"){browse(parent.handle)}
-        val children=client.getChildren(node)
-        val visible=children.sortedWith(compareBy<MegaNode>({!it.isFolder},{it.name?.lowercase()?:""}))
-        if(visible.isEmpty())label("No items here.")
-        for(child in visible.take(500)) {
-            val name=child.name?:"Unnamed"
-            if(child.isFolder) action("▸ $name"){browse(child.handle)}
-            else if(selectedRoot!=null&&(name.endsWith(".md",true)||name.endsWith(".txt",true)))action(name){openNote(child)}
-            else label(name)
+        if(handle!=selectedRoot){
+            if(parent!=null)action("↑ Parent folder"){browse(parent.handle)}
+            else if(handle!=client.rootNode?.handle&&choosing)action("↑ Shared with me"){showShares()}
         }
-        if(visible.size>500)label("Showing the first 500 items in this folder.")
+        val children=client.getChildren(node)
+        val folders=children.filter{it.isFolder}.sortedBy{it.name?.lowercase()?:""}
+        val files=children.filter{!it.isFolder}.sortedBy{it.name?.lowercase()?:""}
+        label("${folders.size} folders · ${files.size} files",13f)
+        val visible=if(choosing)folders else folders+files
+        if(visible.isEmpty())label(if(choosing&&handle==client.rootNode?.handle)
+            "No cloud-drive subfolders were returned. Check the signed-in email, refresh folders, or look under Shared with me."
+            else if(choosing)"No subfolders here. If this is the right folder, choose Use this folder as my vault."
+            else "No items here.")
+        for(child in visible.drop(page*100).take(100)) {
+            if(child.isFolder)folderRow(child,choosing)
+            else {
+                val name=child.name?:"Unnamed"
+                if(name.endsWith(".md",true)||name.endsWith(".txt",true))action(name){openNote(child)}
+                else label(name)
+            }
+        }
+        if(page>0)action("Previous items"){browse(handle,page-1)}
+        if((page+1)*100<visible.size)action("More items"){browse(handle,page+1)}
         if(selectedRoot!=null)action("Choose a different vault") {
             val s=saved?:return@action;val changed=s.copy(vault=null)
             try{store.save(changed);saved=changed;selectedRoot=null;client.rootNode?.let{browse(it.handle)}}catch(_:Exception){label("Could not change vault selection.")}
@@ -231,6 +338,10 @@ class MegaConnectionActivity : Activity() {
                     finally{file.delete()}
                 }
             })
+    }
+    override fun onPause() {
+        maskPassword?.invoke()
+        super.onPause()
     }
     override fun onDestroy() {
         generation++;cancelDownload?.cancel();api?.localLogout();api=null
