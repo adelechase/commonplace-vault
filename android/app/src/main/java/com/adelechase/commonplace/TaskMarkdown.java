@@ -43,28 +43,8 @@ final class TaskMarkdown {
         Map<String,String> updates=new LinkedHashMap<>();updates.put("scheduled",start);updates.put("due",due);updates.put("updated",today);
         return update(raw,updates);
     }
-    static String beeNote(BeeTaskClient.Todo todo,String today) {
-        if(!BeeTaskClient.validId(todo.id))throw new IllegalArgumentException("Invalid Bee task.");
-        String clean=todo.text.replaceAll("[\\p{Cntrl}]+"," ").replaceAll("\\s+"," ").trim();
-        int end=Math.min(250,clean.length());if(end>0&&end<clean.length()&&Character.isHighSurrogate(clean.charAt(end-1)))end--;
-        String title=clean.isEmpty()?"Bee task "+todo.id:clean.substring(0,end);
-        String created=todo.created.isEmpty()?today:date(todo.created);
-        String front="---\ntype: task\nschema_version: 1\ntitle: "+JSONObject.quote(title)+"\ncreated: "+created+
-            "\nupdated: "+created+"\nstatus: "+(todo.completed?"done":"next")+"\nsource: bee\nsource_id: "+JSONObject.quote(todo.id)+
-            "\nprivacy: personal\ncompleted_on: \n---\n# "+title.replaceAll("([\\\\#*_\\[\\]`<>])","\\\\$1")+"\n\nLinked to Bee. Use the task completion control to synchronize its status.\n";
-        if(!title.equals(clean))front+="\n## Original Bee task\n\n    "+todo.text.replace("\n","\n    ")+"\n";
-        return front;
-    }
     static boolean beeLinked(RemoteVaultCatalog.Properties p,String id) {
-        return p.valid&&!p.restricted&&"task".equals(p.type)&&"bee".equals(p.source)&&BeeTaskClient.validId(id)&&id.equals(p.sourceId);
-    }
-    static String beeStatus(String raw,String id,boolean completed,String today){
-        date(today);RemoteVaultCatalog.Properties props=RemoteVaultCatalog.properties(raw);
-        if(!beeLinked(props,id))throw new IllegalArgumentException("The Bee task link does not match.");
-        boolean before=Set.of("done","completed").contains(props.status)||!props.completed.isEmpty();
-        if(before==completed)return raw;
-        Map<String,String> updates=new LinkedHashMap<>();updates.put("status",completed?"done":"next");updates.put("completed_on",completed?today:"");updates.put("updated",today);
-        return update(raw,updates);
+        return p.valid&&!p.restricted&&"task".equals(p.type)&&"bee".equals(p.source)&&BeeConnectionClient.validId(id)&&id.equals(p.sourceId);
     }
     static String beeDates(String raw,String id,String start,String due,String today) {
         dates(start,due);date(today);

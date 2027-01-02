@@ -38,11 +38,11 @@ internal class BeeCredentialStore(context:Context,private val scope:String){
         val raw=cipher.doFinal(blob.copyOfRange(13,blob.size))
         return try{
             val o=JSONObject(NoteWritePolicy.decode(raw));val s=State(o.getString("token"),o.getString("account"))
-            require(BeeTaskClient.validId(s.account)&&s.token.length in 16..8192);s
+            require(BeeConnectionClient.validId(s.account)&&s.token.length in 16..8192);s
         }finally{raw.fill(0)}
     }
     fun save(s:State){
-        require(BeeTaskClient.validId(s.account)&&s.token.length in 16..8192)
+        require(BeeConnectionClient.validId(s.account)&&s.token.length in 16..8192)
         val raw=JSONObject().put("account",s.account).put("token",s.token).toString().toByteArray(Charsets.UTF_8)
         val cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key(true));cipher.updateAAD(aad())
         val encrypted=try{cipher.doFinal(raw)}finally{raw.fill(0)}
