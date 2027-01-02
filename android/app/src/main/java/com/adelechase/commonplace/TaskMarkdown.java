@@ -16,14 +16,15 @@ final class TaskMarkdown {
         if(!value.matches("\\d{4}-\\d{2}-\\d{2}"))throw new IllegalArgumentException("Enter a date as YYYY-MM-DD.");
         try{return LocalDate.parse(value).toString();}catch(Exception e){throw new IllegalArgumentException("That date is not valid.");}
     }
-    static void dates(String start,String due){
-        start=date(start);due=date(due);if(!start.isEmpty()&&!due.isEmpty()&&start.compareTo(due)>0)throw new IllegalArgumentException("Start date cannot be after the due date.");
+    static String startDate(RemoteVaultCatalog.Properties p,RemoteVaultCatalog.Entry e){
+        // Use original note creation, never last modified or the optional legacy scheduled property.
+        return p.created.isEmpty()?RemoteVaultCatalog.timestampDay(e.created):p.created;
     }
-    static String newTask(String title,String start,String due,String today){
+    static String newTask(String title,String due,String today){
         title=title.trim();if(title.isEmpty()||title.length()>250||title.codePoints().anyMatch(Character::isISOControl))throw new IllegalArgumentException("Enter a task title (up to 250 characters).");
-        dates(start,due);date(today);
+        due=date(due);today=date(today);
         String heading=title.replaceAll("([\\\\#*_\\[\\]`<>])","\\\\$1");
-        return "---\ntype: task\nschema_version: 1\ntitle: "+JSONObject.quote(title)+"\ncreated: "+today+"\nupdated: "+today+"\nstatus: next\nscheduled: "+start+"\ndue: "+due+"\ncompleted_on: \nprivacy: personal\n---\n# "+heading+"\n";
+        return "---\ntype: task\nschema_version: 1\ntitle: "+JSONObject.quote(title)+"\ncreated: "+today+"\nupdated: "+today+"\nstatus: next\nscheduled: "+today+"\ndue: "+due+"\ncompleted_on: \nprivacy: personal\n---\n# "+heading+"\n";
     }
     static boolean localEditable(RemoteVaultCatalog.Properties p){
         return p.valid&&!p.restricted&&"task".equals(p.type)&&(p.source.isEmpty()||Set.of("commonplace","local","manual").contains(p.source.toLowerCase(Locale.ROOT)))&&p.sourceId.isEmpty()&&
@@ -37,19 +38,19 @@ final class TaskMarkdown {
         updates.put("completed_on",completed?today:"");updates.put("updated",today);
         return update(raw,updates);
     }
-    static String changeDates(String raw,String start,String due,String today){
-        dates(start,due);date(today);
+    static String changeDue(String raw,String due,String today){
+        due=date(due);today=date(today);
         if(!localEditable(RemoteVaultCatalog.properties(raw)))throw new IllegalArgumentException("This task cannot be changed locally.");
-        Map<String,String> updates=new LinkedHashMap<>();updates.put("scheduled",start);updates.put("due",due);updates.put("updated",today);
+        Map<String,String> updates=new LinkedHashMap<>();updates.put("due",due);updates.put("updated",today);
         return update(raw,updates);
     }
     static boolean beeLinked(RemoteVaultCatalog.Properties p,String id) {
         return p.valid&&!p.restricted&&"task".equals(p.type)&&"bee".equals(p.source)&&BeeConnectionClient.validId(id)&&id.equals(p.sourceId);
     }
-    static String beeDates(String raw,String id,String start,String due,String today) {
-        dates(start,due);date(today);
+    static String beeDue(String raw,String id,String due,String today) {
+        due=date(due);today=date(today);
         if(!beeLinked(RemoteVaultCatalog.properties(raw),id))throw new IllegalArgumentException("The Bee task link does not match.");
-        Map<String,String> updates=new LinkedHashMap<>();updates.put("scheduled",start);updates.put("due",due);updates.put("updated",today);
+        Map<String,String> updates=new LinkedHashMap<>();updates.put("due",due);updates.put("updated",today);
         return update(raw,updates);
     }
     private static String update(String raw,Map<String,String> changes){

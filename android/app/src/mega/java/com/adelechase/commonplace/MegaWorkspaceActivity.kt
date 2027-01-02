@@ -746,11 +746,11 @@ class MegaWorkspaceActivity : Activity(){
         val check=CheckBox(this).apply{
             isChecked=complete;isEnabled=editable;contentDescription=(if(complete)"Reopen " else "Complete ")+title(e)
             minWidth=dp(48);minimumHeight=dp(48);buttonTintList=android.content.res.ColorStateList.valueOf(if(complete)muted else gold)
-            setOnClickListener{isChecked=complete;if(editable)mutateTask(e,!complete,null,null)}
+            setOnClickListener{isChecked=complete;if(editable)mutateTask(e,!complete,null)}
         };line.addView(check,LinearLayout.LayoutParams(dp(48),dp(48)))
         val words=col();val name=label(words,title(e),16f,if(complete)muted else ink,true)
         if(complete)name.paintFlags=name.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
-        val dates=listOf("Start: "+p.scheduled.ifBlank{"—"},"Due: "+p.due.ifBlank{"—"}).joinToString("   ·   ")
+        val dates=listOf("Start: "+TaskMarkdown.startDate(p,e).ifBlank{"—"},"Due: "+p.due.ifBlank{"—"}).joinToString("   ·   ")
         label(words,dates,12f,if(!complete&&p.due.isNotBlank()&&p.due<LocalDate.now().toString())gold else muted)
         if(bee)label(words,"Bee · previously imported",12f,muted)
         words.setOnClickListener{if(!taskBusy&&!MegaNoteWriter.busy())openNote(e)}
@@ -758,7 +758,7 @@ class MegaWorkspaceActivity : Activity(){
         line.addView(words,LinearLayout.LayoutParams(0,-2,1f))
         val beeDates=bee&&!taskBusy&&!beeWorking&&!MegaNoteWriter.busy()&&canonicalBee(e,p)&&NoteWritePolicy.editable(e)&&e.fingerprint.isNotEmpty()
         if(editable||beeDates){
-            val edit=MegaControls.button(this,"Dates",false){showTaskForm(e,p)}.apply{contentDescription="Edit dates for "+title(e);tooltipText=contentDescription;setPadding(dp(8),0,dp(8),0);minWidth=dp(48);minimumWidth=dp(48)}
+            val edit=MegaControls.button(this,"Due",false){showTaskForm(e,p)}.apply{contentDescription="Edit due date for "+title(e);tooltipText=contentDescription;setPadding(dp(8),0,dp(8),0);minWidth=dp(48);minimumWidth=dp(48)}
             line.addView(edit,LinearLayout.LayoutParams(-2,dp(48)))
         }
         if(!complete){
@@ -806,7 +806,7 @@ class MegaWorkspaceActivity : Activity(){
             importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO;imeOptions=android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             filters=arrayOf(android.text.InputFilter.LengthFilter(250))}
         form.addView(title)
-        var start=properties?.scheduled?:"";var due=properties?.due?:""
+        var due=properties?.due?:""
         fun dateRow(caption:String,initial:String,update:(String)->Unit){
             val row=row();var chosen=initial
             val picker=MegaControls.button(this,caption+": "+initial.ifBlank{"Not set"},false){}
@@ -820,24 +820,24 @@ class MegaWorkspaceActivity : Activity(){
             row.addView(button("Clear"){chosen="";update("");picker.text=caption+": Not set"}.apply{contentDescription="Clear "+caption},LinearLayout.LayoutParams(-2,-2))
             form.addView(row)
         }
-        dateRow("Start",start){start=it};dateRow("Due",due){due=it}
+        dateRow("Due",due){due=it}
         val destination=Spinner(this).apply{adapter=ArrayAdapter(this@MegaWorkspaceActivity,android.R.layout.simple_spinner_dropdown_item,taskFolders.map{it.second})}
         if(existing==null){label(form,"Save in",13f,muted);form.addView(destination)}
         val notice=label(form,"",13f,gold)
-        val d=android.app.AlertDialog.Builder(this).setTitle(if(existing==null)"New task" else "Task dates")
+        val d=android.app.AlertDialog.Builder(this).setTitle(if(existing==null)"New task" else "Due date")
             .setView(form).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create()
         d.setOnShowListener{
             val save=d.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
             save.setOnClickListener{
-                try{TaskMarkdown.dates(start,due)
+                try{TaskMarkdown.date(due)
                     if(existing!=null){
                         save.isEnabled=false;d.setCancelable(false);d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=false
-                        mutateTask(existing,null,start,due){result->
+                        mutateTask(existing,null,due){result->
                             if(!isDestroyed){if(result.saved)d.dismiss() else {notice.text=result.message;d.setCancelable(true);d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=true}}
                         }
                     }
                     else{
-                        val raw=TaskMarkdown.newTask(title.text.toString(),start,due,LocalDate.now().toString())
+                        val raw=TaskMarkdown.newTask(title.text.toString(),due,LocalDate.now().toString())
                         val parent=taskFolders.getOrNull(destination.selectedItemPosition)?.first?:throw IllegalArgumentException("Choose a task folder.")
                         val filename="Task "+java.util.UUID.randomUUID()+".md"
                         if(taskBusy||MegaNoteWriter.busy())throw IllegalArgumentException("Another save is running.")
@@ -853,7 +853,7 @@ class MegaWorkspaceActivity : Activity(){
             }
         };d.show()
     }
-    private fun mutateTask(e:RemoteVaultCatalog.Entry,completed:Boolean?,start:String?,due:String?,done:((MegaNoteWriter.Result)->Unit)?=null){
+    private fun mutateTask(e:RemoteVaultCatalog.Entry,completed:Boolean?,due:String?,done:((MegaNoteWriter.Result)->Unit)?=null){
         fun result(r:MegaNoteWriter.Result){if(done!=null)done(r) else if(!r.saved)Toast.makeText(this,r.message,Toast.LENGTH_LONG).show()}
         val properties=props[e.id]
         val isBee=e.folderPath().split("/").any{it.equals("Bee",true)}||properties?.source.equals("bee",true)
@@ -869,8 +869,8 @@ class MegaWorkspaceActivity : Activity(){
                 if(raw==null)throw IllegalArgumentException("Invalid task text.")
                 val today=LocalDate.now().toString()
                 if(completed!=null)TaskMarkdown.complete(raw,completed,today)
-                else if(beeDateEdit)TaskMarkdown.beeDates(raw,properties!!.sourceId,start?:"",due?:"",today)
-                else TaskMarkdown.changeDates(raw,start?:"",due?:"",today)
+                else if(beeDateEdit)TaskMarkdown.beeDue(raw,properties!!.sourceId,due?:"",today)
+                else TaskMarkdown.changeDue(raw,due?:"",today)
             }catch(ex:Exception){taskBusy=false;result(MegaNoteWriter.Result(false,ex.message?:"Could not edit task."));render();return@readBytes}
             taskBusy=false;submitTask(e.parent,e.name,e,next){result(it)}
         }
