@@ -452,9 +452,12 @@ class MegaWorkspaceActivity : Activity(){
         body.addView(button("Manage Bee connection"){showBeeConnection()}.apply{
             isEnabled=available&&!taskBusy&&!BeeArchiveJob.running()
         },LinearLayout.LayoutParams(-1,-2))
+    }
+    private fun renderImportControls(){
+        label(body,"Daily Bee imports",18f,ink,true)
+        val a=api;val r=rootHandle;val scope=beeScope
+        val current=a!=null&&r!=null&&scope!=null&&beeActive(scope,a,r)
         if(current&&beeReady&&beeState!=null&&scope!=null){
-            divider(body)
-            label(body,"Daily Bee imports",18f,ink,true)
             val enabled=BeeArchiveScheduler.enabled(this,scope)
             val automatic=Switch(this).apply{
                 text="Import conversations and facts automatically";setTextColor(ink)
@@ -473,7 +476,8 @@ class MegaWorkspaceActivity : Activity(){
                 }else BeeArchiveScheduler.disable(this,scope)
                 render()
             }
-        }
+        }else label(body,"Connect Bee under Connections to enable daily imports.",13f,muted)
+        divider(body)
     }
     private fun openImportLibrary(){
         if(!settingsOpen||importLibraryOpen||taskBusy||beeWorking)return
@@ -488,6 +492,7 @@ class MegaWorkspaceActivity : Activity(){
     private fun renderImportLibrary(){
         cancelSearch()
         layout("Settings",true,settingsTabs=true){closeImportLibrary()}
+        renderImportControls()
         val c=catalog
         if(c==null){label(body,if(loading)"Refreshing imported records…" else "Connect to your vault to browse imported records.",14f,muted);return}
         label(body,"Bee conversations, facts and archived source records.",13f,muted)
@@ -756,7 +761,7 @@ class MegaWorkspaceActivity : Activity(){
         if(!beeReady||beeWorking||taskBusy||BeeArchiveJob.running()||!beeActive(scope,a,root))return
         if(beeState==null){connectBee();return}
         android.app.AlertDialog.Builder(this).setTitle("Bee connection")
-            .setMessage(beeInfo.ifBlank{"Connected for conversation and fact imports."})
+            .setMessage(beeInfo.ifBlank{"Bee vault · Connected"})
             .setNegativeButton("Close",null)
             .setPositiveButton("Disconnect"){_,_->if(beeActive(scope,a,root))forgetBee()}
             .show()
