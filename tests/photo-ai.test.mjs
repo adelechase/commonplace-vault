@@ -37,7 +37,7 @@ test('visual and literal matches are combined but unrelated records are excluded
   assert.deepEqual(rankPhotos([a,b,c],'glaze brand',vector(0)).map(x=>x.id),['a','b']);
 });
 test('photo AI routes use private compute and never authorize anonymous requests',async()=>{
-  const seen=[];const env={STORAGE_PROVIDER:'mega-direct',MEGA_COMPUTE:{idFromName:n=>n,get:n=>({fetch:async r=>{seen.push([n,new URL(r.url).pathname]);return new Response('ok')}})},AI:{},BEE_API_TOKEN:'present',ASSETS:{fetch:async()=>new Response('asset')}};
+  const seen=[];const env={STORAGE_PROVIDER:'mega-direct',MEGA_COMPUTE:{idFromName:n=>n,get:n=>({fetch:async r=>{seen.push([n,new URL(r.url).pathname]);return new Response('ok')}})},AI:{},BEE_API_TOKEN:'present',BEE_WEB_IMPORT_ENABLED:'true',ASSETS:{fetch:async()=>new Response('asset')}};
   await worker.scheduled({},env);
   assert.deepEqual(seen,[['private-vault','/bee-sync'],['private-photo-index','/photo-sync']]);
   await worker.fetch(new Request('https://app.example/api/photo-ai-search',{method:'POST'}),env);

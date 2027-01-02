@@ -388,6 +388,8 @@ async function updateIndexedAddress(env,photo,address){
 }
 const photoPaths=new Set(['/api/photo-ai-status','/api/photo-ai-now','/api/photo-ai-search','/api/photo-ai-detail','/api/photo-ai-edit']);
 const BEE_INTERNAL_URL='https://commonplace-internal.invalid/bee-sync';
+// Explicit opt-in: native Android owns archive writes during migration.
+const webBeeImportEnabled=env=>env.BEE_WEB_IMPORT_ENABLED==='true'&&!!env.BEE_API_TOKEN&&usesDirectMega(env);
 const BEE_TASKS_INTERNAL_URL='https://commonplace-internal.invalid/bee-tasks-sync';
 const beeTaskPaths=new Set(['/api/bee-todo-status','/api/bee-todo-now','/api/bee-todo-toggle']);
 const NOTE_INTERNAL_URL='https://commonplace-internal.invalid/note-sync';
@@ -397,7 +399,12 @@ const notePaths=new Set(['/api/note-search','/api/note-search-status','/api/note
 export class MegaCompute {
   constructor(state,env){this.env=env;this.state=state;this.beeRun=null;this.photoRun=null;this.noteRun=null;this.todoRun=null;this.todoAction=null;this.archiveRun=null;this.archiveAction=false;this.readingWake=new ReadingWake(state.storage,env);}
   async syncBee(force=false){
-    if(!this.state?.storage||!this.env.BEE_API_TOKEN||!usesDirectMega(this.env))return {configured:false,phase:'not_started',counts:{}};
+    if(!webBeeImportEnabled(this.env)){
+      // Preserve the checkpoint and counters; neither scheduled nor manual requests can write.
+      if(this.beeRun)await this.beeRun;
+      return {...(this.state?.storage?await beeImportStatus(this.state.storage,false):{configured:false,phase:'not_started',counts:{}}),paused:true,running:false};
+    }
+    if(!this.state?.storage)return {configured:false,phase:'not_started',counts:{}};
     if(this.beeRun)return {...await beeImportStatus(this.state.storage,true),running:true};
     const work=runBeeImport({storage:this.state.storage,token:this.env.BEE_API_TOKEN,openDrive:()=>megaDrive(this.env),force});
     this.beeRun=work;
@@ -601,8 +608,8 @@ export class MegaCompute {
       if(url.origin!==env.APP_ORIGIN||req.headers.get('Origin')!==env.APP_ORIGIN||req.headers.get('Sec-Fetch-Site')==='cross-site')return json({error:'Cross-site request blocked.'},403);
       try{
         await session(req,env);
-        const enabled=!!(this.state?.storage&&env.BEE_API_TOKEN&&usesDirectMega(env));
-        if(url.pathname==='/api/bee-sync-status')return json(this.state?.storage?{...await beeImportStatus(this.state.storage,enabled),running:!!this.beeRun}:{configured:false});
+        const enabled=!!this.state?.storage&&webBeeImportEnabled(env);
+        if(url.pathname==='/api/bee-sync-status')return json(this.state?.storage?{...await beeImportStatus(this.state.storage,enabled),paused:!webBeeImportEnabled(env),running:!!this.beeRun}:{configured:false,paused:!webBeeImportEnabled(env)});
         return json(await this.syncBee(true));
       }catch(e){return json({error:e.status===401?'Please sign in to Commonplace.':'Bee import status unavailable.'},e.status===401?401:503);}
     }
@@ -613,7 +620,7 @@ export default {
   async scheduled(_event,env){
     if(!usesDirectMega(env)||!env.MEGA_COMPUTE)return;
     const work=[];
-    if(env.BEE_API_TOKEN){const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault'));work.push(stub.fetch(new Request(BEE_INTERNAL_URL,{method:'POST'})));if(env.SESSION_KEY)work.push(stub.fetch(new Request(BEE_TASKS_INTERNAL_URL,{method:'POST'})));}
+    if(env.BEE_API_TOKEN){const stub=env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-vault'));if(webBeeImportEnabled(env))work.push(stub.fetch(new Request(BEE_INTERNAL_URL,{method:'POST'})));if(env.SESSION_KEY)work.push(stub.fetch(new Request(BEE_TASKS_INTERNAL_URL,{method:'POST'})));}
     if(env.SESSION_KEY)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-note-index')).fetch(new Request(NOTE_INTERNAL_URL,{method:'POST'})));
     if(env.AI)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-photo-index')).fetch(new Request(PHOTO_INTERNAL_URL,{method:'POST'})));
     if(env.AI&&env.SESSION_KEY)work.push(env.MEGA_COMPUTE.get(env.MEGA_COMPUTE.idFromName('private-media-archive')).fetch(new Request(MEDIA_INTERNAL_URL,{method:'POST'})));

@@ -26,7 +26,8 @@
   "no_bundle": true,
   "vars": {
     "STORAGE_PROVIDER": "mega-direct",
-    "MEGA_COMPUTE_REQUIRED": "true"
+    "MEGA_COMPUTE_REQUIRED": "true",
+    "BEE_WEB_IMPORT_ENABLED": "false"
   },
   "durable_objects": {
     "bindings": [

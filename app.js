@@ -476,6 +476,8 @@ async function checkBeeImport(force=false){
   button.disabled=true;line.textContent=force?'Importing a batch from Bee…':'Checking cloud import status…';
   try{
     const result=await state.store.call(force?'bee-sync-now':'bee-sync-status',{});
+    if(result.paused){line.textContent='Cloud archive import is paused while the native Android importer is tested. Previously imported records remain available.';button.hidden=true;return}
+    button.hidden=false;
     if(!result.configured){line.textContent='Bee API secret is not configured yet.';return}
     const c=result.counts||{},changed=(c.created||0)+(c.updated||0)+(c.preserved_edit||0);
     const phase=result.phase==='idle'?'Up to date':result.phase==='full'?'Backfilling '+(result.category||'Bee data'):result.phase==='recent'?'Importing recent Bee data':result.phase==='changes'?'Checking for changes':'Ready to import';
