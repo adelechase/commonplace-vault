@@ -15,7 +15,7 @@ import nz.mega.sdk.*
 import java.io.File
 import java.util.UUID
 
-/** Direct MEGA read-only vault browser. No mutation API calls, OAuth proxy, or remote test writes. */
+/** Direct MEGA vault connection and read-only folder picker. */
 class MegaConnectionActivity : Activity() {
     private val ink = Color.rgb(241,241,236)
     private val gold = Color.rgb(241,206,87)
@@ -82,7 +82,7 @@ class MegaConnectionActivity : Activity() {
     }
     private fun form(info:String?=null) {
         busy=false;screen("Connect to MEGA",secure=true)
-        label("Direct, read-only connection. It cannot move, upload, edit or delete your MEGA files.")
+        label("Direct MEGA connection. Notes can be created or explicitly saved in the workspace.")
         if(info!=null)label(info)
         label("Sign in directly with your MEGA account. No application key is required.")
         label("Email",13f)
@@ -174,7 +174,7 @@ class MegaConnectionActivity : Activity() {
         val path=client.getNodePath(node)?:node.name?:"Cloud drive"
         val wholeDrive=node.handle==client.rootNode?.handle
         AlertDialog.Builder(this).setTitle("Use this folder as your vault?")
-            .setMessage((if(wholeDrive)"This is the entire cloud drive. Choose a smaller folder if your notes are stored inside one.\n\n" else "")+path+"\nRead-only preview; no MEGA files will change.")
+            .setMessage((if(wholeDrive)"This is the entire cloud drive. Choose a smaller folder if your notes are stored inside one.\n\n" else "")+path+"\nSelecting a vault does not change your MEGA files.")
             .setPositiveButton("Use folder"){_,_->
                 try{saved=MegaRuntime.select(this,node.handle);selectedRoot=node.handle;browse(node.handle)}
                 catch (_:Exception){label("Could not save the vault selection. Try again.")}

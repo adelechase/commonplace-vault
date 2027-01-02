@@ -1,0 +1,132 @@
+package com.adelechase.commonplace
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import nz.mega.sdk.*
+import java.io.File
+import java.util.concurrent.Executors
+
+/** Explicit user-initiated, single-file writes. No delete/rename or public sharing. */
+internal object MegaNoteWriter {
+    data class Request(val account:String,val root:Long,val parent:Long,val name:String,
+                       val original:RemoteVaultCatalog.Entry?,val bytes:ByteArray)
+    data class Result(val saved:Boolean,val message:String)
+    private val io=Executors.newSingleThreadExecutor()
+    private val main=Handler(Looper.getMainLooper())
+    private var busy=false
+    fun busy()=busy
+
+    private fun scopedFolder(a:MegaApiAndroid,r:Request):MegaNode? {
+        if(!a.myEmail.equals(r.account,ignoreCase=true)||a.isLoggedIn()<=0)return null
+        val folder=a.getNodeByHandle(r.parent)?:return null
+        if(!folder.isFolder)return null
+        var p:MegaNode?=folder
+        val seen=HashSet<Long>()
+        while(p!=null&&seen.add(p.handle)&&seen.size<=64){
+            if(p.handle==r.root)return folder
+            if(!p.isFolder||!NoteWritePolicy.allowedFolderSegment(p.name?:""))return null
+            p=a.getParentNode(p)
+        }
+        return null
+    }
+    private fun matches(n:MegaNode,e:RemoteVaultCatalog.Entry)=n.isFile&&NoteWritePolicy.revisionMatches(
+        e,n.handle,n.parentHandle,n.name?:"",n.size,n.modificationTime,n.fingerprint?:"")
+    private fun check(a:MegaApiAndroid,r:Request):Pair<MegaNode?,String?> {
+        val folder=scopedFolder(a,r)?:return null to "This folder is no longer available inside the selected vault."
+        val candidates=a.getChildren(folder).filter{NoteWritePolicy.sameName(it.name?:"",r.name)}
+        if(r.original==null){
+            if(candidates.isNotEmpty())return null to "A file with that title already exists. Choose another title."
+        }else{
+            if(candidates.size!=1||!matches(candidates.single(),r.original))
+                return null to "This note changed or moved in MEGA. Your edit is still here. Save a copy or reopen the latest note."
+        }
+        return folder to null
+    }
+
+    private fun requestListener(done:(MegaRequest,MegaError)->Unit)=object:MegaRequestListenerInterface{
+        override fun onRequestStart(a:MegaApiJava,r:MegaRequest){}
+        override fun onRequestUpdate(a:MegaApiJava,r:MegaRequest){}
+        override fun onRequestTemporaryError(a:MegaApiJava,r:MegaRequest,e:MegaError){}
+        override fun onRequestFinish(a:MegaApiJava,r:MegaRequest,e:MegaError){done(r,e)}
+    }
+
+    fun save(context:Context,a:MegaApiAndroid,r:Request,done:(Result)->Unit){
+        if(busy){r.bytes.fill(0);done(Result(false,"Another save is running."));return}
+        busy=true
+        val cache=context.applicationContext.cacheDir
+        fun finished(file:File?,result:Result){
+            r.bytes.fill(0)
+            io.execute{file?.delete();main.post{busy=false;done(result)}}
+        }
+        if(r.bytes.size>NoteWritePolicy.MAX_BYTES||!MegaRuntime.matches(a,r.root)){
+            finished(null,Result(false,"The selected vault changed. Nothing was uploaded."));return
+        }
+        // Fetch/reconcile current nodes before evaluating a destination. A final
+        // check is repeated just before startUpload; the server has no atomic
+        // compare-and-swap API, so require MEGA version history for replacements.
+        try{a.fetchNodes(requestListener{_,error->
+            if(error.errorCode!=MegaError.API_OK||!MegaRuntime.matches(a,r.root)){
+                finished(null,Result(false,"Could not refresh MEGA. Your draft is unchanged."));return@requestListener
+            }
+            fun proceed(){
+                io.execute{
+                    var file:File?=null
+                    try{
+                        val first=check(a,r)
+                        if(first.second!=null){finished(null,Result(false,first.second!!));return@execute}
+                        file=File.createTempFile("cp-note-write-",".tmp",cache)
+                        file.writeBytes(r.bytes)
+                        val fingerprint=a.getFingerprint(file.absolutePath)
+                        if(fingerprint.isNullOrEmpty()){finished(file,Result(false,"Could not fingerprint the draft."));return@execute}
+                        val staged=file
+                        val latest=check(a,r)
+                        if(latest.second!=null){finished(staged,Result(false,latest.second!!));return@execute}
+                        main.post{
+                            if(!MegaRuntime.matches(a,r.root)){
+                                finished(staged,Result(false,"The vault changed. Nothing was uploaded."));return@post
+                            }
+                            try{
+                                val token=MegaCancelToken.createInstance()
+                                // The listener keeps the token alive for the full transfer.
+                                val listener=object:MegaTransferListenerInterface{
+                                    private val retained=token
+                                    override fun onTransferStart(a:MegaApiJava,t:MegaTransfer){}
+                                    override fun onTransferUpdate(a:MegaApiJava,t:MegaTransfer){}
+                                    override fun onTransferTemporaryError(a:MegaApiJava,t:MegaTransfer,e:MegaError){}
+                                    override fun onTransferData(a:MegaApiJava,t:MegaTransfer,b:ByteArray)=true
+                                    override fun onFolderTransferUpdate(a:MegaApiJava,t:MegaTransfer,stage:Int,folders:Long,created:Long,files:Long,current:String?,leaf:String?){}
+                                    override fun onTransferFinish(api:MegaApiJava,t:MegaTransfer,e:MegaError){
+                                        val handle=t.nodeHandle
+                                        io.execute{
+                                            val result=try{
+                                                if(e.errorCode!=MegaError.API_OK)Result(false,"MEGA returned code ${e.errorCode}. Refresh before retrying; the draft remains open.")
+                                                else{
+                                                    val n=a.getNodeByHandle(handle)
+                                                    val parent=scopedFolder(a,r)
+                                                    val current=parent?.let{a.getChildren(it).filter{x->NoteWritePolicy.sameName(x.name?:"",r.name)}}.orEmpty()
+                                                    val verified=n!=null&&n.isFile&&n.parentHandle==r.parent&&n.name==r.name&&n.fingerprint==fingerprint&&current.size==1&&current[0].handle==handle
+                                                    val historyOk=r.original==null||(n!=null&&a.getVersions(n).any{x->x.handle==r.original.id&&x.fingerprint==r.original.fingerprint})
+                                                    if(verified&&historyOk)Result(true,"Saved to MEGA.")
+                                                    else Result(false,"MEGA reported a save, but verification was inconclusive. Refresh and check the note before retrying. The draft is still here.")
+                                                }
+                                            }catch(_:Throwable){Result(false,"Save verification failed. Refresh MEGA and check before retrying.")}
+                                            finished(staged,result)
+                                        }
+                                    }
+                                }
+                                a.startUpload(staged.absolutePath,latest.first!!,r.name,-1L,null,false,false,token,listener)
+                            }catch(_:Throwable){finished(staged,Result(false,"Upload could not start. Your draft is still open."))}
+                        }
+                    }catch(_:Throwable){finished(file,Result(false,"Could not prepare the draft. Nothing was uploaded."))}
+                }
+            }
+            if(r.original==null)proceed()
+            else try{a.getFileVersionsOption(requestListener{req,err->
+                val enabled=(err.errorCode==MegaError.API_OK&&!req.flag)||err.errorCode==MegaError.API_ENOENT
+                if(!enabled)finished(null,Result(false,"MEGA version history could not be confirmed. Save a copy to keep the original safe."))
+                else proceed()
+            })}catch(_:Throwable){finished(null,Result(false,"Could not check version history. Your draft is still here."))}
+        })}catch(_:Throwable){finished(null,Result(false,"MEGA connection unavailable. Your draft is still open."))}
+    }
+}

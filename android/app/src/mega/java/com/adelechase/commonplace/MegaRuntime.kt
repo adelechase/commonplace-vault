@@ -10,7 +10,7 @@ import nz.mega.sdk.MegaRequestListenerInterface
 import java.io.File
 
 /**
- * One read-only SDK connection for the application process. MegaApiAndroid posts
+ * One SDK connection for the application process. MegaApiAndroid posts
  * callbacks to the main looper. Activity recreation only attaches/detaches UI
  * observers; it never logs the SDK out or starts a concurrent login.
  */
@@ -26,6 +26,10 @@ internal object MegaRuntime {
     private val observers=LinkedHashSet<(State)->Unit>()
     private var serial=0
     private var cacheDir:File?=null
+    fun matches(api:MegaApiAndroid,root:Long):Boolean {
+        val ready=state as? State.Ready?:return false
+        return ready.client===api&&ready.saved.vault==root
+    }
     fun observe(observer:(State)->Unit){observers.add(observer)}
     fun unobserve(observer:(State)->Unit){observers.remove(observer)}
     private fun publish(next:State) {
@@ -40,6 +44,7 @@ internal object MegaRuntime {
         check(directory.isDirectory||directory.mkdirs())
         check(directory.isDirectory&&directory.canWrite())
         // A new process has no active transfers; clean abandoned note previews.
+        context.cacheDir.listFiles()?.filter{it.name.startsWith("cp-note-write-")&&it.name.endsWith(".tmp")}?.forEach{it.delete()}
         File(context.cacheDir,"mega-note-preview").listFiles()?.filter{it.name.endsWith(".tmp")}?.forEach{it.delete()}
         MegaApiJava.setLogLevel(MegaApiJava.LOG_LEVEL_FATAL)
         return MegaApiAndroid(null,"CommonplaceAndroid/0.4.0",directory.absolutePath).also{
@@ -64,7 +69,7 @@ internal object MegaRuntime {
         else publish(State.SignIn())
     }
     fun connect(context:Context,previous:MegaSessionStore.State?,email:String?,password:String?,otp:String?) {
-        if(state is State.Working)return
+        if(state is State.Working||MegaNoteWriter.busy())return
         val app=context.applicationContext
         val id=++serial
         publish(State.Working("Connecting to MEGA","Establishing a private connection…"))
@@ -114,11 +119,13 @@ internal object MegaRuntime {
         })
     }
     fun refresh(context:Context) {
+        if(MegaNoteWriter.busy())return
         val current=state as? State.Ready?:return
         val id=++serial
         loadNodes(context.applicationContext,current.client,current.saved,id)
     }
     fun select(context:Context,vault:Long?):MegaSessionStore.State {
+        check(!MegaNoteWriter.busy())
         val current=state as? State.Ready?:error("No ready connection")
         if(current.saved.vault!=vault)VaultSearchIndex.clear(context.applicationContext)
         val updated=current.saved.copy(vault=vault)
@@ -127,7 +134,7 @@ internal object MegaRuntime {
         return updated
     }
     fun forget(context:Context) {
-        if(state is State.Working)return
+        if(state is State.Working||MegaNoteWriter.busy())return
         val app=context.applicationContext
         val id=++serial
         publish(State.Working("Disconnecting MEGA","Removing only this app’s local connection…"))

@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Main workspace for the MEGA build. Catalog only metadata beneath the chosen
- * folder, show live records by handle, never save a draft or mutate remote files.
+ * folder, show live records by handle, and require explicit user actions for note saves.
  */
 class MegaWorkspaceActivity : Activity(){
     private val ink=Color.rgb(241,241,236)
@@ -44,6 +44,9 @@ class MegaWorkspaceActivity : Activity(){
     private var query=""
     private var page=0
     private var showingNote=false
+    private var editorOpen=false
+    private var editorDirty:()->Boolean={false}
+    private var editorSaving=false
     private var api:MegaApiAndroid?=null
     private var rootHandle:Long?=null
     private var catalog:RemoteVaultCatalog?=null
@@ -85,7 +88,7 @@ class MegaWorkspaceActivity : Activity(){
         catch(_:Exception){status="Could not read the saved connection. Open MEGA settings to reconnect.";render()}
     }
     override fun onStop(){
-        foreground=false;MegaRuntime.unobserve(observer);readRequest++;cancelSearch();if(showingNote)body.removeAllViews();closePreview();showingNote=false
+        foreground=false;MegaRuntime.unobserve(observer);readRequest++;cancelSearch();if(!editorOpen){if(showingNote)body.removeAllViews();closePreview();showingNote=false}
         super.onStop()
     }
     override fun onDestroy(){
@@ -102,7 +105,7 @@ class MegaWorkspaceActivity : Activity(){
                 val target=state.saved.vault
                 if(target==null){clearCatalog();status="Choose the folder that contains your Commonplace vault.";render();return}
                 if(api!==state.client||rootHandle!=target){clearCatalog();api=state.client;rootHandle=target}
-                status="MEGA vault · Read-only"
+                status="MEGA vault · Connected"
                 if(catalog==null&&!loading)scan() else render()
             }
         }
@@ -180,7 +183,18 @@ class MegaWorkspaceActivity : Activity(){
         previewBitmap=null
         pdfFile?.delete();pdfFile=null
     }
-    private fun leaveReader(){showingNote=false;readRequest++;closePreview();render()}
+    private fun leaveReader(){
+        if(editorSaving)return
+        if(editorOpen&&editorDirty()){
+            android.app.AlertDialog.Builder(this).setTitle("Discard unsaved edits?")
+                .setMessage("Your existing MEGA note will not be changed.")
+                .setNegativeButton("Keep editing",null).setPositiveButton("Discard"){_,_->closeEditor()}.show()
+            return
+        }
+        closeEditor()
+    }
+    private fun closeEditor(){editorOpen=false;editorDirty={false};showingNote=false;readRequest++;closePreview();render()}
+
     private fun cancelSearch(clear:Boolean=false){
         searchRun++;searching=false
         if(clear){contentHits.clear();searchedQuery="";searchProgress=0;searchTotal=0;searchSkipped=0}
@@ -275,11 +289,12 @@ class MegaWorkspaceActivity : Activity(){
         label(body,"${c.notes().size} notes · ${c.folders().size} folders",14f,muted)
         action(body,"MEGA connection / choose vault"){connectSettings()}
         action(body,"Browse Index"){navigate("Index")}
+        action(body,"New note"){openNewNote(c,null)}
         divider(body);label(body,"Recent notes",18f,ink,true)
         val recent=c.notes().filter{RemoteVaultCatalog.dashboardCandidate(it)&&props[it.id]?.restricted!=true}.take(12)
         if(recent.isEmpty())label(body,"No recent notes in this vault.",15f,muted)
         recent.forEach{noteRow(body,it)}
-        label(body,"Read-only preview. Note content is retrieved only when opened or for bounded dashboard properties.",13f,muted)
+        label(body,"Notes open directly from MEGA. Save explicitly to write changes.",13f,muted)
     }
     private fun index(c:RemoteVaultCatalog){
         label(body,"Vault folders",18f,ink,true)
@@ -294,11 +309,13 @@ class MegaWorkspaceActivity : Activity(){
     private fun library(c:RemoteVaultCatalog){
         label(body,"Notes and file names",18f,ink,true)
         if(folder==null){action(body,"Browse folders"){navigate("Index")}
+            action(body,"New note"){openNewNote(c,null)}
             notePage(body,c.notes(),"No Markdown or text notes found.")
         }else{
             val id=folder!!
             val node=c.entries.find{it.id==id&&it.folder&&!it.archive}
             label(body,node?.path?:"Vault root",16f,gold,true)
+            if(writableFolders(c).any{it.first==id})action(body,"New note"){openNewNote(c,id)}
             action(body,"All notes"){folder=null;page=0;render()}
             if(node!=null)action(body,"↑ Parent folder"){folder=node.parent;page=0;render()}
             val children=c.children(id,false)
@@ -587,15 +604,18 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun openNote(e:RemoteVaultCatalog.Entry){
         cancelSearch();closePreview();val request=++readRequest;showingNote=true
-        layout(title(e),true);label(body,"Reading from MEGA · Read-only",13f,muted)
+        layout(title(e),true);label(body,"Reading from MEGA…",13f,muted)
         if(e.size>2L*1024*1024){label(body,"This note exceeds the 2 MB preview limit. Use your existing web app or Obsidian to open it.",15f,muted);return}
-        readBytes(e,2L*1024*1024,false){bytes->
+        readBytes(e,2L*1024*1024,false,true){bytes->
             if(request!=readRequest||!showingNote||!foreground){bytes?.fill(0);return@readBytes}
             if(bytes==null){label(body,"Could not read this note. Go back and refresh the vault.",15f,muted);return@readBytes}
-            val raw=RemoteVaultCatalog.normalized(bytes.toString(Charsets.UTF_8));bytes.fill(0)
+            val original=try{NoteWritePolicy.decode(bytes)}catch(_:Exception){null}
+            val raw=RemoteVaultCatalog.normalized(original?:bytes.toString(Charsets.UTF_8));bytes.fill(0)
             val p=RemoteVaultCatalog.properties(raw);props[e.id]=p;attempted.add(e.id)
             val noteTitle=if(p.valid&&p.title.isNotBlank())p.title else e.title()
-            layout(noteTitle,true);label(body,e.folderPath()+" · Read-only Markdown",13f,muted)
+            layout(noteTitle,true);label(body,e.folderPath()+" · Markdown",13f,muted)
+            if(original!=null&&NoteWritePolicy.editable(e)&&p.valid&&!p.restricted&&e.fingerprint.isNotEmpty())
+                action(body,"Edit note"){openEditor(e,e.parent,e.title(),original)}
             var text=if(p.bodyOffset>0)raw.substring(p.bodyOffset) else raw
             if(text.trimStart().lineSequence().firstOrNull()=="# $noteTitle")text=text.trimStart().substringAfter('\n',"").trimStart()
             label(body,text.ifEmpty{"(Empty note)"},16f).setTextIsSelectable(true)
@@ -604,6 +624,88 @@ class MegaWorkspaceActivity : Activity(){
                 divider(body);label(body,"Attachments",18f,ink,true)
                 links.forEach{mediaRow(body,it)}
             }
+        }
+    }
+    private fun writableFolders(c:RemoteVaultCatalog):List<Pair<Long,String>>{
+        return listOf(c.root to "Vault root")+c.folders().filter{e->
+            e.path.split("/").all{NoteWritePolicy.allowedFolderSegment(it)}
+        }.map{it.id to it.path}
+    }
+    private fun openNewNote(c:RemoteVaultCatalog,parent:Long?){
+        val choices=writableFolders(c)
+        val selected=parent?:choices.firstOrNull{RemoteVaultCatalog.segment(it.second)=="inbox"}?.first?:c.root
+        openEditor(null,selected,"","")
+    }
+    private fun openEditor(original:RemoteVaultCatalog.Entry?,parent:Long,title:String,markdown:String){
+        val c=catalog?:return
+        if(editorSaving||MegaNoteWriter.busy())return
+        cancelSearch();closePreview();readRequest++
+        showingNote=true;editorOpen=true
+        layout(if(original==null)"New note" else "Edit note",true)
+        val root= rootHandle?:run{closeEditor();return}
+        val a=api?:run{closeEditor();return}
+        val account=a.myEmail?:run{closeEditor();return}
+        val choices=writableFolders(c)
+        val titleInput=EditText(this).apply{
+            setSingleLine(true);setTextColor(ink);setHintTextColor(muted);hint="Title";setText(title)
+            minHeight=dp(48);isSaveEnabled=false
+            imeOptions=android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        val select=Spinner(this).apply{
+            adapter=ArrayAdapter(this@MegaWorkspaceActivity,android.R.layout.simple_spinner_dropdown_item,choices.map{it.second})
+            setSelection(choices.indexOfFirst{it.first==parent}.coerceAtLeast(0))
+            contentDescription="Destination folder";isEnabled=original==null
+        }
+        if(original==null){
+            label(body,"Title",13f,muted);body.addView(titleInput)
+            label(body,"Save in",13f,muted);body.addView(select)
+        }else label(body,original.name+" · "+original.folderPath(),13f,muted)
+        label(body,"Note · Markdown",13f,muted)
+        val input=EditText(this).apply{
+            setTextColor(ink);setHintTextColor(muted);hint="Write your note…"
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            gravity=Gravity.TOP or Gravity.START;minHeight=dp(240);setText(markdown);isSaveEnabled=false
+            importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+            imeOptions=android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        }
+        body.addView(input,LinearLayout.LayoutParams(-1,-2))
+        val notice=label(body,if(original==null)"A new Markdown file will be created in MEGA." else "Save checks that your original version is still current. MEGA version history must be enabled.",13f,muted)
+        editorDirty={if(original==null)input.text.isNotEmpty()||titleInput.text.isNotEmpty() else input.text.toString()!=markdown}
+        val save=MegaControls.button(this,"Save to MEGA",true){}
+        val copy=MegaControls.button(this,"Save as a new copy",false){}
+        body.addView(save,LinearLayout.LayoutParams(-1,-2))
+        if(original!=null)body.addView(copy,LinearLayout.LayoutParams(-1,-2))
+        fun enabled(value:Boolean){
+            editorSaving=!value;save.isEnabled=value;copy.isEnabled=value;input.isEnabled=value
+            titleInput.isEnabled=value;select.isEnabled=value&&original==null
+        }
+        save.setOnClickListener{
+            if(editorSaving)return@setOnClickListener
+            val text=input.text.toString()
+            if(original!=null&&text==markdown){closeEditor();return@setOnClickListener}
+            val fileName=try{if(original==null)NoteWritePolicy.newTitle(titleInput.text.toString())+".md" else original.name}
+                catch(e:IllegalArgumentException){titleInput.error=e.message;return@setOnClickListener}
+            val destination=if(original==null)choices.getOrNull(select.selectedItemPosition)?.first?:parent else original.parent
+            val bytes=try{NoteWritePolicy.checkedBytes(text)}catch(e:IllegalArgumentException){notice.text=e.message;return@setOnClickListener}
+            enabled(false);notice.text="Checking MEGA and saving…"
+            getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
+            MegaNoteWriter.save(applicationContext,a,MegaNoteWriter.Request(account,root,destination,fileName,original,bytes)) callback@{result->
+                if(isDestroyed||isFinishing)return@callback
+                enabled(true);notice.text=result.message
+                if(result.saved){
+                    Toast.makeText(this,"Saved to MEGA",Toast.LENGTH_SHORT).show()
+                    editorOpen=false;editorDirty={false};showingNote=false;readRequest++
+                    // SDK already has the new note metadata. Rebuild the in-memory
+                    // catalog without clearing the persistent word index.
+                    generation++;catalog=null;loading=false;catalogError=null
+                    props.clear();attempted.clear();propertiesRunning=false;page=0
+                    if(foreground)scan()
+                }
+            }
+        }
+        copy.setOnClickListener{
+            if(!editorSaving)openEditor(null,parent,title+" (copy)",input.text.toString())
         }
     }
     private fun openMedia(e:RemoteVaultCatalog.Entry){
