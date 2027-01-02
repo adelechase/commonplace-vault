@@ -67,3 +67,6 @@ The CI workflow checks the pinned verified MEGA SDK artifact and official Kotlin
 ## 0.4.7 Bee scope correction
 - Remove the native accepted-todo import and remote todo completion API entirely. Retain encrypted owner-authorized Bee connection in its own section below Today’s notes for future read-only conversation and fact imports. Existing Bee task notes and their metadata are preserved; historical linked status is read-only, with existing local date editing retained. The ordinary Commonplace task checklist, dates and drag ordering are unchanged. No production web importer or vault data is changed by this release.
 - Next: native daily conversation/fact archive with interruption-safe catch-up, followed by a reviewed morning task proposal list based on the previous day’s imported records; no Bee to-do endpoint, no automatic task acceptance, no unapproved transmission to AI.
+
+### Pending UI refinement (not released)
+- Today ends after the task checklist and collapsed Completed list. Remove the old Bee notice, Today's notes, Bee connection section and raw note-property count. Retain task discovery if further candidates need scanning. Bee connection is available from Studio, alongside the existing MEGA connection, without altering credentials or imported data. No APK or version change for this refinement until the next requested release.

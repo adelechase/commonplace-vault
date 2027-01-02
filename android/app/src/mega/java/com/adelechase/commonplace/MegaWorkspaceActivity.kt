@@ -386,6 +386,9 @@ class MegaWorkspaceActivity : Activity(){
         label(body,"Your commonplace book",23f,ink,true)
         label(body,"${c.notes().size} notes · ${c.folders().size} folders",14f,muted)
         action(body,"MEGA connection / choose vault"){connectSettings()}
+        body.addView(button("Bee connection"){showBeeConnection()}.apply{
+            isEnabled=beeReady&&!beeWorking&&!taskBusy
+        },LinearLayout.LayoutParams(-1,-2))
         action(body,"Browse Index"){navigate("Index")}
         action(body,"New note"){openNewNote(c,null)}
         divider(body);label(body,"Recent notes",18f,ink,true)
@@ -602,9 +605,19 @@ class MegaWorkspaceActivity : Activity(){
                 if(isDestroyed||scope!=beeScope)return@runOnUiThread
                 beeState=result.getOrNull();beeReady=true
                 beeInfo=if(result.isFailure)"Stored Bee connection could not be read. Reconnect." else ""
-                if(view=="Today")render()
+                if(view=="Studio")render()
             }
         }
+    }
+    private fun showBeeConnection(){
+        val scope=beeScope?:return;val a=api?:return;val root=rootHandle?:return
+        if(!beeReady||beeWorking||taskBusy||!beeActive(scope,a,root))return
+        if(beeState==null){connectBee();return}
+        android.app.AlertDialog.Builder(this).setTitle("Bee connection")
+            .setMessage(beeInfo.ifBlank{"Connected for conversation and fact imports."})
+            .setNegativeButton("Close",null)
+            .setPositiveButton("Disconnect"){_,_->if(beeActive(scope,a,root))forgetBee()}
+            .show()
     }
     private fun beeFolder(c:RemoteVaultCatalog):RemoteVaultCatalog.Entry?{
         val roots=c.children(c.root,false).filter{it.folder&&RemoteVaultCatalog.segment(it.name)=="tasks"}
@@ -662,7 +675,7 @@ class MegaWorkspaceActivity : Activity(){
                 beeWorking=true;render()
                 worker.execute{
                     val ok=runCatching{BeeCredentialStore(applicationContext,scope).forget()}.isSuccess
-                    runOnUiThread{if(!isDestroyed&&scope==beeScope){beeWorking=false;if(ok){beeState=null;beeInfo="Bee disconnected."};render()}}
+                    runOnUiThread{if(!isDestroyed&&scope==beeScope){beeWorking=false;if(ok){beeState=null;beeInfo="Bee disconnected."}else beeInfo="Could not remove the local Bee connection. Try again.";render()}}
                 }
             }.show()
     }
@@ -847,12 +860,14 @@ class MegaWorkspaceActivity : Activity(){
         }
     }
     private fun today(c:RemoteVaultCatalog){
-        val day=LocalDate.now().toString()
         label(body,LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),23f,ink,true)
         val header=row();label(header,"Tasks",18f,ink,true).layoutParams=LinearLayout.LayoutParams(0,-2,1f)
         header.addView(MegaControls.button(this,"+ Task",true){showTaskForm()}.apply{isEnabled=!taskBusy&&!MegaNoteWriter.busy()},LinearLayout.LayoutParams(-2,dp(48)))
         body.addView(header)
         if(taskBusy)label(body,"Working on tasks…",13f,muted)
+        // Keep a way to scan remaining notes for tasks without a diagnostic footer.
+        if(!propertiesRunning&&candidates(c).any{it.id !in attempted})
+            action(body,"Find more tasks"){loadProperties()}
         val taskNotes=candidates(c).filter{e->val p=props[e.id];p!=null&&p.valid&&!p.restricted&&p.type=="task"}
         val ranks=taskOrder.withIndex().associate{it.value to it.index}
         fun done(e:RemoteVaultCatalog.Entry):Boolean{
@@ -870,20 +885,6 @@ class MegaWorkspaceActivity : Activity(){
             action(body,(if(taskCompletedExpanded)"▾ " else "▸ ")+"Completed (${completed.size})"){taskCompletedExpanded=!taskCompletedExpanded;render()}
             if(taskCompletedExpanded)completed.take(100).forEach{e->taskRow(e,props[e.id]!!,emptyList(),true)}
         }
-        if(taskNotes.any{props[it.id]?.source.equals("bee",true)})label(body,"Previously imported Bee tasks are preserved. Task status is no longer synchronized with Bee.",12f,muted)
-        divider(body);label(body,"Today's notes",18f,ink,true)
-        val daily=candidates(c).filter{e->val p=props[e.id];p?.restricted!=true&&!taskNotes.contains(e)&&(e.day()==day||p?.today(day)==true)}
-        if(daily.isEmpty())label(body,"No notes identified for today.",14f,muted)
-        daily.take(60).forEach{noteRow(body,it)}
-        divider(body);label(body,"Bee",18f,ink,true)
-        if(beeReady){
-            label(body,if(beeState!=null)"Connected for future conversation and fact imports." else "Connect your Bee account for future conversation and fact imports.",13f,muted)
-            body.addView(button(if(beeState!=null)"Disconnect Bee" else "Connect Bee"){
-                if(beeState!=null)forgetBee() else connectBee()
-            }.apply{isEnabled=!beeWorking&&!taskBusy})
-            if(beeInfo.isNotEmpty())label(body,beeInfo,13f,muted)
-        }else label(body,"Checking connection…",13f,muted)
-        propertyStatus(c)
     }
     private fun journal(c:RemoteVaultCatalog){
         label(body,"Memories and journal entries",18f,ink,true)
