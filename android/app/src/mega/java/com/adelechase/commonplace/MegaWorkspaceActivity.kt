@@ -311,7 +311,7 @@ class MegaWorkspaceActivity : Activity(){
         "Today"->R.drawable.nav_today;"Journal"->R.drawable.nav_journal;"Library"->R.drawable.nav_library
         "Media"->R.drawable.nav_media;"Search"->R.drawable.nav_search;else->R.drawable.nav_studio
     }
-    private fun layout(title:String,back:Boolean=false,backAction:(()->Unit)?=null){
+    private fun layout(title:String,back:Boolean=false,settingsTabs:Boolean=false,backAction:(()->Unit)?=null){
         val isToday=!back&&title=="Today"
         val restoreY=if(isToday&&currentLayoutToday)currentScroll?.scrollY?:0 else 0
         currentLayoutToday=isToday
@@ -326,6 +326,7 @@ class MegaWorkspaceActivity : Activity(){
             head.addView(MegaControls.icon(this,R.drawable.action_settings,"Settings"){openAppSettings()},LinearLayout.LayoutParams(dp(48),dp(48)))
         }
         root.addView(head);divider(root)
+        if(settingsTabs)settingsNavigation(root)
         body=col().apply{setPadding(dp(16),dp(8),dp(16),dp(20))}
         val scroll=ScrollView(this).apply{isFillViewport=true;addView(body)}
         currentScroll=scroll
@@ -389,16 +390,44 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun openAppSettings(){
         if(settingsOpen||showingNote||taskBusy||taskDragging||MegaNoteWriter.busy())return
-        clearTaskPresentation();cancelSearch();settingsOpen=true;render()
+        clearTaskPresentation();cancelSearch();importLibraryOpen=false;importQuery="";settingsOpen=true;render()
     }
     private fun closeAppSettings(){
         if(beeWorking)return
-        importLibraryOpen=false;cancelSearch();settingsOpen=false;render();maybeLoadProperties()
+        importLibraryOpen=false;importQuery="";cancelSearch();settingsOpen=false;render();maybeLoadProperties()
+    }
+    private fun settingsNavigation(parent:LinearLayout){
+        val navigation=row()
+        listOf("Connections","Imported records").forEachIndexed{index,name->
+            val selected=(index==1)==importLibraryOpen
+            val tab=col()
+            tab.addView(Button(this,null,android.R.attr.borderlessButtonStyle).apply{
+                text=name;setAllCaps(false);textSize=14f
+                setTextColor(if(selected)gold else muted);isSelected=selected
+                setTypeface(Typeface.DEFAULT,if(selected)Typeface.BOLD else Typeface.NORMAL)
+                minHeight=dp(48);minimumHeight=dp(48)
+                isEnabled=!beeWorking&&!taskBusy
+                setOnClickListener{if(!selected){if(index==1)openImportLibrary() else closeImportLibrary()}}
+            },LinearLayout.LayoutParams(-1,dp(48)))
+            tab.addView(View(this).apply{
+                setBackgroundColor(if(selected)gold else Color.TRANSPARENT)
+                importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },LinearLayout.LayoutParams(-1,dp(3)))
+            navigation.addView(tab,LinearLayout.LayoutParams(0,-2,1f))
+        }
+        parent.addView(navigation,LinearLayout.LayoutParams(-1,-2));divider(parent)
     }
     private fun renderAppSettings(){
-        layout("Settings",true){closeAppSettings()}
+        layout("Settings",true,settingsTabs=true){closeAppSettings()}
         label(body,"MEGA",18f,ink,true)
-        label(body,status,14f,muted)
+        val megaConnected=api!=null&&rootHandle!=null&&!busyConnection
+        val megaDetail=when{
+            busyConnection->"Connecting…"
+            megaConnected->"Connected"
+            else->"Not connected"
+        }
+        label(body,"MEGA vault · $megaDetail",14f,muted)
+        if(!megaConnected&&status.isNotBlank())label(body,status,13f,muted)
         body.addView(button("Manage MEGA connection"){connectSettings()}.apply{
             isEnabled=!beeWorking&&!taskBusy&&!MegaNoteWriter.busy()
         },LinearLayout.LayoutParams(-1,-2))
@@ -408,33 +437,33 @@ class MegaWorkspaceActivity : Activity(){
         val current=a!=null&&r!=null&&scope!=null&&beeActive(scope,a,r)
         val available=current&&beeReady&&!beeWorking
         val detail=when{
-            !current->"Connect to a MEGA vault first."
-            beeWorking->"Working on Bee connection…"
-            !beeReady->"Checking Bee connection…"
-            beeState!=null->beeInfo.ifBlank{"Connected for future conversation and fact imports."}
-            else->beeInfo.ifBlank{"Not connected."}
+            !current->"Not connected"
+            beeWorking->"Connecting…"
+            !beeReady->"Checking connection…"
+            beeState!=null->"Connected"
+            else->"Not connected"
         }
-        label(body,detail,14f,muted)
+        label(body,"Bee vault · $detail",14f,muted)
+        if(!current)label(body,"Connect to a MEGA vault first.",13f,muted)
+        else if(beeInfo.isNotBlank())label(body,beeInfo,13f,muted)
         body.addView(button("Manage Bee connection"){showBeeConnection()}.apply{
             isEnabled=available&&!taskBusy
         },LinearLayout.LayoutParams(-1,-2))
-        divider(body)
-        label(body,"Library",18f,ink,true)
-        body.addView(button("Import Library"){openImportLibrary()}.apply{isEnabled=catalog!=null&&!taskBusy},LinearLayout.LayoutParams(-1,-2))
-        label(body,"Bee conversations, facts and other archived source records.",13f,muted)
     }
     private fun openImportLibrary(){
-        if(catalog==null||!settingsOpen||taskBusy)return
-        cancelSearch();importLibraryOpen=true;importQuery="";render()
+        if(!settingsOpen||importLibraryOpen||taskBusy||beeWorking)return
+        cancelSearch();importLibraryOpen=true;render()
     }
     private fun closeImportLibrary(){
+        if(beeWorking)return
         cancelSearch();importLibraryOpen=false;render()
     }
     private fun renderImportLibrary(){
         cancelSearch()
-        layout("Import Library",true){closeImportLibrary()}
+        layout("Settings",true,settingsTabs=true){closeImportLibrary()}
         val c=catalog
         if(c==null){label(body,"Connect to your vault to browse imported records.",14f,muted);return}
+        label(body,"Bee conversations, facts and archived source records.",13f,muted)
         search(c,imports=true)
     }
     private fun title(e:RemoteVaultCatalog.Entry):String{
@@ -642,7 +671,7 @@ class MegaWorkspaceActivity : Activity(){
         start.setOnClickListener{build()}
         stop.setOnClickListener{buildTicket++;searching=false;localQuery()}
         clear.setOnClickListener{
-            android.app.AlertDialog.Builder(this).setTitle(if(imports)"Clear Import Library search index?" else "Clear regular search index?")
+            android.app.AlertDialog.Builder(this).setTitle(if(imports)"Clear imported records search index?" else "Clear regular search index?")
                 .setMessage("This only removes this library’s index on your phone. The other index and MEGA files are unchanged.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->
                     preparing=true;session=null;queryTicket++;hits.clear();indexed.clear();skipped.clear();unavailable.clear();draw()
@@ -741,7 +770,7 @@ class MegaWorkspaceActivity : Activity(){
                     runOnUiThread{
                         if(!beeActive(scope,a,root))return@runOnUiThread
                         beeWorking=false
-                        if(result.isSuccess){beeState=result.getOrNull();token.text.clear();beeInfo="Bee connected. Conversation and fact imports are the next feature.";dialog.dismiss();render()}
+                        if(result.isSuccess){beeState=result.getOrNull();token.text.clear();beeInfo="";dialog.dismiss();render()}
                         else{note.text="Could not verify or protect the Bee connection. Check your developer token.";confirm.isEnabled=true;token.isEnabled=true;dialog.setCancelable(true);dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=true}
                     }
                 }
@@ -756,7 +785,7 @@ class MegaWorkspaceActivity : Activity(){
                 beeWorking=true;render()
                 worker.execute{
                     val ok=runCatching{BeeCredentialStore(applicationContext,scope).forget()}.isSuccess
-                    runOnUiThread{if(!isDestroyed&&scope==beeScope){beeWorking=false;if(ok){beeState=null;beeInfo="Bee disconnected."}else beeInfo="Could not remove the local Bee connection. Try again.";render()}}
+                    runOnUiThread{if(!isDestroyed&&scope==beeScope){beeWorking=false;if(ok){beeState=null;beeInfo=""}else beeInfo="Could not remove the local Bee connection. Try again.";render()}}
                 }
             }.show()
     }
