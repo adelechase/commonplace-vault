@@ -462,7 +462,7 @@ class MegaWorkspaceActivity : Activity(){
             }
             body.addView(automatic,LinearLayout.LayoutParams(-1,-2))
             label(body,if(enabled)BeeArchiveScheduler.status(this,scope) else
-                "Direct phone-to-MEGA sync. Enable after stopping the old web importer to avoid concurrent imports.",13f,muted)
+                "Direct phone-to-MEGA sync is paused. Enable to resume daily imports.",13f,muted)
             if(enabled)body.addView(button("Run import now"){
                 val ok=BeeArchiveScheduler.runNow(this,scope)
                 Toast.makeText(this,if(ok)"Import queued for a connected network." else "Could not queue the import.",Toast.LENGTH_SHORT).show()
@@ -802,7 +802,7 @@ class MegaWorkspaceActivity : Activity(){
                     runOnUiThread{
                         if(!beeActive(scope,a,root))return@runOnUiThread
                         beeWorking=false
-                        if(result.isSuccess){beeState=result.getOrNull();token.text.clear();beeInfo="";dialog.dismiss();render()}
+                        if(result.isSuccess){beeState=result.getOrNull();BeeArchiveScheduler.ensure(this,scope);token.text.clear();beeInfo="";dialog.dismiss();render()}
                         else{note.text="Could not verify or protect the Bee connection. Check your developer token.";confirm.isEnabled=true;token.isEnabled=true;dialog.setCancelable(true);dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=true}
                     }
                 }

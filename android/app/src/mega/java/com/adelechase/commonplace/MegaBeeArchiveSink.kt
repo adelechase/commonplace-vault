@@ -125,7 +125,7 @@ internal class MegaBeeArchiveSink(
             var ticks=0
             while(!latch.await(2,TimeUnit.SECONDS)){
                 if(!active()||++ticks>=30){
-                    cancel.cancel(true)
+                    cancel.cancel()
                     // Cancellation is asynchronous. Keep the lease until the SDK reports completion.
                     latch.await(30,TimeUnit.SECONDS)
                     throw IOException("Import upload interrupted; next run will recheck the record.")

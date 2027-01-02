@@ -12,8 +12,9 @@ import java.time.Instant
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Device-local daily archive scheduler. The first native release is opt-in
- * to prevent two automatic writers during the web-to-native migration. */
+/** Device-local daily archive scheduler. The owner authorized the native
+ * cutover test; enable once for the existing verified connection, respect
+ * any later manual disable. */
 internal object BeeArchiveScheduler {
     @Volatile var foregroundTaskBusy=false
     @Volatile var foregroundWorkspace=false
@@ -32,7 +33,7 @@ internal object BeeArchiveScheduler {
     fun enable(c:Context,scope:String):Boolean{
         require(scope.matches(Regex("[0-9a-f]{64}")))
         enabledScope(c)?.takeIf{it!=scope}?.let{disable(c,it)}
-        if(!prefs(c).edit().putString("enabledScope",scope).commit())return false
+        if(!prefs(c).edit().putString("enabledScope",scope).putBoolean("configured-$scope",true).commit())return false
         if(!schedule(c,DAILY)){disable(c,scope);return false}
         schedule(c,NOW);return true
     }
@@ -42,6 +43,9 @@ internal object BeeArchiveScheduler {
         c.getSystemService(JobScheduler::class.java)?.apply{cancel(DAILY);cancel(NOW)}
     }
     fun ensure(c:Context,scope:String){
+        if(!prefs(c).getBoolean("configured-$scope",false)&&enabledScope(c)==null){
+            enable(c,scope);return
+        }
         if(enabled(c,scope)&&c.getSystemService(JobScheduler::class.java)?.getPendingJob(DAILY)==null)schedule(c,DAILY)
     }
     fun runNow(c:Context,scope:String)=enabled(c,scope)&&schedule(c,NOW)
@@ -51,7 +55,7 @@ internal object BeeArchiveScheduler {
         return try{
             val b=JobInfo.Builder(id,ComponentName(c,BeeArchiveJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
-                .setRequiresBatteryNotLow(true)
+                .setRequiresBatteryNotLow(true).setBackoffCriteria(30_000L,JobInfo.BACKOFF_POLICY_LINEAR)
             if(id==DAILY)b.setPeriodic(60*60*1000L,15*60*1000L)
             else b.setMinimumLatency(1000L)
             scheduler.schedule(b.build())==JobScheduler.RESULT_SUCCESS
