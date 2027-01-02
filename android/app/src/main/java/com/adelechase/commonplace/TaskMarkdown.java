@@ -9,8 +9,7 @@ import org.json.JSONObject;
 final class TaskMarkdown {
     private static final Pattern FRONT=Pattern.compile("^\\uFEFF?---[ \\t]*(?:\\r\\n|\\n)");
     private static final Pattern FIELD=Pattern.compile("^([a-z_]+):[ \\t]*(.*)$");
-    private static final Set<String> EDITABLE=Set.of("status","completed_on","updated","scheduled","due");
-    private static final Set<String> OPEN=Set.of("next","open","planned","active","in_progress","todo","pending");
+    private static final Set<String> EDITABLE=Set.of("status","completed_on","updated","due");
     static String date(String value){
         if(value==null||value.isEmpty())return "";
         if(!value.matches("\\d{4}-\\d{2}-\\d{2}"))throw new IllegalArgumentException("Enter a date as YYYY-MM-DD.");
@@ -26,17 +25,31 @@ final class TaskMarkdown {
         String heading=title.replaceAll("([\\\\#*_\\[\\]`<>])","\\\\$1");
         return "---\ntype: task\nschema_version: 1\ntitle: "+JSONObject.quote(title)+"\ncreated: "+today+"\nupdated: "+today+"\nstatus: next\nscheduled: "+today+"\ndue: "+due+"\ncompleted_on: \nprivacy: personal\n---\n# "+heading+"\n";
     }
+    static boolean taskToggleable(RemoteVaultCatalog.Properties p){
+        return p.valid&&!p.restricted&&"task".equals(p.type)
+            && (p.openTask()||Set.of("done","completed").contains(p.status)||(!p.completed.isEmpty()&&!Set.of("cancelled","canceled","archived").contains(p.status)));
+    }
     static boolean localEditable(RemoteVaultCatalog.Properties p){
-        return p.valid&&!p.restricted&&"task".equals(p.type)&&(p.source.isEmpty()||Set.of("commonplace","local","manual").contains(p.source.toLowerCase(Locale.ROOT)))&&p.sourceId.isEmpty()&&
-            (p.status.isEmpty()||OPEN.contains(p.status)||Set.of("done","completed").contains(p.status));
+        return taskToggleable(p)
+            &&(p.source.isEmpty()||Set.of("commonplace","local","manual").contains(p.source.toLowerCase(Locale.ROOT)))&&p.sourceId.isEmpty();
     }
     static String complete(String raw,boolean completed,String today){
         date(today);
         RemoteVaultCatalog.Properties p=RemoteVaultCatalog.properties(raw);
         if(!localEditable(p))throw new IllegalArgumentException("This task cannot be changed locally.");
+        return update(raw,statusChanges(completed,today));
+    }
+    private static Map<String,String> statusChanges(boolean completed,String today){
         Map<String,String> updates=new LinkedHashMap<>();updates.put("status",completed?"done":"next");
         updates.put("completed_on",completed?today:"");updates.put("updated",today);
-        return update(raw,updates);
+        return updates;
+    }
+    // Called only after Bee confirms the explicit checkbox change. Preserve the
+    // source link so existing status reconciliation continues to recognize the note.
+    static String completeBee(String raw,String id,boolean completed,String today){
+        today=date(today);RemoteVaultCatalog.Properties p=RemoteVaultCatalog.properties(raw);
+        if(!beeOrigin(p,id)||!taskToggleable(p))throw new IllegalArgumentException("The Bee task link does not match.");
+        return update(raw,statusChanges(completed,today));
     }
     static String changeDue(String raw,String due,String today){
         due=date(due);today=date(today);
@@ -44,12 +57,12 @@ final class TaskMarkdown {
         Map<String,String> updates=new LinkedHashMap<>();updates.put("due",due);updates.put("updated",today);
         return update(raw,updates);
     }
-    static boolean beeLinked(RemoteVaultCatalog.Properties p,String id) {
+    static boolean beeOrigin(RemoteVaultCatalog.Properties p,String id) {
         return p.valid&&!p.restricted&&"task".equals(p.type)&&"bee".equals(p.source)&&BeeConnectionClient.validId(id)&&id.equals(p.sourceId);
     }
     static String beeDue(String raw,String id,String due,String today) {
         due=date(due);today=date(today);
-        if(!beeLinked(RemoteVaultCatalog.properties(raw),id))throw new IllegalArgumentException("The Bee task link does not match.");
+        if(!beeOrigin(RemoteVaultCatalog.properties(raw),id))throw new IllegalArgumentException("The Bee task link does not match.");
         Map<String,String> updates=new LinkedHashMap<>();updates.put("due",due);updates.put("updated",today);
         return update(raw,updates);
     }
@@ -75,14 +88,37 @@ final class TaskMarkdown {
                 }
                 if(!found.add(name)||value.startsWith("|")||value.startsWith(">")||value.startsWith("[")||value.startsWith("{")||value.startsWith("&")||value.startsWith("*"))
                     throw new IllegalArgumentException("Ambiguous task properties. Edit the note manually.");
-                // preserve inline comment if present and simple; refuse ambiguous quoting.
-                if(value.startsWith("\"")||value.startsWith("'"))throw new IllegalArgumentException("Quoted task status or date needs manual editing.");
-                int comment=value.indexOf(" #");String suffix=comment>=0?value.substring(comment):"";
+                // Preserve the suffix of a simple scalar, including any inline comment.
+                // Only allow well-formed quoted strings; complex YAML is still refused.
+                String suffix=scalarComment(value);
                 result.append(name).append(": ").append(changes.get(name)).append(suffix).append(full.endsWith("\r\n")?"\r\n":full.endsWith("\n")?"\n":"");
             }else result.append(full);
             pos=end;
         }
         throw new IllegalArgumentException("Task properties are missing a closing delimiter.");
+    }
+    private static String scalarComment(String value){
+        if(value.startsWith("\"")||value.startsWith("'")){
+            char quote=value.charAt(0);int end=-1;
+            for(int i=1;i<value.length();i++){
+                char c=value.charAt(i);
+                if(quote=='"'&&c=='\\'){i++;continue;}
+                if(c==quote){
+                    if(quote=='\''&&i+1<value.length()&&value.charAt(i+1)=='\''){i++;continue;}
+                    end=i;break;
+                }
+            }
+            if(end<0)throw new IllegalArgumentException("Invalid quoted task property.");
+            String tail=value.substring(end+1);
+            if(!tail.trim().isEmpty()&&!tail.trim().startsWith("#"))
+                throw new IllegalArgumentException("Ambiguous quoted task property.");
+            if(tail.trim().startsWith("#")&&(tail.isEmpty()||!Character.isWhitespace(tail.charAt(0))))
+                throw new IllegalArgumentException("Ambiguous quoted task property.");
+            return tail.trim().startsWith("#")?tail:"";
+        }
+        Matcher comment=Pattern.compile("\\s+#.*$").matcher(value);
+        if(comment.find())return value.substring(comment.start());
+        return "";
     }
     private TaskMarkdown(){}
 }

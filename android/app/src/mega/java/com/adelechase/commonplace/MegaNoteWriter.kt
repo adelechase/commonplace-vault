@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object MegaNoteWriter {
     data class Request(val account:String,val root:Long,val parent:Long,val name:String,
                        val original:RemoteVaultCatalog.Entry?,val bytes:ByteArray)
-    data class Result(val saved:Boolean,val message:String)
+    data class Result(val saved:Boolean,val message:String,val savedEntry:RemoteVaultCatalog.Entry?=null)
     private val io=Executors.newSingleThreadExecutor()
     private val main=Handler(Looper.getMainLooper())
     private var busy=false
@@ -114,7 +114,11 @@ internal object MegaNoteWriter {
                                                     // MEGA returns current, then immediate prior version, then older.
                                                     val historyOk=if(r.original==null)history.size==1
                                                         else previous!=null&&previous.handle==r.original.id&&previous.fingerprint==r.original.fingerprint
-                                                    if(verified&&historyOk)Result(true,"Saved to MEGA.")
+                                                    if(verified&&historyOk){
+                                                        val updated=n?.let{saved->r.original?.let{old->RemoteVaultCatalog.Entry(handle,r.parent,r.name,old.path,false,saved.size,saved.modificationTime,
+                                                            old.created,old.archive,old.hidden,saved.fingerprint?:"")}}
+                                                        Result(true,"Saved to MEGA.",updated)
+                                                    }
                                                     else if(verified&&history.size>1)Result(false,"A different version may have arrived during the save. Check MEGA version history before continuing. Your draft remains open.")
                                                     else Result(false,"MEGA reported a save, but verification was inconclusive. Refresh and check the note before retrying. The draft is still here.")
                                                 }

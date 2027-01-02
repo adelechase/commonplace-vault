@@ -56,6 +56,13 @@ class MegaWorkspaceActivity : Activity(){
     private var beeWorking=false
     private var beeInfo=""
     private var taskBusy=false
+    private var pendingTaskCompletion:Pair<Long,Boolean>?=null
+    private val taskGroupOverrides=HashMap<String,Boolean>()
+    private val confirmedBeeStatus=HashMap<String,Boolean>()
+    private val completedOrder=ArrayList<String>()
+    private var currentScroll:ScrollView?=null
+    private var currentLayoutToday=false
+    private fun clearTaskPresentation(){taskGroupOverrides.clear();confirmedBeeStatus.clear();completedOrder.clear();currentLayoutToday=false}
     private var taskDragging=false
     private var taskCompletedExpanded=false
     private var taskVisibleLimit=120
@@ -141,7 +148,7 @@ class MegaWorkspaceActivity : Activity(){
         }
     }
     private fun clearCatalog(){
-        if(!MegaNoteWriter.busy())taskBusy=false
+        if(!MegaNoteWriter.busy()){taskBusy=false;pendingTaskCompletion=null};clearTaskPresentation()
         generation++;readRequest++;cancelSearch(true);closePreview();api=null;rootHandle=null;catalog=null;catalogError=null;loading=false
         folder=null;mediaFolder=null;page=0;props.clear();attempted.clear();propertiesRunning=false;if(!editorOpen)showingNote=false
     }
@@ -149,6 +156,7 @@ class MegaWorkspaceActivity : Activity(){
     private fun refresh(){
         val a=api;val r=rootHandle
         if(a==null||r==null||busyConnection||taskBusy||MegaNoteWriter.busy())return
+        clearTaskPresentation()
         generation++;readRequest++;cancelSearch(true);closePreview();catalog=null;loading=false;catalogError=null;props.clear();attempted.clear()
         propertiesRunning=false;folder=null;mediaFolder=null;page=0;showingNote=false
         MegaRuntime.refresh(this)
@@ -302,6 +310,9 @@ class MegaWorkspaceActivity : Activity(){
         "Media"->R.drawable.nav_media;"Search"->R.drawable.nav_search;else->R.drawable.nav_studio
     }
     private fun layout(title:String,back:Boolean=false,backAction:(()->Unit)?=null){
+        val isToday=!back&&title=="Today"
+        val restoreY=if(isToday&&currentLayoutToday)currentScroll?.scrollY?:0 else 0
+        currentLayoutToday=isToday
         val root=col().apply{setBackgroundColor(Color.BLACK);fitsSystemWindows=true}
         val head=row()
         val header=TextView(this).apply{text=title;textSize=24f;setTextColor(ink);setTypeface(Typeface.DEFAULT,Typeface.BOLD);setPadding(dp(16),dp(8),0,dp(8))}
@@ -314,7 +325,14 @@ class MegaWorkspaceActivity : Activity(){
         }
         root.addView(head);divider(root)
         body=col().apply{setPadding(dp(16),dp(8),dp(16),dp(20))}
-        root.addView(ScrollView(this).apply{isFillViewport=true;addView(body)},LinearLayout.LayoutParams(-1,0,1f))
+        val scroll=ScrollView(this).apply{isFillViewport=true;addView(body)}
+        currentScroll=scroll
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        if(restoreY>0)scroll.addOnLayoutChangeListener(object:View.OnLayoutChangeListener{
+            override fun onLayoutChange(v:View,l:Int,t:Int,r:Int,b:Int,ol:Int,ot:Int,orr:Int,ob:Int){
+                scroll.removeOnLayoutChangeListener(this);scroll.scrollTo(0,restoreY)
+            }
+        })
         if(!back){
             divider(root);val nav=row()
             tabs.forEach{tab->
@@ -330,12 +348,16 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun navigate(next:String){
         if(taskBusy||MegaNoteWriter.busy())return
+        if(view!=next)clearTaskPresentation()
         cancelSearch(true);closePreview();view=next;folder=null;mediaFolder=null;query="";page=0;showingNote=false;readRequest++
         getPreferences(MODE_PRIVATE).edit().putString("view",view).apply();render();maybeLoadProperties()
     }
     private fun render(){
         if(!foreground&&catalog!=null)return
         if(showingNote||taskDragging)return
+        // The native checkbox itself changes immediately. Do not rebuild its
+        // entire scrolling parent while the provider/MEGA write is pending.
+        if(currentLayoutToday&&taskBusy&&pendingTaskCompletion!=null)return
         if(settingsOpen){renderAppSettings();return}
         if(view=="Search"||searching)cancelSearch()
         layout(if(view=="Media")"Media Archive" else view)
@@ -365,7 +387,7 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun openAppSettings(){
         if(settingsOpen||showingNote||taskBusy||taskDragging||MegaNoteWriter.busy())return
-        cancelSearch();settingsOpen=true;render()
+        clearTaskPresentation();cancelSearch();settingsOpen=true;render()
     }
     private fun closeAppSettings(){
         if(beeWorking)return
@@ -636,7 +658,7 @@ class MegaWorkspaceActivity : Activity(){
                 if(isDestroyed||scope!=beeScope)return@runOnUiThread
                 beeState=result.getOrNull();beeReady=true
                 beeInfo=if(result.isFailure)"Stored Bee connection could not be read. Reconnect." else ""
-                if(settingsOpen)render()
+                if(settingsOpen||view=="Today")render()
             }
         }
     }
@@ -657,7 +679,7 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun canonicalBee(e:RemoteVaultCatalog.Entry,p:RemoteVaultCatalog.Properties):Boolean{
         val parent=catalog?.let{beeFolder(it)}?:return false
-        return e.parent==parent.id&&e.name=="Bee todo ${p.sourceId}.md"&&TaskMarkdown.beeLinked(p,p.sourceId)
+        return e.parent==parent.id&&e.name=="Bee todo ${p.sourceId}.md"&&TaskMarkdown.beeOrigin(p,p.sourceId)
     }
     private fun beeActive(scope:String,a:MegaApiAndroid,root:Long)=!isDestroyed&&!isFinishing&&beeScope==scope&&api===a&&rootHandle==root&&MegaRuntime.matches(a,root)
     private fun connectBee(){
@@ -739,29 +761,35 @@ class MegaWorkspaceActivity : Activity(){
         val ok=handle.startDragAndDrop(null,View.DragShadowBuilder(row),TaskDrag(scope,key),0)
         taskDragging=ok;return ok
     }
-    private fun taskRow(e:RemoteVaultCatalog.Entry,p:RemoteVaultCatalog.Properties,tasks:List<RemoteVaultCatalog.Entry>,complete:Boolean){
+    private fun beeTaskSource(p:RemoteVaultCatalog.Properties)=p.source.equals("bee",true)
+    private fun taskDone(e:RemoteVaultCatalog.Entry,p:RemoteVaultCatalog.Properties):Boolean=
+        confirmedBeeStatus[TaskOrderStore.key(e)]?: (p.status in listOf("done","completed")||p.completed.isNotBlank())
+    private fun taskRow(e:RemoteVaultCatalog.Entry,p:RemoteVaultCatalog.Properties,tasks:List<RemoteVaultCatalog.Entry>,complete:Boolean,inCompletedGroup:Boolean){
         val line=row();line.setPadding(0,dp(4),0,dp(4))
-        val bee=p.source.equals("bee",true)||e.folderPath().split("/").any{it.equals("Bee",true)}
-        val editable=!bee&&!taskBusy&&!MegaNoteWriter.busy()&&NoteWritePolicy.editable(e)&&TaskMarkdown.localEditable(p)&&e.fingerprint.isNotEmpty()
+        val bee=beeTaskSource(p)||e.folderPath().split("/").any{it.equals("Bee",true)}
+        val writable=NoteWritePolicy.editable(e)&&e.fingerprint.isNotEmpty()
+        val localTask=if(bee)canonicalBee(e,p)&&TaskMarkdown.taskToggleable(p) else TaskMarkdown.localEditable(p)
+        val editable=localTask&&!taskBusy&&!MegaNoteWriter.busy()&&writable
+        val canToggle=editable&&(!bee||(beeReady&&beeState!=null&&!beeWorking))
+        val pending=pendingTaskCompletion?.takeIf{it.first==e.id}?.second
         val check=CheckBox(this).apply{
-            isChecked=complete;isEnabled=editable;contentDescription=(if(complete)"Reopen " else "Complete ")+title(e)
+            isChecked=pending?:complete;isEnabled=canToggle;contentDescription=(if(complete)"Reopen " else "Complete ")+title(e)
             minWidth=dp(48);minimumHeight=dp(48);buttonTintList=android.content.res.ColorStateList.valueOf(if(complete)muted else gold)
-            setOnClickListener{isChecked=complete;if(editable)mutateTask(e,!complete,null)}
+            setOnClickListener{if(canToggle&&!taskBusy&&!MegaNoteWriter.busy()){isEnabled=false;mutateTask(e,!complete,null)} else isChecked=complete}
         };line.addView(check,LinearLayout.LayoutParams(dp(48),dp(48)))
         val words=col();val name=label(words,title(e),16f,if(complete)muted else ink,true)
         if(complete)name.paintFlags=name.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
         val dates=listOf("Start: "+TaskMarkdown.startDate(p,e).ifBlank{"—"},"Due: "+p.due.ifBlank{"—"}).joinToString("   ·   ")
         label(words,dates,12f,if(!complete&&p.due.isNotBlank()&&p.due<LocalDate.now().toString())gold else muted)
-        if(bee)label(words,"Bee · previously imported",12f,muted)
+        if(bee)label(words,if(beeState!=null)"Bee" else "Bee · connect in Settings",12f,muted)
         words.setOnClickListener{if(!taskBusy&&!MegaNoteWriter.busy())openNote(e)}
         words.isFocusable=true;words.contentDescription=title(e)+". "+dates
         line.addView(words,LinearLayout.LayoutParams(0,-2,1f))
-        val beeDates=bee&&!taskBusy&&!beeWorking&&!MegaNoteWriter.busy()&&canonicalBee(e,p)&&NoteWritePolicy.editable(e)&&e.fingerprint.isNotEmpty()
-        if(editable||beeDates){
+        if(editable){
             val edit=MegaControls.button(this,"Due",false){showTaskForm(e,p)}.apply{contentDescription="Edit due date for "+title(e);tooltipText=contentDescription;setPadding(dp(8),0,dp(8),0);minWidth=dp(48);minimumWidth=dp(48)}
             line.addView(edit,LinearLayout.LayoutParams(-2,dp(48)))
         }
-        if(!complete){
+        if(!inCompletedGroup){
             val key=TaskOrderStore.key(e);val at=tasks.indexOf(e)
             val handle=MegaControls.icon(this,R.drawable.action_drag_handle,"Reorder "+title(e)){
                 val opts=ArrayList<String>();if(at>0)opts.add("Move up");if(at<tasks.lastIndex)opts.add("Move down")
@@ -854,28 +882,74 @@ class MegaWorkspaceActivity : Activity(){
         };d.show()
     }
     private fun mutateTask(e:RemoteVaultCatalog.Entry,completed:Boolean?,due:String?,done:((MegaNoteWriter.Result)->Unit)?=null){
-        fun result(r:MegaNoteWriter.Result){if(done!=null)done(r) else if(!r.saved)Toast.makeText(this,r.message,Toast.LENGTH_LONG).show()}
+        fun result(r:MegaNoteWriter.Result){
+            pendingTaskCompletion=null
+            if(done!=null)done(r) else if(!r.saved)Toast.makeText(this,r.message,Toast.LENGTH_LONG).show()
+            if(!isDestroyed)render()
+        }
         val properties=props[e.id]
-        val isBee=e.folderPath().split("/").any{it.equals("Bee",true)}||properties?.source.equals("bee",true)
-        val beeDateEdit=isBee&&completed==null&&properties!=null&&canonicalBee(e,properties)
-        if(taskBusy||MegaNoteWriter.busy()||!NoteWritePolicy.editable(e)||e.fingerprint.isEmpty()||(isBee&&!beeDateEdit)){
+        val isBee=e.folderPath().split("/").any{it.equals("Bee",true)}||(properties!=null&&beeTaskSource(properties))
+        val beeEditable=isBee&&properties!=null&&canonicalBee(e,properties)&&TaskMarkdown.taskToggleable(properties)
+        if(taskBusy||MegaNoteWriter.busy()||!NoteWritePolicy.editable(e)||e.fingerprint.isEmpty()||
+            (if(isBee)!beeEditable else properties==null||!TaskMarkdown.localEditable(properties))){
             result(MegaNoteWriter.Result(false,"This task cannot be edited locally."));return
         }
+        if(beeEditable&&completed!=null){
+            syncBeeCompletion(e,properties!!,completed,result={result(it)})
+            return
+        }
+        if(completed!=null)pendingTaskCompletion=e.id to completed
         taskBusy=true;render()
         readBytes(e,NoteWritePolicy.MAX_BYTES.toLong(),false,true){bytes->
-            if(bytes==null){taskBusy=false;result(MegaNoteWriter.Result(false,"Task changed or unavailable. Refresh first."));render();return@readBytes}
+            if(bytes==null){taskBusy=false;result(MegaNoteWriter.Result(false,"Task changed or unavailable. Refresh first."));return@readBytes}
             val raw=try{NoteWritePolicy.decode(bytes)}catch(_:Exception){null}finally{bytes.fill(0)}
             val next=try{
                 if(raw==null)throw IllegalArgumentException("Invalid task text.")
                 val today=LocalDate.now().toString()
                 if(completed!=null)TaskMarkdown.complete(raw,completed,today)
-                else if(beeDateEdit)TaskMarkdown.beeDue(raw,properties!!.sourceId,due?:"",today)
+                else if(beeEditable)TaskMarkdown.beeDue(raw,properties!!.sourceId,due?:"",today)
                 else TaskMarkdown.changeDue(raw,due?:"",today)
-            }catch(ex:Exception){taskBusy=false;result(MegaNoteWriter.Result(false,ex.message?:"Could not edit task."));render();return@readBytes}
-            taskBusy=false;submitTask(e.parent,e.name,e,next){result(it)}
+            }catch(ex:Exception){taskBusy=false;result(MegaNoteWriter.Result(false,ex.message?:"Could not edit task."));return@readBytes}
+            taskBusy=false;submitTask(e.parent,e.name,e,next,retainPosition=completed!=null){result(it)}
         }
     }
-    private fun submitTask(parent:Long,name:String,original:RemoteVaultCatalog.Entry?,raw:String,done:(MegaNoteWriter.Result)->Unit){
+    private fun syncBeeCompletion(e:RemoteVaultCatalog.Entry,p:RemoteVaultCatalog.Properties,target:Boolean,result:(MegaNoteWriter.Result)->Unit){
+        val scope=beeScope;val state=beeState;val a=api;val root=rootHandle
+        if(scope==null||state==null||a==null||root==null||!beeReady||beeWorking||!beeActive(scope,a,root)){
+            result(MegaNoteWriter.Result(false,"Connect Bee in Settings to update this task."));return
+        }
+        taskBusy=true;beeWorking=true;pendingTaskCompletion=e.id to target;render()
+        fun fail(message:String){
+            taskBusy=false;beeWorking=false;result(MegaNoteWriter.Result(false,message))
+        }
+        readBytes(e,NoteWritePolicy.MAX_BYTES.toLong(),false,true){bytes->
+            if(bytes==null){fail("The task changed or is unavailable. Refresh first.");return@readBytes}
+            val raw=try{NoteWritePolicy.decode(bytes)}catch(_:Exception){null}finally{bytes.fill(0)}
+            if(raw==null||!TaskMarkdown.beeOrigin(RemoteVaultCatalog.properties(raw),p.sourceId)){
+                fail("The Bee task link could not be verified.");return@readBytes
+            }
+            // Validate that this exact note can be updated before contacting Bee.
+            val next=try{TaskMarkdown.completeBee(raw,p.sourceId,target,LocalDate.now().toString())}
+                catch(_:Exception){fail("This task has unsupported properties. No Bee update was sent.");return@readBytes}
+            worker.execute{
+                val verified=runCatching{BeeConnectionClient.direct(state.token).setCompleted(state.account,p.sourceId,target)}.isSuccess
+                runOnUiThread{
+                    if(!beeActive(scope,a,root)){taskBusy=false;beeWorking=false;pendingTaskCompletion=null;return@runOnUiThread}
+                    if(!verified){fail("Bee did not confirm the change. Check your connection and retry.");return@runOnUiThread}
+                    val key=TaskOrderStore.key(e)
+                    taskGroupOverrides.putIfAbsent(key,taskDone(e,p))
+                    confirmedBeeStatus[key]=target
+                    taskBusy=false;beeWorking=false
+                    // Only save locally after receiving the matching provider status.
+                    submitTask(e.parent,e.name,e,next,retainPosition=true){out->
+                        if(out.saved)result(out)
+                        else result(MegaNoteWriter.Result(false,"Bee confirmed the change, but the MEGA copy could not be saved. Refresh and retry."))
+                    }
+                }
+            }
+        }
+    }
+    private fun submitTask(parent:Long,name:String,original:RemoteVaultCatalog.Entry?,raw:String,retainPosition:Boolean=false,done:(MegaNoteWriter.Result)->Unit){
         val a=api;val r=rootHandle;val account=a?.myEmail
         if(a==null||r==null||account==null||taskBusy||MegaNoteWriter.busy()){done(MegaNoteWriter.Result(false,"MEGA not ready. Refresh first."));return}
         val bytes=try{NoteWritePolicy.checkedBytes(raw)}catch(ex:Exception){done(MegaNoteWriter.Result(false,ex.message?:"Invalid task"));return}
@@ -884,9 +958,24 @@ class MegaWorkspaceActivity : Activity(){
             taskBusy=false;if(isDestroyed||isFinishing)return@save
             if(result.saved){
                 Toast.makeText(this,"Task saved",Toast.LENGTH_SHORT).show()
-                generation++;catalog=null;loading=false;catalogError=null;props.clear();attempted.clear();propertiesRunning=false
-                if(foreground)scan()
-            }else render()
+                val replacement=result.savedEntry;val c=catalog
+                if(retainPosition&&original!=null&&replacement!=null&&c!=null&&c.entries.any{it.id==original.id}){
+                    val key=TaskOrderStore.key(original)
+                    val previous=props[original.id]
+                    if(previous!=null)taskGroupOverrides.putIfAbsent(key,taskDone(original,previous))
+                    // Writer already verified the new remote node and version history.
+                    // Replace only its catalog record and task properties; keep the
+                    // remaining list, scroll offset, and original grouping intact.
+                    val updated=RemoteVaultCatalog.properties(raw)
+                    props.remove(original.id);attempted.remove(original.id)
+                    props[replacement.id]=updated;attempted.add(replacement.id)
+                    catalog=RemoteVaultCatalog(c.root,c.entries.map{if(it.id==original.id)replacement else it},c.partial)
+                    confirmedBeeStatus.remove(key)
+                }else{
+                    generation++;catalog=null;loading=false;catalogError=null;props.clear();attempted.clear();propertiesRunning=false
+                    if(foreground)scan()
+                }
+            }else if(!retainPosition)render()
             done(result)
         }
     }
@@ -901,20 +990,21 @@ class MegaWorkspaceActivity : Activity(){
             action(body,"Find more tasks"){loadProperties()}
         val taskNotes=candidates(c).filter{e->val p=props[e.id];p!=null&&p.valid&&!p.restricted&&p.type=="task"}
         val ranks=taskOrder.withIndex().associate{it.value to it.index}
-        fun done(e:RemoteVaultCatalog.Entry):Boolean{
-            val p=props[e.id]!!
-            return p.status in listOf("done","completed")||p.completed.isNotBlank()
-        }
-        val tasks=taskNotes.filter{e->val p=props[e.id]!!;!done(e)&&p.openTask()}
+        fun done(e:RemoteVaultCatalog.Entry)=taskDone(e,props[e.id]!!)
+        fun inCompletedGroup(e:RemoteVaultCatalog.Entry)=taskGroupOverrides[TaskOrderStore.key(e)]?:done(e)
+        val tasks=taskNotes.filter{e->val p=props[e.id]!!;!inCompletedGroup(e)&&(p.openTask()||taskGroupOverrides.containsKey(TaskOrderStore.key(e)))}
             .sortedWith(compareBy({ranks[TaskOrderStore.key(it)]?:Int.MAX_VALUE},{props[it.id]?.due?.ifBlank{"9999"}},{"${it.name}"}))
         if(tasks.isEmpty())label(body,if(propertiesRunning)"Checking task properties…" else "Nothing to do yet. Add a task.",14f,muted)
         val visible=tasks.take(taskVisibleLimit)
-        visible.forEach{e->taskRow(e,props[e.id]!!,visible,false)}
+        visible.forEach{e->taskRow(e,props[e.id]!!,visible,done(e),false)}
         if(tasks.size>visible.size)action(body,"Show more tasks (${tasks.size-visible.size} remaining)"){taskVisibleLimit+=120;render()}
-        val completed=taskNotes.filter{done(it)}
+        val grouped=taskNotes.filter{inCompletedGroup(it)}
+        grouped.forEach{val key=TaskOrderStore.key(it);if(key !in completedOrder)completedOrder.add(key)}
+        val completedRanks=completedOrder.withIndex().associate{it.value to it.index}
+        val completed=grouped.sortedBy{completedRanks[TaskOrderStore.key(it)]?:Int.MAX_VALUE}
         if(completed.isNotEmpty()){
             action(body,(if(taskCompletedExpanded)"▾ " else "▸ ")+"Completed (${completed.size})"){taskCompletedExpanded=!taskCompletedExpanded;render()}
-            if(taskCompletedExpanded)completed.take(100).forEach{e->taskRow(e,props[e.id]!!,emptyList(),true)}
+            if(taskCompletedExpanded)completed.take(100).forEach{e->taskRow(e,props[e.id]!!,emptyList(),done(e),true)}
         }
     }
     private fun journal(c:RemoteVaultCatalog){
@@ -962,8 +1052,8 @@ class MegaWorkspaceActivity : Activity(){
             if(g!=generation||isDestroyed)return
             if(!foreground||i>=next.size||searching){
                 propertiesRunning=false;if(!searching)render()
-                if(foreground&&view=="Today"&&!searching&&candidates(c).any{RemoteVaultCatalog.taskHint(it)&&it.id !in attempted})
-                    body.post{if(!isDestroyed&&!propertiesRunning&&view=="Today"&&catalog===c)loadProperties()}
+                if(foreground&&view=="Today"&&!searching&&catalog?.let{current->candidates(current).any{RemoteVaultCatalog.taskHint(it)&&it.id !in attempted}}==true)
+                    body.post{if(!isDestroyed&&!propertiesRunning&&view=="Today"&&catalog!=null)loadProperties()}
                 return
             }
             val e=next[i];attempted.add(e.id)
@@ -1017,6 +1107,7 @@ class MegaWorkspaceActivity : Activity(){
         })}catch(_:Throwable){done(null)}
     }
     private fun openNote(e:RemoteVaultCatalog.Entry){
+        if(view=="Today")clearTaskPresentation()
         cancelSearch();closePreview();val request=++readRequest;showingNote=true
         layout(title(e),true);label(body,"Reading from MEGA…",13f,muted)
         if(e.size>2L*1024*1024){label(body,"This note exceeds the 2 MB preview limit. Use your existing web app or Obsidian to open it.",15f,muted);return}

@@ -33,4 +33,10 @@ public class TaskMarkdownTest {
    assertThrows(IllegalArgumentException.class,()->TaskMarkdown.complete("---\ntype: task\nprivacy: restricted\n---\n",true,"2027-01-02"));
    assertThrows(IllegalArgumentException.class,()->TaskMarkdown.changeDue("---\ntype: task\ndue: 2027-01-04\ndue: 2027-01-05\n---\n","2027-01-06","2027-01-02"));
  }
+ @Test public void legacyManualTaskWithInboxStatusIsToggleable(){
+   String raw="---\ntype: task\nsource: manual\nstatus: inbox\nprivacy: personal\n---\n# Task\n";
+   assertTrue(TaskMarkdown.localEditable(RemoteVaultCatalog.properties(raw)));
+   assertEquals("done",RemoteVaultCatalog.properties(TaskMarkdown.complete(raw,true,"2027-01-02")).status);
+   assertFalse(TaskMarkdown.localEditable(RemoteVaultCatalog.properties(raw.replace("inbox","cancelled"))));
+ }
 }
