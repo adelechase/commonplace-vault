@@ -25,6 +25,7 @@ final class BeeArchiveImport {
     interface Source { JSONObject get(String path)throws Exception; }
     interface Store { JSONObject read()throws Exception; void save(JSONObject state)throws Exception; }
     interface Sink { Outcome upsert(String type,Note note)throws Exception; }
+    interface RecordObserver { void verified(String type,JSONObject record)throws Exception; }
     interface OpenConnection { URLConnection open(URL url)throws IOException; }
     static Source direct(String token,OpenConnection connection){
         if(token==null||!token.matches("[!-~]{16,8192}"))throw new IllegalArgumentException("Invalid Bee connection.");
@@ -80,6 +81,9 @@ final class BeeArchiveImport {
     /** Small resumable batch: persist each page before writes and each acknowledged record afterwards.
         Never advance the change cursor until every requested detail has been verified/saved. */
     static boolean run(String account,Source source,Store store,Sink sink,BooleanSupplier active,Instant now,int batch,boolean force)throws Exception{
+        return run(account,source,store,sink,active,now,batch,force,(type,record)->{});
+    }
+    static boolean run(String account,Source source,Store store,Sink sink,BooleanSupplier active,Instant now,int batch,boolean force,RecordObserver observer)throws Exception{
         if(!BeeConnectionClient.validId(account)||batch<1||batch>20)throw new IOException("Invalid import scope.");
         JSONObject s=store.read();if(s==null)s=fresh(account);
         if(s.optInt("version")!=1||!account.equals(s.optString("owner")))throw new IOException("Bee account changed. Reset import checkpoint in Settings.");
@@ -101,6 +105,7 @@ final class BeeArchiveImport {
                         if(item==null)item=detail;
                         if(!record.equals(id(item)))throw new IOException("Bee record identity mismatch.");
                         for(Note n:format(type,item)){if(!active.getAsBoolean())return false;sink.upsert(type,n);}
+                        if(active.getAsBoolean())observer.verified(type,item);
                     }
                     JSONArray rest=new JSONArray();for(int i=1;i<queue.length();i++)rest.put(queue.get(i));
                     s.put("queue",rest).put("processed",s.optLong("processed")+1);store.save(s);processed++;

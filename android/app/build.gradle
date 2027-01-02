@@ -24,7 +24,7 @@ android {
             jniLibs.srcDir file(megaSdkDir + '/jniLibs')
             assets.srcDir file(megaSdkDir + '/license-assets')
         }
-        kotlinOptions { jvmTarget = '17' }
+        kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
     }
     buildTypes {
         debug {
@@ -44,6 +44,7 @@ android {
 dependencies {
     if (megaEnabled) {
         implementation 'androidx.exifinterface:exifinterface:1.3.7'
+        implementation 'com.google.ai.edge.litertlm:litertlm-android:0.20.0'
         implementation 'org.jetbrains:annotations:24.1.0'
     }
     testImplementation 'junit:junit:4.13.2'
