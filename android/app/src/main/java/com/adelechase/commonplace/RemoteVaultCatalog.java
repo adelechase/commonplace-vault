@@ -34,6 +34,41 @@ final class RemoteVaultCatalog {
             while(visited.add(p)){counts.merge(p,1,Integer::sum);if(p==root)break;Long next=parent.get(p);if(next==null)break;p=next;}
         }
     }
+    /**
+     * Incorporate one verified MEGA upload into this metadata snapshot. Never
+     * manufacture folder paths or silently replace an unrelated collision. If
+     * the destination or former revision is stale, return null for a refresh.
+     */
+    RemoteVaultCatalog withSavedNote(Entry original,Entry replacement){
+        if(replacement==null||!replacement.note()||replacement.archive||replacement.hidden||
+                replacement.fingerprint.isEmpty()||replacement.id==root)return null;
+        String parentPath="";
+        if(replacement.parent!=root){
+            Entry folder=null;
+            for(Entry e:entries)if(e.id==replacement.parent){
+                if(folder!=null||!e.folder||e.hidden||e.archive)return null;
+                folder=e;
+            }
+            if(folder==null)return null;
+            parentPath=folder.path+"/";
+        }
+        if(!replacement.path.equals(parentPath+replacement.name))return null;
+        if(original!=null&&(original.parent!=replacement.parent||!original.name.equals(replacement.name)))return null;
+        ArrayList<Entry> updated=new ArrayList<>(entries.size()+1);
+        boolean found=false;
+        for(Entry e:entries){
+            if(original!=null&&e.id==original.id){
+                if(found||e.folder||!e.path.equals(original.path)||
+                        !NoteWritePolicy.revisionMatches(original,e.id,e.parent,e.name,e.size,e.modified,e.fingerprint))return null;
+                updated.add(replacement);found=true;continue;
+            }
+            if(e.id==replacement.id||(e.parent==replacement.parent&&NoteWritePolicy.sameName(e.name,replacement.name)))return null;
+            updated.add(e);
+        }
+        if(original==null)updated.add(replacement);
+        else if(!found)return null;
+        return new RemoteVaultCatalog(root,updated,partial);
+    }
     List<Entry> notes(){List<Entry> out=new ArrayList<>();for(Entry e:entries)if(e.note()&&!e.archive&&!e.hidden&&!beeImportOnly(e))out.add(e);out.sort(Comparator.comparingLong((Entry e)->e.modified).reversed().thenComparing(e->e.path));return out;}
     List<Entry> importNotes(){
         List<Entry> out=new ArrayList<>();

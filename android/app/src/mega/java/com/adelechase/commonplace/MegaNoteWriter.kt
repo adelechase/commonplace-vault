@@ -15,7 +15,7 @@ internal object MegaNoteWriter {
     data class Result(val saved:Boolean,val message:String,val savedEntry:RemoteVaultCatalog.Entry?=null)
     private val io=Executors.newSingleThreadExecutor()
     private val main=Handler(Looper.getMainLooper())
-    private var busy=false
+    @Volatile private var busy=false
     fun busy()=busy
 
     private fun scopedFolder(a:MegaApiAndroid,r:Request):MegaNode? {
@@ -28,6 +28,21 @@ internal object MegaNoteWriter {
             if(p.handle==r.root)return folder
             if(!p.isFolder||!NoteWritePolicy.allowedFolderSegment(p.name?:""))return null
             p=a.getParentNode(p)
+        }
+        return null
+    }
+    // Resolve a path against the same live tree used to verify the upload.
+    // A renamed or moved ancestor may make the local catalog stale even when
+    // the file itself was saved correctly; the caller can refresh in that case.
+    private fun relativePath(a:MegaApiAndroid,r:Request,folder:MegaNode):String? {
+        val names=ArrayList<String>()
+        val seen=HashSet<Long>()
+        var p:MegaNode?=folder
+        while(p!=null&&seen.add(p.handle)&&seen.size<=64){
+            if(p.handle==r.root)return (names.asReversed()+r.name).joinToString("/")
+            val name=p.name?:""
+            if(!p.isFolder||!NoteWritePolicy.allowedFolderSegment(name))return null
+            names.add(name);p=a.getParentNode(p)
         }
         return null
     }
@@ -53,7 +68,7 @@ internal object MegaNoteWriter {
     }
 
     fun save(context:Context,a:MegaApiAndroid,r:Request,done:(Result)->Unit){
-        if(busy){r.bytes.fill(0);done(Result(false,"Another save is running."));return}
+        if(busy||BeeArchiveJob.running()){r.bytes.fill(0);done(Result(false,"Another save or Bee archive import is running. Retry shortly."));return}
         busy=true
         val cache=context.applicationContext.cacheDir
         val completed=AtomicBoolean(false)
@@ -115,8 +130,15 @@ internal object MegaNoteWriter {
                                                     val historyOk=if(r.original==null)history.size==1
                                                         else previous!=null&&previous.handle==r.original.id&&previous.fingerprint==r.original.fingerprint
                                                     if(verified&&historyOk){
-                                                        val updated=n?.let{saved->r.original?.let{old->RemoteVaultCatalog.Entry(handle,r.parent,r.name,old.path,false,saved.size,saved.modificationTime,
-                                                            old.created,old.archive,old.hidden,saved.fingerprint?:"")}}
+                                                        // Both new notes and new versions of existing notes need their
+                                                        // verified current handle for the local catalog. Path lookup is
+                                                        // optional metadata; failure here must not undo a verified save.
+                                                        val updated=runCatching{
+                                                            n?.let{saved->parent?.let{folder->relativePath(a,r,folder)?.let{path->
+                                                                RemoteVaultCatalog.Entry(handle,r.parent,r.name,path,false,saved.size,saved.modificationTime,
+                                                                    r.original?.created?:saved.creationTime,false,false,saved.fingerprint?:"")
+                                                            }}}
+                                                        }.getOrNull()
                                                         Result(true,"Saved to MEGA.",updated)
                                                     }
                                                     else if(verified&&history.size>1)Result(false,"A different version may have arrived during the save. Check MEGA version history before continuing. Your draft remains open.")

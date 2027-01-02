@@ -77,6 +77,52 @@ public class RemoteVaultCatalogTest {
             assertTrue(RemoteVaultCatalog.importSearchCandidate(entry));
         }
     }
+    private RemoteVaultCatalog.Entry saved(long id,long parent,String name,String path,String fingerprint,long modified){
+        return new RemoteVaultCatalog.Entry(id,parent,name,path,false,23,modified,1767260000,false,false,fingerprint);
+    }
+    @Test public void verifiedNewNoteAddsOnlyOneEntryAndPreservesOtherMetadata(){
+        var folder=e(2,1,"Notes","Notes",true,false);
+        var existing=saved(3,2,"Old.md","Notes/Old.md","old",1767260000);
+        var archive=e(4,1,"Media Archive","Media Archive",true,true);
+        var c=new RemoteVaultCatalog(1,Arrays.asList(folder,existing,archive),true);
+        var added=saved(5,2,"New.md","Notes/New.md","new",1767260001);
+        var updated=c.withSavedNote(null,added);
+        assertNotNull(updated);assertEquals(1,updated.root);assertTrue(updated.partial);
+        assertEquals(4,updated.entries.size());assertSame(existing,updated.entries.get(1));
+        assertSame(archive,updated.entries.get(2));
+        assertEquals(2,updated.noteCount(2));assertEquals(2,updated.noteCount(1));
+        assertEquals(Arrays.asList(added,existing),updated.notes());
+        assertEquals(Arrays.asList(added),updated.search("New.md"));
+        assertEquals(3,c.entries.size()); // no mutation of old snapshot
+        var root=saved(6,1,"Root.md","Root.md","root",1767260002);
+        assertEquals(3,updated.withSavedNote(null,root).noteCount(1));
+    }
+    @Test public void verifiedNewVersionReplacesOldHandleAndKeepsFolderCount(){
+        var folder=e(2,1,"Notes","Notes",true,false);
+        var original=saved(3,2,"Note.md","Notes/Note.md","before",1767260000);
+        var unrelated=saved(4,2,"Other.md","Notes/Other.md","other",1767260001);
+        var c=new RemoteVaultCatalog(1,Arrays.asList(folder,original,unrelated),false);
+        var replacement=saved(5,2,"Note.md","Notes/Note.md","after",1767260002);
+        var updated=c.withSavedNote(original,replacement);
+        assertNotNull(updated);assertEquals(3,updated.entries.size());
+        assertSame(unrelated,updated.entries.get(2));
+        assertEquals(2,updated.noteCount(1));assertEquals(2,updated.noteCount(2));
+        assertEquals(Arrays.asList(replacement),updated.search("Note.md"));
+        assertFalse(updated.entries.stream().anyMatch(n->n.id==original.id));
+        assertSame(original,c.entries.get(1));
+    }
+    @Test public void ambiguousOrStaleSnapshotRequiresRefresh(){
+        var folder=e(2,1,"Notes","Notes",true,false);
+        var original=saved(3,2,"Note.md","Notes/Note.md","before",1767260000);
+        var unrelated=saved(4,2,"Other.md","Notes/Other.md","other",1767260001);
+        var c=new RemoteVaultCatalog(1,Arrays.asList(folder,original,unrelated),false);
+        assertNull(c.withSavedNote(null,saved(5,2,"NOTE.md","Notes/NOTE.md","new",1767260001)));
+        assertNull(c.withSavedNote(null,saved(5,99,"New.md","Missing/New.md","new",1767260001)));
+        assertNull(c.withSavedNote(null,saved(5,2,"New.md","Renamed/New.md","new",1767260001)));
+        assertNull(c.withSavedNote(null,saved(4,2,"New.md","Notes/New.md","new",1767260001)));
+        assertNull(c.withSavedNote(saved(3,2,"Note.md","Notes/Note.md","stale",1767260000),saved(5,2,"Note.md","Notes/Note.md","new",1767260001)));
+        assertNull(c.withSavedNote(original,saved(5,1,"Note.md","Note.md","new",1767260001)));
+    }
     @Test public void linkedMediaRequiresUniqueScopedFileAndExcludesArchive(){
         RemoteVaultCatalog.Entry note=e(2,1,"Note.md","Notes/Note.md",false,false);
         RemoteVaultCatalog c=new RemoteVaultCatalog(1,Arrays.asList(note,

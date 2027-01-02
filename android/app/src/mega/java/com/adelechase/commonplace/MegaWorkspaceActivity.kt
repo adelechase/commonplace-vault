@@ -42,6 +42,7 @@ class MegaWorkspaceActivity : Activity(){
     private var settingsOpen=false
     private var importLibraryOpen=false
     private var importQuery=""
+    private var catalogBeeRevision=0L
     private var folder:Long?=null
     private var mediaFolder:Long?=null
     private var query=""
@@ -58,6 +59,7 @@ class MegaWorkspaceActivity : Activity(){
     private var beeWorking=false
     private var beeInfo=""
     private var taskBusy=false
+        set(value){field=value;BeeArchiveScheduler.foregroundTaskBusy=value}
     private var pendingTaskCompletion:Pair<Long,Boolean>?=null
     private val taskGroupOverrides=HashMap<String,Boolean>()
     private val confirmedBeeStatus=HashMap<String,Boolean>()
@@ -118,19 +120,19 @@ class MegaWorkspaceActivity : Activity(){
         render()
     }
     override fun onStart(){
-        super.onStart();foreground=true
+        super.onStart();foreground=true;BeeArchiveScheduler.foregroundWorkspace=true
         MegaRuntime.observe(observer)
         try{MegaRuntime.open(this,MegaSessionStore(this).read())}
         catch(_:Exception){status="Could not read the saved connection. Open MEGA settings to reconnect.";render()}
     }
     override fun onStop(){
-        foreground=false;MegaRuntime.unobserve(observer);readRequest++;cancelSearch();
+        foreground=false;BeeArchiveScheduler.foregroundWorkspace=false;MegaRuntime.unobserve(observer);readRequest++;cancelSearch();
         if(editorOpen&&!editorSaving){draftHandler.removeCallbacks(checkpoint);checkpointScheduled=false;persistEditorDraft()}
         if(!editorOpen){if(showingNote)body.removeAllViews();closePreview();showingNote=false}
         super.onStop()
     }
     override fun onDestroy(){
-        draftHandler.removeCallbacks(checkpoint);stopped.set(true);generation++;closePreview();worker.shutdownNow();super.onDestroy()
+        draftHandler.removeCallbacks(checkpoint);stopped.set(true);BeeArchiveScheduler.foregroundTaskBusy=false;generation++;closePreview();worker.shutdownNow();super.onDestroy()
     }
     private fun connection(state:MegaRuntime.State){
         if(isFinishing||isDestroyed)return
@@ -152,12 +154,12 @@ class MegaWorkspaceActivity : Activity(){
     private fun clearCatalog(){
         if(!MegaNoteWriter.busy()){taskBusy=false;pendingTaskCompletion=null};clearTaskPresentation()
         generation++;readRequest++;cancelSearch(true);closePreview();api=null;rootHandle=null;catalog=null;catalogError=null;loading=false
-        folder=null;mediaFolder=null;page=0;props.clear();attempted.clear();propertiesRunning=false;if(!editorOpen)showingNote=false
+        folder=null;mediaFolder=null;page=0;props.clear();attempted.clear();propertiesRunning=false;catalogBeeRevision=0;if(!editorOpen)showingNote=false
     }
     private fun connectSettings(){startActivity(Intent(this,MegaConnectionActivity::class.java))}
     private fun refresh(){
         val a=api;val r=rootHandle
-        if(a==null||r==null||busyConnection||taskBusy||MegaNoteWriter.busy())return
+        if(a==null||r==null||busyConnection||taskBusy||MegaNoteWriter.busy()||BeeArchiveJob.running())return
         clearTaskPresentation()
         generation++;readRequest++;cancelSearch(true);closePreview();catalog=null;loading=false;catalogError=null;props.clear();attempted.clear()
         propertiesRunning=false;folder=null;mediaFolder=null;page=0;showingNote=false
@@ -166,6 +168,7 @@ class MegaWorkspaceActivity : Activity(){
     private data class Pending(val handle:Long,val path:String,val archive:Boolean,val depth:Int)
     private fun scan(){
         val a=api?:return;val r=rootHandle?:return;val g=++generation
+        val revisionAtStart=a.myEmail?.let{BeeArchiveScheduler.revision(this,NoteDraftStore.scope(it,r))}?:0L
         loading=true;catalogError=null;render()
         worker.execute {
             try{
@@ -193,7 +196,7 @@ class MegaWorkspaceActivity : Activity(){
                 val result=RemoteVaultCatalog(r,list,partial)
                 runOnUiThread{
                     if(g!=generation||isFinishing||isDestroyed)return@runOnUiThread
-                    catalog=result;loading=false;render();maybeLoadProperties()
+                    catalog=result;catalogBeeRevision=revisionAtStart;loading=false;render();maybeLoadProperties()
                 }
             }catch(_:Throwable){
                 runOnUiThread{if(g==generation&&!isDestroyed){loading=false;catalogError="Could not read the vault folder index. Try refresh.";render()}}
@@ -429,7 +432,7 @@ class MegaWorkspaceActivity : Activity(){
         label(body,"MEGA vault · $megaDetail",14f,muted)
         if(!megaConnected&&status.isNotBlank())label(body,status,13f,muted)
         body.addView(button("Manage MEGA connection"){connectSettings()}.apply{
-            isEnabled=!beeWorking&&!taskBusy&&!MegaNoteWriter.busy()
+            isEnabled=!beeWorking&&!taskBusy&&!MegaNoteWriter.busy()&&!BeeArchiveJob.running()
         },LinearLayout.LayoutParams(-1,-2))
         divider(body)
         label(body,"Bee",18f,ink,true)
@@ -447,12 +450,36 @@ class MegaWorkspaceActivity : Activity(){
         if(!current)label(body,"Connect to a MEGA vault first.",13f,muted)
         else if(beeInfo.isNotBlank())label(body,beeInfo,13f,muted)
         body.addView(button("Manage Bee connection"){showBeeConnection()}.apply{
-            isEnabled=available&&!taskBusy
+            isEnabled=available&&!taskBusy&&!BeeArchiveJob.running()
         },LinearLayout.LayoutParams(-1,-2))
+        if(current&&beeReady&&beeState!=null&&scope!=null){
+            divider(body)
+            label(body,"Daily Bee imports",18f,ink,true)
+            val enabled=BeeArchiveScheduler.enabled(this,scope)
+            val automatic=Switch(this).apply{
+                text="Import conversations and facts automatically";setTextColor(ink)
+                isChecked=enabled;isEnabled=!beeWorking&&!taskBusy;minHeight=dp(48)
+            }
+            body.addView(automatic,LinearLayout.LayoutParams(-1,-2))
+            label(body,if(enabled)BeeArchiveScheduler.status(this,scope) else
+                "Direct phone-to-MEGA sync. Enable after stopping the old web importer to avoid concurrent imports.",13f,muted)
+            if(enabled)body.addView(button("Run import now"){
+                val ok=BeeArchiveScheduler.runNow(this,scope)
+                Toast.makeText(this,if(ok)"Import queued for a connected network." else "Could not queue the import.",Toast.LENGTH_SHORT).show()
+            }.apply{isEnabled=!BeeArchiveJob.running()},LinearLayout.LayoutParams(-1,-2))
+            automatic.setOnCheckedChangeListener{_,checked->
+                if(checked){
+                    if(!BeeArchiveScheduler.enable(this,scope))Toast.makeText(this,"Could not schedule imports.",Toast.LENGTH_LONG).show()
+                }else BeeArchiveScheduler.disable(this,scope)
+                render()
+            }
+        }
     }
     private fun openImportLibrary(){
         if(!settingsOpen||importLibraryOpen||taskBusy||beeWorking)return
-        cancelSearch();importLibraryOpen=true;render()
+        cancelSearch();importLibraryOpen=true
+        val scope=beeScope
+        if(scope!=null&&BeeArchiveScheduler.revision(this,scope)>catalogBeeRevision&&!loading)scan() else render()
     }
     private fun closeImportLibrary(){
         if(beeWorking)return
@@ -462,8 +489,12 @@ class MegaWorkspaceActivity : Activity(){
         cancelSearch()
         layout("Settings",true,settingsTabs=true){closeImportLibrary()}
         val c=catalog
-        if(c==null){label(body,"Connect to your vault to browse imported records.",14f,muted);return}
+        if(c==null){label(body,if(loading)"Refreshing imported records…" else "Connect to your vault to browse imported records.",14f,muted);return}
         label(body,"Bee conversations, facts and archived source records.",13f,muted)
+        val scope=beeScope
+        if(scope!=null&&BeeArchiveScheduler.revision(this,scope)>catalogBeeRevision)
+            label(body,"New imported records are available.",13f,gold)
+        action(body,"Refresh imported records"){if(!loading)scan()}
         search(c,imports=true)
     }
     private fun title(e:RemoteVaultCatalog.Entry):String{
@@ -714,6 +745,7 @@ class MegaWorkspaceActivity : Activity(){
             runOnUiThread{
                 if(isDestroyed||scope!=beeScope)return@runOnUiThread
                 beeState=result.getOrNull();beeReady=true
+                if(beeState!=null)BeeArchiveScheduler.ensure(this,scope)
                 beeInfo=if(result.isFailure)"Stored Bee connection could not be read. Reconnect." else ""
                 if(settingsOpen||view=="Today")render()
             }
@@ -721,7 +753,7 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun showBeeConnection(){
         val scope=beeScope?:return;val a=api?:return;val root=rootHandle?:return
-        if(!beeReady||beeWorking||taskBusy||!beeActive(scope,a,root))return
+        if(!beeReady||beeWorking||taskBusy||BeeArchiveJob.running()||!beeActive(scope,a,root))return
         if(beeState==null){connectBee();return}
         android.app.AlertDialog.Builder(this).setTitle("Bee connection")
             .setMessage(beeInfo.ifBlank{"Connected for conversation and fact imports."})
@@ -782,7 +814,7 @@ class MegaWorkspaceActivity : Activity(){
         android.app.AlertDialog.Builder(this).setTitle("Disconnect Bee?")
             .setMessage("Removes the saved token from this phone only. Existing imported notes are preserved.")
             .setNegativeButton("Cancel",null).setPositiveButton("Disconnect"){_,_->
-                beeWorking=true;render()
+                BeeArchiveScheduler.disable(this,scope);beeWorking=true;render()
                 worker.execute{
                     val ok=runCatching{BeeCredentialStore(applicationContext,scope).forget()}.isSuccess
                     runOnUiThread{if(!isDestroyed&&scope==beeScope){beeWorking=false;if(ok){beeState=null;beeInfo=""}else beeInfo="Could not remove the local Bee connection. Try again.";render()}}
@@ -947,7 +979,7 @@ class MegaWorkspaceActivity : Activity(){
         val properties=props[e.id]
         val isBee=e.folderPath().split("/").any{it.equals("Bee",true)}||(properties!=null&&beeTaskSource(properties))
         val beeEditable=isBee&&properties!=null&&canonicalBee(e,properties)&&TaskMarkdown.taskToggleable(properties)
-        if(taskBusy||MegaNoteWriter.busy()||!NoteWritePolicy.editable(e)||e.fingerprint.isEmpty()||
+        if(taskBusy||MegaNoteWriter.busy()||BeeArchiveJob.running()||!NoteWritePolicy.editable(e)||e.fingerprint.isEmpty()||
             (if(isBee)!beeEditable else properties==null||!TaskMarkdown.localEditable(properties))){
             result(MegaNoteWriter.Result(false,"This task cannot be edited locally."));return
         }
@@ -972,7 +1004,7 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun syncBeeCompletion(e:RemoteVaultCatalog.Entry,p:RemoteVaultCatalog.Properties,target:Boolean,result:(MegaNoteWriter.Result)->Unit){
         val scope=beeScope;val state=beeState;val a=api;val root=rootHandle
-        if(scope==null||state==null||a==null||root==null||!beeReady||beeWorking||!beeActive(scope,a,root)){
+        if(scope==null||state==null||a==null||root==null||!beeReady||beeWorking||BeeArchiveJob.running()||!beeActive(scope,a,root)){
             result(MegaNoteWriter.Result(false,"Connect Bee in Settings to update this task."));return
         }
         taskBusy=true;beeWorking=true;pendingTaskCompletion=e.id to target;render()
@@ -1006,32 +1038,45 @@ class MegaWorkspaceActivity : Activity(){
             }
         }
     }
+    // Update the in-memory catalog from the verified upload rather than walking
+    // every remote folder again. The on-device search index sees its new revision
+    // on the next search and keeps all unchanged records.
+    private fun acceptSavedNote(a:MegaApiAndroid,root:Long,original:RemoteVaultCatalog.Entry?,
+                                result:MegaNoteWriter.Result,raw:String,retainPosition:Boolean=false){
+        if(!result.saved||api!==a||rootHandle!=root||!MegaRuntime.matches(a,root))return
+        val c=catalog
+        val replacement=result.savedEntry
+        val updated=if(c!=null&&c.root==root&&replacement!=null)c.withSavedNote(original,replacement) else null
+        if(updated==null||replacement==null){
+            // The upload is verified, but local metadata is stale or incomplete.
+            // Retain the safe recovery behavior only for this exceptional case.
+            generation++;catalog=null;loading=false;catalogError=null
+            props.clear();attempted.clear();propertiesRunning=false;page=0
+            if(foreground)scan()
+            return
+        }
+        if(original!=null){
+            if(retainPosition){
+                val key=TaskOrderStore.key(original)
+                props[original.id]?.let{previous->taskGroupOverrides.putIfAbsent(key,taskDone(original,previous))}
+                confirmedBeeStatus.remove(key)
+            }
+            props.remove(original.id);attempted.remove(original.id)
+        }
+        props[replacement.id]=RemoteVaultCatalog.properties(raw);attempted.add(replacement.id)
+        catalog=updated
+        render();maybeLoadProperties()
+    }
     private fun submitTask(parent:Long,name:String,original:RemoteVaultCatalog.Entry?,raw:String,retainPosition:Boolean=false,done:(MegaNoteWriter.Result)->Unit){
         val a=api;val r=rootHandle;val account=a?.myEmail
-        if(a==null||r==null||account==null||taskBusy||MegaNoteWriter.busy()){done(MegaNoteWriter.Result(false,"MEGA not ready. Refresh first."));return}
+        if(a==null||r==null||account==null||taskBusy||MegaNoteWriter.busy()||BeeArchiveJob.running()){done(MegaNoteWriter.Result(false,"MEGA not ready. Refresh first."));return}
         val bytes=try{NoteWritePolicy.checkedBytes(raw)}catch(ex:Exception){done(MegaNoteWriter.Result(false,ex.message?:"Invalid task"));return}
         taskBusy=true;render()
         MegaNoteWriter.save(applicationContext,a,MegaNoteWriter.Request(account,r,parent,name,original,bytes)){result->
             taskBusy=false;if(isDestroyed||isFinishing)return@save
             if(result.saved){
                 Toast.makeText(this,"Task saved",Toast.LENGTH_SHORT).show()
-                val replacement=result.savedEntry;val c=catalog
-                if(retainPosition&&original!=null&&replacement!=null&&c!=null&&c.entries.any{it.id==original.id}){
-                    val key=TaskOrderStore.key(original)
-                    val previous=props[original.id]
-                    if(previous!=null)taskGroupOverrides.putIfAbsent(key,taskDone(original,previous))
-                    // Writer already verified the new remote node and version history.
-                    // Replace only its catalog record and task properties; keep the
-                    // remaining list, scroll offset, and original grouping intact.
-                    val updated=RemoteVaultCatalog.properties(raw)
-                    props.remove(original.id);attempted.remove(original.id)
-                    props[replacement.id]=updated;attempted.add(replacement.id)
-                    catalog=RemoteVaultCatalog(c.root,c.entries.map{if(it.id==original.id)replacement else it},c.partial)
-                    confirmedBeeStatus.remove(key)
-                }else{
-                    generation++;catalog=null;loading=false;catalogError=null;props.clear();attempted.clear();propertiesRunning=false
-                    if(foreground)scan()
-                }
+                acceptSavedNote(a,r,original,result,raw,retainPosition)
             }else if(!retainPosition)render()
             done(result)
         }
@@ -1114,10 +1159,18 @@ class MegaWorkspaceActivity : Activity(){
                     body.post{if(!isDestroyed&&!propertiesRunning&&view=="Today"&&catalog!=null)loadProperties()}
                 return
             }
-            val e=next[i];attempted.add(e.id)
+            val e=next[i]
+            // An incremental save may have replaced this exact entry while the
+            // property loader was reading older metadata. Keep the other reads,
+            // but do not restore stale properties or resurrect an old handle.
+            if(catalog?.entries?.any{it===e}!=true){step(i+1);return}
+            attempted.add(e.id)
             readBytes(e,32768L,true){raw->
-                if(g!=generation||isDestroyed)return@readBytes
-                if(raw!=null){props[e.id]=RemoteVaultCatalog.properties(raw.toString(Charsets.UTF_8));raw.fill(0)}
+                if(g!=generation||isDestroyed){raw?.fill(0);return@readBytes}
+                if(raw!=null){
+                    if(catalog?.entries?.any{it===e}==true)props[e.id]=RemoteVaultCatalog.properties(raw.toString(Charsets.UTF_8))
+                    raw.fill(0)
+                }
                 step(i+1)
             }
         }
@@ -1312,9 +1365,12 @@ class MegaWorkspaceActivity : Activity(){
                         if(draftScope==scope)savedDraft=null
                         Toast.makeText(this,"Saved to MEGA",Toast.LENGTH_SHORT).show()
                         draftSnapshot=null;draftNotice=null;editorSetEnabled=null;editorOpen=false;editorDirty={false};showingNote=false;readRequest++
-                        generation++;catalog=null;loading=false;catalogError=null
-                        props.clear();attempted.clear();propertiesRunning=false;page=0
-                        if(foreground)scan()
+                        acceptSavedNote(a,root,original,result,text)
+                        // If a connection changed while the draft was being
+                        // cleared, do not apply metadata from the previous scope.
+                        val current=api;val currentRoot=rootHandle
+                        if(current!=null&&currentRoot!=null)prepareDraftScope(current,currentRoot)
+                        render()
                     }
                 }
             }

@@ -21,7 +21,7 @@ internal object MegaRuntime {
         data class Ready(val client:MegaApiAndroid,val saved:MegaSessionStore.State):State()
         data class Failed(val title:String,val detail:String,val canForget:Boolean):State()
     }
-    private var state:State=State.SignIn()
+    @Volatile private var state:State=State.SignIn()
     private var client:MegaApiAndroid?=null
     private val observers=LinkedHashSet<(State)->Unit>()
     private var serial=0
@@ -44,7 +44,7 @@ internal object MegaRuntime {
         check(directory.isDirectory||directory.mkdirs())
         check(directory.isDirectory&&directory.canWrite())
         // A new process has no active transfers; clean abandoned note previews.
-        context.cacheDir.listFiles()?.filter{it.name.startsWith("cp-note-write-")&&it.name.endsWith(".tmp")}?.forEach{it.delete()}
+        context.cacheDir.listFiles()?.filter{(it.name.startsWith("cp-note-write-")||it.name.startsWith("cp-bee-archive-"))&&it.name.endsWith(".tmp")}?.forEach{it.delete()}
         File(context.cacheDir,"mega-note-preview").listFiles()?.filter{it.name.endsWith(".tmp")}?.forEach{it.delete()}
         MegaApiJava.setLogLevel(MegaApiJava.LOG_LEVEL_FATAL)
         return MegaApiAndroid(null,"CommonplaceAndroid/0.4.0",directory.absolutePath).also{
@@ -69,7 +69,7 @@ internal object MegaRuntime {
         else publish(State.SignIn())
     }
     fun connect(context:Context,previous:MegaSessionStore.State?,email:String?,password:String?,otp:String?) {
-        if(state is State.Working||MegaNoteWriter.busy())return
+        if(state is State.Working||MegaNoteWriter.busy()||BeeArchiveJob.running())return
         val app=context.applicationContext
         val id=++serial
         publish(State.Working("Connecting to MEGA","Establishing a private connection…"))
@@ -119,23 +119,27 @@ internal object MegaRuntime {
         })
     }
     fun refresh(context:Context) {
-        if(MegaNoteWriter.busy())return
+        if(MegaNoteWriter.busy()||BeeArchiveJob.running())return
         val current=state as? State.Ready?:return
         val id=++serial
         loadNodes(context.applicationContext,current.client,current.saved,id)
     }
     fun select(context:Context,vault:Long?):MegaSessionStore.State {
-        check(!MegaNoteWriter.busy())
+        check(!MegaNoteWriter.busy()&&!BeeArchiveJob.running())
         val current=state as? State.Ready?:error("No ready connection")
-        if(current.saved.vault!=vault)VaultSearchIndex.clear(context.applicationContext)
+        if(current.saved.vault!=vault){
+            BeeArchiveScheduler.enabledScope(context)?.let{BeeArchiveScheduler.disable(context,it)}
+            VaultSearchIndex.clear(context.applicationContext)
+        }
         val updated=current.saved.copy(vault=vault)
         MegaSessionStore(context.applicationContext).save(updated)
         state=current.copy(saved=updated)
         return updated
     }
     fun forget(context:Context) {
-        if(state is State.Working||MegaNoteWriter.busy())return
+        if(state is State.Working||MegaNoteWriter.busy()||BeeArchiveJob.running())return
         val app=context.applicationContext
+        BeeArchiveScheduler.enabledScope(app)?.let{BeeArchiveScheduler.disable(app,it)}
         val id=++serial
         publish(State.Working("Disconnecting MEGA","Removing only this app’s local connection…"))
         fun clear(){

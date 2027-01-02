@@ -1,0 +1,53 @@
+name: Validate pending Android source (no APK)
+on:
+  push:
+    branches: [android-next]
+    paths: ['android/**', '.github/workflows/validate-android-next.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mega-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MEGA_REV: f9ca0dc74d922ce7925449bed3bc1941824c79c3
+      SDK_ARTIFACT: '18417333166'
+      SDK_ZIP_SHA: cb52f4a5acbd1c65c5a0614af93d09ac6462e844c287b4d17dd0c7f46065027d
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Select JDK 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - name: Verify pinned SDK and complete official Kotlin wrappers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/mega-verified"
+          mkdir -p "$sdk"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SDK_ARTIFACT/zip" > "$sdk/sdk.zip"
+          printf '%s  %s\n' "$SDK_ZIP_SHA" "$sdk/sdk.zip" | sha256sum -c -
+          unzip -q "$sdk/sdk.zip" -d "$sdk"
+          (cd "$sdk"; sha256sum -c SHA256SUMS.txt)
+          grep -Fx "MEGA SDK $MEGA_REV" "$sdk/SOURCES.txt"
+          git init "$RUNNER_TEMP/mega-wrapper-source"
+          git -C "$RUNNER_TEMP/mega-wrapper-source" remote add origin https://github.com/meganz/sdk.git
+          git -C "$RUNNER_TEMP/mega-wrapper-source" fetch --depth=1 origin "$MEGA_REV"
+          git -C "$RUNNER_TEMP/mega-wrapper-source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/mega-wrapper-source" rev-parse HEAD)" = "$MEGA_REV"
+          cp "$RUNNER_TEMP/mega-wrapper-source/bindings/java/nz/mega/sdk/"*.kt "$sdk/java/nz/mega/sdk/"
+          mkdir -p "$sdk/license-assets/third-party/mega"
+          cp "$sdk/licenses/"* "$sdk/SOURCES.txt" "$sdk/license-assets/third-party/mega/"
+          echo "MEGA_SDK_DIR=$sdk" >> "$GITHUB_ENV"
+      - name: Compile and run native JVM unit tests (no APK)
+        working-directory: android
+        run: gradle --no-daemon -PmegaSdkDir="$MEGA_SDK_DIR" :app:testDebugUnitTest
