@@ -223,7 +223,7 @@ class MegaWorkspaceActivity : Activity(){
     private fun render(){
         if(!foreground&&catalog!=null)return
         if(showingNote)return
-        if(searching)cancelSearch()
+        if(view=="Search"||searching)cancelSearch()
         layout(if(view=="Media")"Media Archive" else view)
         label(body,status,13f,muted)
         val c=catalog
@@ -338,12 +338,13 @@ class MegaWorkspaceActivity : Activity(){
         val indexed=HashSet<Long>();val skipped=HashSet<Long>();val unavailable=HashSet<Long>()
         var preparing=true;var failed=false;var queryTicket=0;var buildTicket=0
         var indexedQuery="";var queryError=""
-        val hits=HashSet<Long>()
+        val hits=HashSet<Long>();var lastMatchCount=0
         fun active()=screen==searchRun&&view=="Search"&&foreground&&!isDestroyed&&!showingNote
-        fun draw(){
+        fun draw(redrawResults:Boolean=true){
             if(!active())return
             val q=query.trim()
-            val matches=if(q.isBlank())emptyList() else all.filter{e->e.path.contains(q,ignoreCase=true)||(indexedQuery==q&&hits.contains(e.id))}
+            val matches=if(!redrawResults||q.isBlank())emptyList() else all.filter{e->e.path.contains(q,ignoreCase=true)||(indexedQuery==q&&hits.contains(e.id))}
+            if(redrawResults)lastMatchCount=matches.size
             val checked=indexed.size+skipped.size+unavailable.size
             progress.max=candidates.size.coerceAtLeast(1);progress.progress=checked
             progress.visibility=if(preparing||searching||checked>0)View.VISIBLE else View.GONE
@@ -351,7 +352,7 @@ class MegaWorkspaceActivity : Activity(){
             summary.text=when{
                 preparing->"Opening local search index…"
                 failed->"Search index unavailable. Clear it and rebuild."
-                else->"${matches.size} matches · ${indexed.size}/${candidates.size} notes indexed"+(if(searching)" · Indexing…" else "")+
+                else->"$lastMatchCount matches · ${indexed.size}/${candidates.size} notes indexed"+(if(searching)" · Indexing…" else "")+
                     (if(skipped.isNotEmpty())" · ${skipped.size} restricted/unsupported" else "")+
                     (if(unavailable.isNotEmpty())" · ${unavailable.size} unavailable; retry" else "")
             }
@@ -361,14 +362,17 @@ class MegaWorkspaceActivity : Activity(){
             start.text=if(indexed.isEmpty())"Build index" else if(checked>=candidates.size&&unavailable.isEmpty())"Index up to date" else "Update index"
             start.isEnabled=!preparing&&!failed&&!searching&&session!=null&&(indexed.size+skipped.size<candidates.size)
             stop.isEnabled=searching;clear.isEnabled=!preparing&&!searching
-            results.removeAllViews()
-            matches.take(100).forEach{noteRow(results,it,if(indexedQuery==q&&hits.contains(it.id))"Content match" else "")}
-            if(matches.size>100)label(results,"Showing the first 100. Narrow your search.",13f,muted)
+            if(redrawResults){
+                results.removeAllViews()
+                matches.take(100).forEach{noteRow(results,it,if(indexedQuery==q&&hits.contains(it.id))"Content match" else "")}
+                if(matches.size>100)label(results,"Showing the first 100. Narrow your search.",13f,muted)
+            }
         }
         fun localQuery(){
             if(!active())return
             val q=query.trim();val ticket=++queryTicket;val held=session
-            hits.clear();indexedQuery="";queryError="";draw()
+            if(indexedQuery!=q){hits.clear();indexedQuery="";queryError="";draw()}
+            else draw(false)
             if(q.isBlank()||held==null)return
             worker.execute{
                 val result=try{VaultSearchIndex.query(applicationContext,held,q) to ""}
@@ -408,7 +412,7 @@ class MegaWorkspaceActivity : Activity(){
                                 if(!active()||token!=buildTicket)return@runOnUiThread
                                 inflight--
                                 when(outcome){1->indexed.add(entry.id);0->skipped.add(entry.id);else->unavailable.add(entry.id)}
-                                if((indexed.size+skipped.size+unavailable.size)%16==0)localQuery() else draw()
+                                if((indexed.size+skipped.size+unavailable.size)%16==0)localQuery() else draw(false)
                                 input.post{advance()}
                             }
                         }
