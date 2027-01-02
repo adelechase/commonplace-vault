@@ -25,6 +25,16 @@ public class SearchIndexTokensTest {
         assertNull(SearchIndexTokens.index("---\nprivacy: restricted\nceramic",key));
         assertNull(SearchIndexTokens.index("---\nprivacy: personal\nprivacy: restricted\n---\nceramic",key));
     }
+    @Test public void explicitBeeRecordScopeAllowsPrivateLocalSearchButRejectsMalformedRecords(){
+        String raw="---\nsource: bee\nprivacy: restricted\n---\nsynthetic conversation";
+        assertNull(SearchIndexTokens.index(raw,key));
+        String terms=SearchIndexTokens.index(raw,key,true);
+        assertNotNull(terms);
+        assertTrue(Arrays.asList(terms.split(" ")).contains(SearchIndexTokens.query("conversation",key)));
+        assertFalse(terms.contains("conversation"));
+        assertNull(SearchIndexTokens.index("---\nprivacy: restricted\nsynthetic conversation",key,true));
+        assertNull(SearchIndexTokens.index("---\nprivacy: restricted\nprivacy: personal\n---\nsynthetic conversation",key,true));
+    }
     @Test public void querySyntaxIsDataNotSqlOrFtsOperators(){
         String q=SearchIndexTokens.query("ceramic OR \"wheel\" * -",key);
         assertTrue(q.matches("t[0-9a-f]{32}( t[0-9a-f]{32})*"));

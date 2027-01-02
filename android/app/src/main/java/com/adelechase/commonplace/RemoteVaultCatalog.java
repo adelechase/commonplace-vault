@@ -29,15 +29,21 @@ final class RemoteVaultCatalog {
     RemoteVaultCatalog(long root,List<Entry> entries,boolean partial){
         this.root=root;this.entries=Collections.unmodifiableList(new ArrayList<>(entries));this.partial=partial;
         Map<Long,Long> parent=new HashMap<>();for(Entry e:entries)parent.put(e.id,e.parent);
-        for(Entry e:entries)if(e.note()&&!e.archive&&!e.hidden){
+        for(Entry e:entries)if(e.note()&&!e.archive&&!e.hidden&&!beeImportOnly(e)){
             long p=e.parent;Set<Long> visited=new HashSet<>();
             while(visited.add(p)){counts.merge(p,1,Integer::sum);if(p==root)break;Long next=parent.get(p);if(next==null)break;p=next;}
         }
     }
-    List<Entry> notes(){List<Entry> out=new ArrayList<>();for(Entry e:entries)if(e.note()&&!e.archive&&!e.hidden)out.add(e);out.sort(Comparator.comparingLong((Entry e)->e.modified).reversed().thenComparing(e->e.path));return out;}
-    List<Entry> folders(){List<Entry> out=new ArrayList<>();for(Entry e:entries)if(e.folder&&!e.archive&&!e.hidden)out.add(e);out.sort(Comparator.comparing(e->e.path.toLowerCase(Locale.ROOT)));return out;}
+    List<Entry> notes(){List<Entry> out=new ArrayList<>();for(Entry e:entries)if(e.note()&&!e.archive&&!e.hidden&&!beeImportOnly(e))out.add(e);out.sort(Comparator.comparingLong((Entry e)->e.modified).reversed().thenComparing(e->e.path));return out;}
+    List<Entry> importNotes(){
+        List<Entry> out=new ArrayList<>();
+        for(Entry e:entries)if(importSearchCandidate(e))out.add(e);
+        out.sort(Comparator.comparingLong((Entry e)->e.modified).reversed().thenComparing(e->e.path));
+        return out;
+    }
+    List<Entry> folders(){List<Entry> out=new ArrayList<>();for(Entry e:entries)if(e.folder&&!e.archive&&!e.hidden&&!beeImportOnly(e))out.add(e);out.sort(Comparator.comparing(e->e.path.toLowerCase(Locale.ROOT)));return out;}
     List<Entry> children(long parent,boolean archive){
-        List<Entry> out=new ArrayList<>();for(Entry e:entries)if(e.parent==parent&&!e.hidden&&e.archive==archive)out.add(e);
+        List<Entry> out=new ArrayList<>();for(Entry e:entries)if(e.parent==parent&&!e.hidden&&e.archive==archive&&(archive||!beeImportOnly(e)))out.add(e);
         out.sort(Comparator.comparing((Entry e)->!e.folder).thenComparing(e->e.name.toLowerCase(Locale.ROOT)));return out;
     }
     List<Entry> search(String query){
@@ -55,12 +61,30 @@ final class RemoteVaultCatalog {
     static boolean pathHas(Entry e,String... names){
         String[] parts=e.path.split("/");for(int i=0;i<parts.length-1;i++)for(String n:names)if(segment(parts[i]).equals(n))return true;return false;
     }
+    // The existing archive layout is 11 Imports/Bee/<type>/... .
+    // Match exact normalized folder segments, not incidental filenames or regular Tasks/Bee.
+    static boolean beeArchive(Entry e){
+        String[] parts=e.path.split("/");
+        return parts.length>=2&&segment(parts[0]).equals("imports")&&segment(parts[1]).equals("bee");
+    }
+    static boolean beeJournal(Entry e){
+        String[] parts=e.path.split("/");
+        return beeArchive(e)&&parts.length>=3&&segment(parts[2]).equals("journals")&&(e.folder||parts.length>=4);
+    }
+    static boolean beeImportOnly(Entry e){
+        // Preserve the shared parent folder for the regular journal subtree. All
+        // other raw Bee records (including unknown future categories) are import-only.
+        return beeArchive(e)&&!(e.folder&&e.path.split("/").length==2)&&!beeJournal(e);
+    }
+    static boolean importSearchCandidate(Entry e){
+        return e.note()&&!e.archive&&!e.hidden&&beeImportOnly(e);
+    }
     static boolean dashboardCandidate(Entry e){
         return e.note()&&!e.archive&&!e.hidden&&!e.name.toLowerCase(Locale.ROOT).startsWith("template -")
             &&!pathHas(e,"imports","attachments","archive","system");
     }
     static boolean contentSearchCandidate(Entry e){
-        return e.note()&&!e.archive&&!e.hidden&&!pathHas(e,"system","attachments","archive");
+        return e.note()&&!e.archive&&!e.hidden&&!beeImportOnly(e)&&!pathHas(e,"system","attachments","archive");
     }
     static boolean contentMatches(String raw,String query){
         String q=query.trim().toLowerCase(Locale.ROOT);
@@ -89,7 +113,7 @@ final class RemoteVaultCatalog {
             String relative=note.path.contains("/")?note.path.substring(0,note.path.lastIndexOf('/')+1)+raw:raw;
             Entry match=null;int best=0;boolean duplicate=false;
             for(Entry e:entries){
-                if(e.archive||e.hidden||previewKind(e).isEmpty())continue;
+                if(e.archive||e.hidden||beeImportOnly(e)||previewKind(e).isEmpty())continue;
                 int rank=e.path.equals(raw)||e.path.equals(relative)?2:(!raw.contains("/")&&e.name.equals(raw)?1:0);
                 if(rank>best){best=rank;match=e;duplicate=false;}
                 else if(rank>0&&rank==best&&match!=null&&match.id!=e.id)duplicate=true;

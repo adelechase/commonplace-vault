@@ -41,12 +41,41 @@ public class RemoteVaultCatalogTest {
         assertFalse(RemoteVaultCatalog.dashboardCandidate(e(5,1,"Private.md","11 Imports/Bee/Private.md",false,false)));
     }
     @Test public void searchesBeeTextButNotRestrictedOrArchive(){
-        assertTrue(RemoteVaultCatalog.contentSearchCandidate(e(11,2,"Bee.md","11 Imports/Bee/Bee.md",false,false)));
+        assertFalse(RemoteVaultCatalog.contentSearchCandidate(e(11,2,"Bee.md","11 Imports/Bee/Bee.md",false,false)));
+        assertTrue(RemoteVaultCatalog.importSearchCandidate(e(11,2,"Bee.md","11 Imports/Bee/Bee.md",false,false)));
         assertFalse(RemoteVaultCatalog.contentSearchCandidate(e(12,2,"Bee.md","Media Archive/Bee.md",false,true)));
         assertFalse(RemoteVaultCatalog.contentSearchCandidate(e(13,2,"config.md","02 System/config.md",false,false)));
         assertTrue(RemoteVaultCatalog.contentMatches("---\ntype: memory\nprivacy: personal\n---\nPottery wheel", "POTTERY"));
         assertFalse(RemoteVaultCatalog.contentMatches("---\nprivacy: restricted\n---\nPottery wheel", "pottery"));
         assertFalse(RemoteVaultCatalog.contentMatches("Pottery wheel", " "));
+    }
+    @Test public void importAndRegularLibraryAreMutuallyExclusive(){
+        var journal=e(5,4,"Journal.md","11 Imports/Bee/Journals/Journal.md",false,false);
+        var fact=e(7,6,"Fact.md","11 Imports/Bee/Facts/Fact.md",false,false);
+        var conversation=e(9,8,"Conversation.md","11 Imports/Bee/Conversations/Conversation.md",false,false);
+        var summary=e(10,3,"Summary.md","11 Imports/Bee/Daily Summaries/Summary.md",false,false);
+        var insight=e(11,3,"Insight.md","11 Imports/Bee/Insights/Insight.md",false,false);
+        var rawTodo=e(12,3,"Todo.md","11 Imports/Bee/Todos/Todo.md",false,false);
+        var task=e(13,1,"Bee todo id.md","04 Tasks/Bee/Bee todo id.md",false,false);
+        var note=e(14,1,"Facts about bees.md","Notes/Facts about bees.md",false,false);
+        var c=new RemoteVaultCatalog(1,Arrays.asList(
+            e(2,1,"11 Imports","11 Imports",true,false),e(3,2,"Bee","11 Imports/Bee",true,false),
+            e(4,3,"Journals","11 Imports/Bee/Journals",true,false),e(6,3,"Facts","11 Imports/Bee/Facts",true,false),
+            e(8,3,"Conversations","11 Imports/Bee/Conversations",true,false),
+            journal,fact,conversation,summary,insight,rawTodo,task,note),false);
+        assertEquals(Set.of(journal,task,note),new HashSet<>(c.notes()));
+        assertEquals(Set.of(fact,conversation,summary,insight,rawTodo),new HashSet<>(c.importNotes()));
+        assertEquals(3,c.noteCount(1));assertEquals(1,c.noteCount(3));
+        assertEquals(1,c.children(3,false).size());
+        assertTrue(c.folders().stream().noneMatch(x->x.id==6||x.id==8));
+        assertTrue(c.search("conversation").isEmpty());
+        assertTrue(RemoteVaultCatalog.contentSearchCandidate(journal));
+        assertTrue(RemoteVaultCatalog.contentSearchCandidate(task));
+        assertFalse(RemoteVaultCatalog.importSearchCandidate(journal));
+        for(var entry:c.importNotes()){
+            assertFalse(RemoteVaultCatalog.contentSearchCandidate(entry));
+            assertTrue(RemoteVaultCatalog.importSearchCandidate(entry));
+        }
     }
     @Test public void linkedMediaRequiresUniqueScopedFileAndExcludesArchive(){
         RemoteVaultCatalog.Entry note=e(2,1,"Note.md","Notes/Note.md",false,false);

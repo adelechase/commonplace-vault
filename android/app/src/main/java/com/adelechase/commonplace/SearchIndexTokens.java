@@ -40,8 +40,14 @@ final class SearchIndexTokens {
         }catch(java.security.GeneralSecurityException e){throw new IllegalStateException(e);}
     }
     static String index(String note,byte[] key){
+        return index(note,key,false);
+    }
+    // Only passed for explicitly selected, path-scoped Bee archive records or
+    // Bee journals the owner chose for the regular library. Other restricted
+    // or malformed notes remain excluded.
+    static String index(String note,byte[] key,boolean allowRestrictedBeeRecord){
         RemoteVaultCatalog.Properties p=RemoteVaultCatalog.properties(note);
-        if(!p.valid||p.restricted)return null;
+        if(!p.valid||(p.restricted&&!(allowRestrictedBeeRecord&&"restricted".equalsIgnoreCase(p.privacy))))return null;
         return encode(words(note,MAX_TERMS),key);
     }
     static String query(String input,byte[] key){return encode(words(input,MAX_QUERY_TERMS),key);}

@@ -40,6 +40,8 @@ class MegaWorkspaceActivity : Activity(){
     private lateinit var body:LinearLayout
     private var view="Studio"
     private var settingsOpen=false
+    private var importLibraryOpen=false
+    private var importQuery=""
     private var folder:Long?=null
     private var mediaFolder:Long?=null
     private var query=""
@@ -358,7 +360,7 @@ class MegaWorkspaceActivity : Activity(){
         // The native checkbox itself changes immediately. Do not rebuild its
         // entire scrolling parent while the provider/MEGA write is pending.
         if(currentLayoutToday&&taskBusy&&pendingTaskCompletion!=null)return
-        if(settingsOpen){renderAppSettings();return}
+        if(settingsOpen){if(importLibraryOpen)renderImportLibrary() else renderAppSettings();return}
         if(view=="Search"||searching)cancelSearch()
         layout(if(view=="Media")"Media Archive" else view)
         label(body,status,13f,muted)
@@ -391,7 +393,7 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun closeAppSettings(){
         if(beeWorking)return
-        settingsOpen=false;render();maybeLoadProperties()
+        importLibraryOpen=false;cancelSearch();settingsOpen=false;render();maybeLoadProperties()
     }
     private fun renderAppSettings(){
         layout("Settings",true){closeAppSettings()}
@@ -416,6 +418,24 @@ class MegaWorkspaceActivity : Activity(){
         body.addView(button("Manage Bee connection"){showBeeConnection()}.apply{
             isEnabled=available&&!taskBusy
         },LinearLayout.LayoutParams(-1,-2))
+        divider(body)
+        label(body,"Library",18f,ink,true)
+        body.addView(button("Import Library"){openImportLibrary()}.apply{isEnabled=catalog!=null&&!taskBusy},LinearLayout.LayoutParams(-1,-2))
+        label(body,"Bee conversations, facts and other archived source records.",13f,muted)
+    }
+    private fun openImportLibrary(){
+        if(catalog==null||!settingsOpen||taskBusy)return
+        cancelSearch();importLibraryOpen=true;importQuery="";render()
+    }
+    private fun closeImportLibrary(){
+        cancelSearch();importLibraryOpen=false;render()
+    }
+    private fun renderImportLibrary(){
+        cancelSearch()
+        layout("Import Library",true){closeImportLibrary()}
+        val c=catalog
+        if(c==null){label(body,"Connect to your vault to browse imported records.",14f,muted);return}
+        search(c,imports=true)
     }
     private fun title(e:RemoteVaultCatalog.Entry):String{
         val p=props[e.id]
@@ -482,12 +502,14 @@ class MegaWorkspaceActivity : Activity(){
             if((page+1)*80<children.size)action(body,"More"){page++;render()}
         }
     }
-    private fun search(c:RemoteVaultCatalog){
-        label(body,"Search your notes",18f,ink,true)
+    private fun search(c:RemoteVaultCatalog,imports:Boolean=false){
+        val area=if(imports)VaultSearchIndex.Area.IMPORTS else VaultSearchIndex.Area.REGULAR
+        fun currentQuery()=if(imports)importQuery else query
+        label(body,if(imports)"Search imported records" else "Search your notes",18f,ink,true)
         label(body,"Search",13f,muted)
         val input=EditText(this).apply{
-            setTextColor(ink);setHintTextColor(muted);hint="Title, path, or words in a note"
-            setSingleLine(true);setText(query);minHeight=dp(48)
+            setTextColor(ink);setHintTextColor(muted);hint=if(imports)"Search Bee imports" else "Title, path, or words in a note"
+            setSingleLine(true);setText(currentQuery());minHeight=dp(48)
             imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
         }
         body.addView(input)
@@ -503,18 +525,18 @@ class MegaWorkspaceActivity : Activity(){
         body.addView(clear,LinearLayout.LayoutParams(-1,-2))
         val results=col();body.addView(results)
         val screen=searchRun
-        val all=c.notes()
-        val candidates=all.filter{RemoteVaultCatalog.contentSearchCandidate(it)}
+        val all=if(imports)c.importNotes() else c.notes()
+        val candidates=all.filter{if(imports)RemoteVaultCatalog.importSearchCandidate(it) else RemoteVaultCatalog.contentSearchCandidate(it)}
         var session:VaultSearchIndex.Session?=null
         val indexed=HashSet<Long>();val skipped=HashSet<Long>();val unavailable=HashSet<Long>()
         var preparing=true;var failed=false;var queryTicket=0;var buildTicket=0
         var indexedQuery="";var queryError=""
-        val hits=HashSet<Long>();var lastMatchCount=0
-        fun active()=screen==searchRun&&view=="Search"&&foreground&&!isDestroyed&&!showingNote
+        val hits=HashSet<Long>();var lastMatchCount=0;var displayLimit=100
+        fun active()=screen==searchRun&&foreground&&!isDestroyed&&!showingNote&&(if(imports)settingsOpen&&importLibraryOpen else !settingsOpen&&view=="Search")
         fun draw(redrawResults:Boolean=true){
             if(!active())return
-            val q=query.trim()
-            val matches=if(!redrawResults||q.isBlank())emptyList() else all.filter{e->e.path.contains(q,ignoreCase=true)||(indexedQuery==q&&hits.contains(e.id))}
+            val q=currentQuery().trim()
+            val matches=if(!redrawResults)emptyList() else if(q.isBlank()){if(imports)all else emptyList()} else all.filter{e->e.path.contains(q,ignoreCase=true)||(indexedQuery==q&&hits.contains(e.id))}
             if(redrawResults)lastMatchCount=matches.size
             val checked=indexed.size+skipped.size+unavailable.size
             progress.max=candidates.size.coerceAtLeast(1);progress.progress=checked
@@ -535,13 +557,17 @@ class MegaWorkspaceActivity : Activity(){
             stop.isEnabled=searching;clear.isEnabled=!preparing&&!searching
             if(redrawResults){
                 results.removeAllViews()
-                matches.take(100).forEach{noteRow(results,it,if(indexedQuery==q&&hits.contains(it.id))"Content match" else "")}
-                if(matches.size>100)label(results,"Showing the first 100. Narrow your search.",13f,muted)
+                matches.take(displayLimit).forEach{noteRow(results,it,if(indexedQuery==q&&hits.contains(it.id))"Content match" else "")}
+                if(matches.size>displayLimit){
+                    if(imports)action(results,"Show more records (${matches.size-displayLimit} remaining)"){displayLimit+=100;draw()}
+                    else label(results,"Showing the first 100. Narrow your search.",13f,muted)
+                }
+                if(imports&&matches.isEmpty())label(results,if(q.isBlank())"No imported records yet." else "No matching records.",14f,muted)
             }
         }
         fun localQuery(){
             if(!active())return
-            val q=query.trim();val ticket=++queryTicket;val held=session
+            val q=currentQuery().trim();val ticket=++queryTicket;val held=session
             if(indexedQuery!=q){hits.clear();indexedQuery="";queryError="";draw()}
             else draw(false)
             if(q.isBlank()||held==null)return
@@ -550,7 +576,7 @@ class MegaWorkspaceActivity : Activity(){
                 catch(_:IllegalArgumentException){emptySet<Long>() to "Use 12 or fewer distinct search words."}
                 catch(_:Exception){emptySet<Long>() to "Could not query the local index. Try clearing and rebuilding."}
                 runOnUiThread{
-                    if(!active()||ticket!=queryTicket||q!=query.trim())return@runOnUiThread
+                    if(!active()||ticket!=queryTicket||q!=currentQuery().trim())return@runOnUiThread
                     hits.clear();hits.addAll(result.first.filter{indexed.contains(it)})
                     indexedQuery=q;queryError=result.second;draw()
                 }
@@ -588,8 +614,9 @@ class MegaWorkspaceActivity : Activity(){
                             }
                         }
                     }
-                    if(entry.size>2L*1024*1024)complete(null,true)
-                    else readBytes(entry,2L*1024*1024,false,true){complete(it,false)}
+                    val max=if(imports||RemoteVaultCatalog.beeJournal(entry))5L*1024*1024 else 2L*1024*1024
+                    if(entry.size>max)complete(null,true)
+                    else readBytes(entry,max,false,true){complete(it,false)}
                 }
             }
             advance()
@@ -601,7 +628,7 @@ class MegaWorkspaceActivity : Activity(){
             val account=api?.myEmail?:run{preparing=false;failed=true;draw();return}
             val scope=VaultSearchIndex.scope(account,r)
             worker.execute{
-                val existing=try{VaultSearchIndex.prepare(applicationContext,scope,candidates)}catch(_:Exception){null}
+                val existing=try{VaultSearchIndex.prepare(applicationContext,scope,candidates,area)}catch(_:Exception){null}
                 runOnUiThread{
                     if(!active())return@runOnUiThread
                     preparing=false
@@ -615,12 +642,12 @@ class MegaWorkspaceActivity : Activity(){
         start.setOnClickListener{build()}
         stop.setOnClickListener{buildTicket++;searching=false;localQuery()}
         clear.setOnClickListener{
-            android.app.AlertDialog.Builder(this).setTitle("Clear local search index?")
-                .setMessage("This only removes the phone's search index. MEGA files are unchanged.")
+            android.app.AlertDialog.Builder(this).setTitle(if(imports)"Clear Import Library search index?" else "Clear regular search index?")
+                .setMessage("This only removes this library’s index on your phone. The other index and MEGA files are unchanged.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->
                     preparing=true;session=null;queryTicket++;hits.clear();indexed.clear();skipped.clear();unavailable.clear();draw()
                     worker.execute{
-                        val ok=try{VaultSearchIndex.clear(applicationContext);true}catch(_:Exception){false}
+                        val ok=try{VaultSearchIndex.clear(applicationContext,area);true}catch(_:Exception){false}
                         runOnUiThread{if(active()){if(ok)prepare(false)else{preparing=false;failed=true;draw()}}}
                     }
                 }.show()
@@ -632,9 +659,10 @@ class MegaWorkspaceActivity : Activity(){
         input.addTextChangedListener(object:TextWatcher{
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
             override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){
-                query=s?.toString()?:"";val q=query
-                queryTicket++;hits.clear();indexedQuery="";draw()
-                input.postDelayed({if(active()&&q==query)localQuery()},160)
+                val q=s?.toString()?:""
+                if(imports)importQuery=q else query=q
+                displayLimit=100;queryTicket++;hits.clear();indexedQuery="";draw()
+                input.postDelayed({if(active()&&q==currentQuery())localQuery()},160)
             }
             override fun afterTextChanged(s:Editable?){}
         })
@@ -1009,8 +1037,9 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun journal(c:RemoteVaultCatalog){
         label(body,"Memories and journal entries",18f,ink,true)
-        val entries=candidates(c).filter{e->
-            val p=props[e.id];p?.restricted!=true&&(p?.memory()==true||(p==null&&RemoteVaultCatalog.journalHint(e)))
+        val entries=c.notes().filter{e->
+            val p=props[e.id]
+            RemoteVaultCatalog.beeJournal(e)||RemoteVaultCatalog.dashboardCandidate(e)&&p?.restricted!=true&&(p?.memory()==true||(p==null&&RemoteVaultCatalog.journalHint(e)))
         }
         if(entries.isEmpty())label(body,"No journal entries identified yet.",15f,muted)
         notePage(body,entries,"No entries")
@@ -1110,8 +1139,10 @@ class MegaWorkspaceActivity : Activity(){
         if(view=="Today")clearTaskPresentation()
         cancelSearch();closePreview();val request=++readRequest;showingNote=true
         layout(title(e),true);label(body,"Reading from MEGA…",13f,muted)
-        if(e.size>2L*1024*1024){label(body,"This note exceeds the 2 MB preview limit. Use your existing web app or Obsidian to open it.",15f,muted);return}
-        readBytes(e,2L*1024*1024,false,true){bytes->
+        val beeRecord=RemoteVaultCatalog.beeArchive(e)
+        val max=if(beeRecord)5L*1024*1024 else 2L*1024*1024
+        if(e.size>max){label(body,"This note exceeds the ${max/(1024*1024)} MB preview limit. Use Obsidian to open it.",15f,muted);return}
+        readBytes(e,max,false,true){bytes->
             if(request!=readRequest||!showingNote||!foreground){bytes?.fill(0);return@readBytes}
             if(bytes==null){label(body,"Could not read this note. Go back and refresh the vault.",15f,muted);return@readBytes}
             val original=try{NoteWritePolicy.decode(bytes)}catch(_:Exception){null}
@@ -1123,8 +1154,36 @@ class MegaWorkspaceActivity : Activity(){
                 action(body,"Edit note"){openEditor(e,e.parent,e.title(),original)}
             var text=if(p.bodyOffset>0)raw.substring(p.bodyOffset) else raw
             if(text.trimStart().lineSequence().firstOrNull()=="# $noteTitle")text=text.trimStart().substringAfter('\n',"").trimStart()
-            label(body,text.ifEmpty{"(Empty note)"},16f).setTextIsSelectable(true)
-            val links=catalog?.linkedMedia(e,text).orEmpty()
+            if(beeRecord&&text.length>32_000){
+                // Avoid asking TextView to lay out several megabytes of transcript.
+                // Cut at safe UTF-16 boundaries and render one selectable page at a time.
+                val offsets=ArrayList<Int>();offsets.add(0)
+                var at=0
+                while(at<text.length){
+                    var next=minOf(text.length,at+32_000)
+                    if(next<text.length&&Character.isHighSurrogate(text[next-1]))next--
+                    offsets.add(next);at=next
+                }
+                var selected=0
+                val controls=row();body.addView(controls)
+                val previous=button("Previous"){}
+                val position=TextView(this).apply{setTextColor(ink);gravity=Gravity.CENTER}
+                val next=button("Next"){}
+                controls.addView(previous);controls.addView(position,LinearLayout.LayoutParams(0,-2,1f));controls.addView(next)
+                val content=label(body,"",16f).apply{setTextIsSelectable(true)}
+                fun pageText(){
+                    position.text="${selected+1} / ${offsets.size-1}"
+                    previous.isEnabled=selected>0;next.isEnabled=selected<offsets.size-2
+                    content.text=text.substring(offsets[selected],offsets[selected+1])
+                    currentScroll?.scrollTo(0,0)
+                }
+                previous.setOnClickListener{if(selected>0){selected--;pageText()}}
+                next.setOnClickListener{if(selected<offsets.size-2){selected++;pageText()}}
+                pageText()
+            }else label(body,text.ifEmpty{"(Empty note)"},16f).setTextIsSelectable(true)
+            // Archive records are untrusted source material; do not interpret their
+            // text as implicit links to the owner's other files.
+            val links=if(beeRecord)emptyList() else catalog?.linkedMedia(e,text).orEmpty()
             if(links.isNotEmpty()){
                 divider(body);label(body,"Attachments",18f,ink,true)
                 links.forEach{mediaRow(body,it)}
@@ -1316,8 +1375,9 @@ class MegaWorkspaceActivity : Activity(){
         }
     }
     override fun onBackPressed(){
-        if(settingsOpen){closeAppSettings();return}
         if(showingNote){leaveReader();return}
+        if(importLibraryOpen){closeImportLibrary();return}
+        if(settingsOpen){closeAppSettings();return}
         if(view=="Library"&&folder!=null){folder=null;page=0;render();return}
         if(view!="Studio"){navigate("Studio");return}
         super.onBackPressed()
