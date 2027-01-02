@@ -101,13 +101,13 @@ final class RemoteVaultCatalog {
     static boolean taskHint(Entry e){return pathHas(e,"tasks","todos","to-dos");}
     static boolean journalHint(Entry e){return pathHas(e,"memory","memories","journal","journals");}
     static final class Properties {
-        final String title,type,status,created,updated,due,scheduled,occurred,completed,privacy;
+        final String title,type,status,created,updated,due,scheduled,occurred,completed,privacy,source,sourceId;
         final boolean valid,restricted;
         final int bodyOffset;
         Properties(Map<String,String> p,boolean valid,boolean restricted,int offset){
             this.valid=valid;this.restricted=restricted;bodyOffset=offset;
             title=p.getOrDefault("title","");type=p.getOrDefault("type","").toLowerCase(Locale.ROOT);
-            status=p.getOrDefault("status","").toLowerCase(Locale.ROOT);privacy=p.getOrDefault("privacy","");
+            status=p.getOrDefault("status","").toLowerCase(Locale.ROOT);privacy=p.getOrDefault("privacy","");source=p.getOrDefault("source","");sourceId=p.getOrDefault("source_id","");
             created=date(p.get("created"));updated=date(p.get("updated"));due=date(p.get("due"));scheduled=date(p.get("scheduled"));
             occurred=date(p.get("occurred_on"));completed=date(p.get("completed_on"));
         }
@@ -117,7 +117,7 @@ final class RemoteVaultCatalog {
     }
     private static String date(String s){if(s==null||!s.matches("\\d{4}-\\d{2}-\\d{2}"))return "";try{return LocalDate.parse(s).toString();}catch(Exception e){return "";}}
     private static final Pattern FRONT=Pattern.compile("^---[ \\t]*\\n([\\s\\S]*?)\\n---[ \\t]*(?:\\n|$)");
-    private static final Set<String> KEYS=new HashSet<>(Arrays.asList("title","type","status","created","updated","due","scheduled","occurred_on","completed_on","privacy"));
+    private static final Set<String> KEYS=new HashSet<>(Arrays.asList("title","type","status","created","updated","due","scheduled","occurred_on","completed_on","privacy","source","source_id"));
     static String normalized(String body){return body.replaceFirst("^\\uFEFF","").replace("\r\n","\n");}
     /** Parse only the scalar Properties subset used by the existing website. */
     static Properties properties(String input){
@@ -129,8 +129,10 @@ final class RemoteVaultCatalog {
         boolean ambiguous=false;Set<String> seen=new HashSet<>();
         for(String line:m.group(1).split("\n")){
             Matcher kv=Pattern.compile("^([a-z_]+):[ \\t]*(.*)$").matcher(line);if(!kv.matches()||!KEYS.contains(kv.group(1)))continue;
-            String key=kv.group(1);if(!seen.add(key)){vals.remove(key);if(Arrays.asList("type","status","privacy").contains(key))ambiguous=true;continue;}
-            vals.put(key,scalar(kv.group(2)));
+            String key=kv.group(1);if(!seen.add(key)){vals.remove(key);if(Arrays.asList("type","status","privacy","source","source_id").contains(key))ambiguous=true;continue;}
+            String val=scalar(kv.group(2));
+            if((key.equals("source")||key.equals("source_id"))&&val.isEmpty()&&!kv.group(2).trim().isEmpty())ambiguous=true;
+            vals.put(key,val);
         }
         String privacy=vals.getOrDefault("privacy","");
         boolean restricted=ambiguous||(seen.contains("privacy")&&privacy.isEmpty())||"restricted".equalsIgnoreCase(privacy);

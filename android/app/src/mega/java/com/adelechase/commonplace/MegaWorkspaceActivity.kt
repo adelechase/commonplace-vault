@@ -46,6 +46,14 @@ class MegaWorkspaceActivity : Activity(){
     private var showingNote=false
     private var editorOpen=false
     private var editorDirty:()->Boolean={false}
+    private var taskOrderScope:String?=null
+    private var taskOrder:List<String> = emptyList()
+    private var taskOrderReady=false
+    private var taskBusy=false
+    private var taskDragging=false
+    private var taskCompletedExpanded=false
+    private var taskVisibleLimit=120
+    private data class TaskDrag(val scope:String,val key:String)
     private var editorSaving=false
     private var draftScope:String?=null
     private var draftReady=false
@@ -121,19 +129,20 @@ class MegaWorkspaceActivity : Activity(){
                 if(target==null){clearCatalog();status="Choose the folder that contains your Commonplace vault.";render();return}
                 if(api!==state.client||rootHandle!=target){clearCatalog();api=state.client;rootHandle=target}
                 status="MEGA vault · Connected"
-                prepareDraftScope(state.client,target)
+                prepareDraftScope(state.client,target);prepareTaskOrder(state.client,target)
                 if(catalog==null&&!loading)scan() else render()
             }
         }
     }
     private fun clearCatalog(){
+        if(!MegaNoteWriter.busy())taskBusy=false
         generation++;readRequest++;cancelSearch(true);closePreview();api=null;rootHandle=null;catalog=null;catalogError=null;loading=false
         folder=null;mediaFolder=null;page=0;props.clear();attempted.clear();propertiesRunning=false;if(!editorOpen)showingNote=false
     }
     private fun connectSettings(){startActivity(Intent(this,MegaConnectionActivity::class.java))}
     private fun refresh(){
         val a=api;val r=rootHandle
-        if(a==null||r==null||busyConnection)return
+        if(a==null||r==null||busyConnection||taskBusy||MegaNoteWriter.busy())return
         generation++;readRequest++;cancelSearch(true);closePreview();catalog=null;loading=false;catalogError=null;props.clear();attempted.clear()
         propertiesRunning=false;folder=null;mediaFolder=null;page=0;showingNote=false
         MegaRuntime.refresh(this)
@@ -313,12 +322,13 @@ class MegaWorkspaceActivity : Activity(){
         setContentView(root)
     }
     private fun navigate(next:String){
+        if(taskBusy||MegaNoteWriter.busy())return
         cancelSearch(true);closePreview();view=next;folder=null;mediaFolder=null;query="";page=0;showingNote=false;readRequest++
         getPreferences(MODE_PRIVATE).edit().putString("view",view).apply();render();maybeLoadProperties()
     }
     private fun render(){
         if(!foreground&&catalog!=null)return
-        if(showingNote)return
+        if(showingNote||taskDragging)return
         if(view=="Search"||searching)cancelSearch()
         layout(if(view=="Media")"Media Archive" else view)
         label(body,status,13f,muted)
@@ -577,16 +587,203 @@ class MegaWorkspaceActivity : Activity(){
         label(body,"Note properties loaded: ${candidates.count{props.containsKey(it.id)}} / $total"+if(propertiesRunning)" · Loading…" else "",13f,muted)
         if(looked<total&&!propertiesRunning)action(body,"Load more note properties"){loadProperties()}
     }
+    private fun prepareTaskOrder(client:MegaApiAndroid,root:Long){
+        val account=client.myEmail?:return
+        val scope=NoteDraftStore.scope(account,root)
+        if(taskOrderScope==scope)return
+        taskOrderScope=scope;taskOrder=emptyList();taskOrderReady=false
+        worker.execute {
+            val saved=TaskOrderStore.load(applicationContext,scope)
+            runOnUiThread{if(!isDestroyed&&scope==taskOrderScope){taskOrder=saved;taskOrderReady=true;if(view=="Today")render()}}
+        }
+    }
+    private fun moveTask(tasks:List<RemoteVaultCatalog.Entry>,from:String,to:String,after:Boolean){
+        val scope=taskOrderScope?:return
+        if(!taskOrderReady||from==to)return
+        val keys=tasks.map{TaskOrderStore.key(it)}
+        if(keys.distinct().size!=keys.size||from !in keys||to !in keys)return
+        val sorted=keys.toMutableList();sorted.remove(from)
+        sorted.add(sorted.indexOf(to)+(if(after)1 else 0),from)
+        // Preserve unloaded or completed positions outside the currently visible set.
+        val newOrder=(sorted+taskOrder.filter{it !in keys}).distinct().take(10000)
+        taskOrder=newOrder
+        worker.execute{TaskOrderStore.save(applicationContext,scope,newOrder)}
+        if(!taskDragging)render()
+    }
+    private fun startTaskDrag(row:View,handle:View,key:String):Boolean{
+        val scope=taskOrderScope?:return false
+        if(taskBusy||taskDragging||!taskOrderReady)return false
+        val ok=handle.startDragAndDrop(null,View.DragShadowBuilder(row),TaskDrag(scope,key),0)
+        taskDragging=ok;return ok
+    }
+    private fun taskRow(e:RemoteVaultCatalog.Entry,p:RemoteVaultCatalog.Properties,tasks:List<RemoteVaultCatalog.Entry>,complete:Boolean){
+        val line=row();line.setPadding(0,dp(4),0,dp(4))
+        val bee=p.source.equals("bee",true)||e.folderPath().split("/").any{it.equals("Bee",true)}
+        val editable=!bee&&!taskBusy&&!MegaNoteWriter.busy()&&NoteWritePolicy.editable(e)&&TaskMarkdown.localEditable(p)&&e.fingerprint.isNotEmpty()
+        val check=CheckBox(this).apply{
+            isChecked=complete;isEnabled=editable;contentDescription=(if(complete)"Reopen " else "Complete ")+title(e)
+            minWidth=dp(48);minimumHeight=dp(48);buttonTintList=android.content.res.ColorStateList.valueOf(if(complete)muted else gold)
+            setOnClickListener{isChecked=complete;if(editable)mutateTask(e,!complete,null,null)}
+        };line.addView(check,LinearLayout.LayoutParams(dp(48),dp(48)))
+        val words=col();val name=label(words,title(e),16f,if(complete)muted else ink,true)
+        if(complete)name.paintFlags=name.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+        val dates=listOf("Start: "+p.scheduled.ifBlank{"—"},"Due: "+p.due.ifBlank{"—"}).joinToString("   ·   ")
+        label(words,dates,12f,if(!complete&&p.due.isNotBlank()&&p.due<LocalDate.now().toString())gold else muted)
+        if(bee)label(words,"Bee · imported",12f,muted)
+        words.setOnClickListener{if(!taskBusy&&!MegaNoteWriter.busy())openNote(e)}
+        words.isFocusable=true;words.contentDescription=title(e)+". "+dates
+        line.addView(words,LinearLayout.LayoutParams(0,-2,1f))
+        if(editable){
+            val edit=MegaControls.button(this,"Dates",false){showTaskForm(e,p)}.apply{contentDescription="Edit dates for "+title(e);tooltipText=contentDescription;setPadding(dp(8),0,dp(8),0);minWidth=dp(48);minimumWidth=dp(48)}
+            line.addView(edit,LinearLayout.LayoutParams(-2,dp(48)))
+        }
+        if(!complete){
+            val key=TaskOrderStore.key(e);val at=tasks.indexOf(e)
+            val handle=MegaControls.icon(this,R.drawable.action_drag_handle,"Reorder "+title(e)){
+                val opts=ArrayList<String>();if(at>0)opts.add("Move up");if(at<tasks.lastIndex)opts.add("Move down")
+                if(opts.isNotEmpty())android.app.AlertDialog.Builder(this).setTitle("Reorder task").setItems(opts.toTypedArray()){_,i->
+                    val up=opts[i]=="Move up";moveTask(tasks,key,TaskOrderStore.key(tasks[at+if(up)-1 else 1]),!up)
+                }.show()
+            }.apply{isEnabled=taskOrderReady&&!taskBusy;tooltipText="Drag to reorder; tap for move controls"}
+            handle.setOnLongClickListener{startTaskDrag(line,handle,key)}
+            var x=0f;var y=0f;val slop=android.view.ViewConfiguration.get(this).scaledTouchSlop
+            handle.setOnTouchListener{v,event->
+                when(event.actionMasked){
+                    android.view.MotionEvent.ACTION_DOWN->{x=event.x;y=event.y;v.parent?.requestDisallowInterceptTouchEvent(true);false}
+                    android.view.MotionEvent.ACTION_MOVE->{if(!taskDragging&&(kotlin.math.abs(event.x-x)>slop||kotlin.math.abs(event.y-y)>slop)){
+                        v.cancelLongPress();startTaskDrag(line,handle,key)
+                    }else false}
+                    android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->{v.parent?.requestDisallowInterceptTouchEvent(false);false}
+                    else->false
+                }
+            }
+            line.addView(handle,LinearLayout.LayoutParams(dp(48),dp(48)))
+            line.setOnDragListener{v,event->
+                val drag=event.localState as? TaskDrag
+                if(drag==null||drag.scope!=taskOrderScope)return@setOnDragListener false
+                when(event.action){
+                    android.view.DragEvent.ACTION_DRAG_STARTED->true
+                    android.view.DragEvent.ACTION_DRAG_ENTERED->{v.setBackgroundColor(Color.rgb(37,37,37));true}
+                    android.view.DragEvent.ACTION_DRAG_EXITED->{v.setBackgroundColor(Color.TRANSPARENT);true}
+                    android.view.DragEvent.ACTION_DROP->{moveTask(tasks,drag.key,key,event.y>v.height/2f);true}
+                    android.view.DragEvent.ACTION_DRAG_ENDED->{v.setBackgroundColor(Color.TRANSPARENT);if(taskDragging){taskDragging=false;v.post{render()}};true}
+                    else->true
+                }
+            }
+        }
+        body.addView(line,LinearLayout.LayoutParams(-1,-2));divider(body)
+    }
+    private fun showTaskForm(existing:RemoteVaultCatalog.Entry?=null,properties:RemoteVaultCatalog.Properties?=null){
+        val c=catalog?:return;if(taskBusy||MegaNoteWriter.busy())return
+        val taskFolders=writableFolders(c).filter{item->item.second.split("/").any{RemoteVaultCatalog.segment(it)=="tasks"}&&!item.second.split("/").any{it.equals("Bee",true)}}
+        if(existing==null&&taskFolders.isEmpty()){Toast.makeText(this,"No task folder found in this vault.",Toast.LENGTH_LONG).show();return}
+        val form=col().apply{setPadding(dp(20),dp(8),dp(20),dp(4))}
+        val title=EditText(this).apply{hint="Task";setSingleLine(true);setText(properties?.title?:"");isEnabled=existing==null
+            importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO;imeOptions=android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            filters=arrayOf(android.text.InputFilter.LengthFilter(250))}
+        form.addView(title)
+        var start=properties?.scheduled?:"";var due=properties?.due?:""
+        fun dateRow(caption:String,initial:String,update:(String)->Unit){
+            val row=row();var chosen=initial
+            val picker=MegaControls.button(this,caption+": "+initial.ifBlank{"Not set"},false){}
+            picker.setOnClickListener{
+                val d=try{LocalDate.parse(chosen)}catch(_:Exception){LocalDate.now()}
+                android.app.DatePickerDialog(this,{_,year,month,day->
+                    chosen=LocalDate.of(year,month+1,day).toString();update(chosen);picker.text=caption+": "+chosen
+                },d.year,d.monthValue-1,d.dayOfMonth).show()
+            }
+            row.addView(picker,LinearLayout.LayoutParams(0,-2,1f))
+            row.addView(button("Clear"){chosen="";update("");picker.text=caption+": Not set"}.apply{contentDescription="Clear "+caption},LinearLayout.LayoutParams(-2,-2))
+            form.addView(row)
+        }
+        dateRow("Start",start){start=it};dateRow("Due",due){due=it}
+        val destination=Spinner(this).apply{adapter=ArrayAdapter(this@MegaWorkspaceActivity,android.R.layout.simple_spinner_dropdown_item,taskFolders.map{it.second})}
+        if(existing==null){label(form,"Save in",13f,muted);form.addView(destination)}
+        val notice=label(form,"",13f,gold)
+        val d=android.app.AlertDialog.Builder(this).setTitle(if(existing==null)"New task" else "Task dates")
+            .setView(form).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create()
+        d.setOnShowListener{
+            val save=d.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+            save.setOnClickListener{
+                try{TaskMarkdown.dates(start,due)
+                    if(existing!=null){
+                        save.isEnabled=false;d.setCancelable(false);d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=false
+                        mutateTask(existing,null,start,due){result->
+                            if(!isDestroyed){if(result.saved)d.dismiss() else {notice.text=result.message;d.setCancelable(true);d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=true}}
+                        }
+                    }
+                    else{
+                        val raw=TaskMarkdown.newTask(title.text.toString(),start,due,LocalDate.now().toString())
+                        val parent=taskFolders.getOrNull(destination.selectedItemPosition)?.first?:throw IllegalArgumentException("Choose a task folder.")
+                        val filename="Task "+java.util.UUID.randomUUID()+".md"
+                        if(taskBusy||MegaNoteWriter.busy())throw IllegalArgumentException("Another save is running.")
+                        // Keep form open on failure; no silent duplicate retry.
+                        save.isEnabled=false;d.setCancelable(false)
+                        d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=false
+                        submitTask(parent,filename,null,raw){result->
+                            if(isDestroyed)return@submitTask
+                            if(result.saved)d.dismiss() else {notice.text=result.message;save.isEnabled=false;d.setCancelable(true);d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=true}
+                        }
+                    }
+                }catch(e:IllegalArgumentException){notice.text=e.message}
+            }
+        };d.show()
+    }
+    private fun mutateTask(e:RemoteVaultCatalog.Entry,completed:Boolean?,start:String?,due:String?,done:((MegaNoteWriter.Result)->Unit)?=null){
+        fun result(r:MegaNoteWriter.Result){if(done!=null)done(r) else if(!r.saved)Toast.makeText(this,r.message,Toast.LENGTH_LONG).show()}
+        if(taskBusy||MegaNoteWriter.busy()||!NoteWritePolicy.editable(e)||e.fingerprint.isEmpty()||e.folderPath().split("/").any{it.equals("Bee",true)}){
+            result(MegaNoteWriter.Result(false,"This task cannot be edited locally."));return
+        }
+        taskBusy=true;render()
+        readBytes(e,NoteWritePolicy.MAX_BYTES.toLong(),false,true){bytes->
+            if(bytes==null){taskBusy=false;result(MegaNoteWriter.Result(false,"Task changed or unavailable. Refresh first."));render();return@readBytes}
+            val raw=try{NoteWritePolicy.decode(bytes)}catch(_:Exception){null}finally{bytes.fill(0)}
+            val next=try{
+                if(raw==null)throw IllegalArgumentException("Invalid task text.")
+                val today=LocalDate.now().toString()
+                if(completed!=null)TaskMarkdown.complete(raw,completed,today) else TaskMarkdown.changeDates(raw,start?:"",due?:"",today)
+            }catch(ex:Exception){taskBusy=false;result(MegaNoteWriter.Result(false,ex.message?:"Could not edit task."));render();return@readBytes}
+            taskBusy=false;submitTask(e.parent,e.name,e,next){result(it)}
+        }
+    }
+    private fun submitTask(parent:Long,name:String,original:RemoteVaultCatalog.Entry?,raw:String,done:(MegaNoteWriter.Result)->Unit){
+        val a=api;val r=rootHandle;val account=a?.myEmail
+        if(a==null||r==null||account==null||taskBusy||MegaNoteWriter.busy()){done(MegaNoteWriter.Result(false,"MEGA not ready. Refresh first."));return}
+        val bytes=try{NoteWritePolicy.checkedBytes(raw)}catch(ex:Exception){done(MegaNoteWriter.Result(false,ex.message?:"Invalid task"));return}
+        taskBusy=true;render()
+        MegaNoteWriter.save(applicationContext,a,MegaNoteWriter.Request(account,r,parent,name,original,bytes)){result->
+            taskBusy=false;if(isDestroyed||isFinishing)return@save
+            if(result.saved){
+                Toast.makeText(this,"Task saved",Toast.LENGTH_SHORT).show()
+                generation++;catalog=null;loading=false;catalogError=null;props.clear();attempted.clear();propertiesRunning=false
+                if(foreground)scan()
+            }else render()
+            done(result)
+        }
+    }
     private fun today(c:RemoteVaultCatalog){
         val day=LocalDate.now().toString()
         label(body,LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),23f,ink,true)
-        label(body,"Open tasks",18f,ink,true)
-        val tasks=candidates(c).filter{props[it.id]?.openTask()==true}
-            .sortedWith(compareBy({props[it.id]?.due?.ifBlank{"9999"}},{"${it.name}"}))
-        if(tasks.isEmpty())label(body,if(propertiesRunning)"Checking task properties…" else "No open tasks identified in the scanned notes.",14f,muted)
-        tasks.take(60).forEach{e->noteRow(body,e,props[e.id]?.due?.takeIf{it.isNotBlank()}?.let{"Due $it"}?:"Open task")}
+        val header=row();label(header,"Tasks",18f,ink,true).layoutParams=LinearLayout.LayoutParams(0,-2,1f)
+        header.addView(MegaControls.button(this,"+ Task",true){showTaskForm()}.apply{isEnabled=!taskBusy&&!MegaNoteWriter.busy()},LinearLayout.LayoutParams(-2,dp(48)))
+        body.addView(header)
+        if(taskBusy)label(body,"Saving task…",13f,muted)
+        val taskNotes=candidates(c).filter{e->val p=props[e.id];p!=null&&p.valid&&!p.restricted&&p.type=="task"}
+        val ranks=taskOrder.withIndex().associate{it.value to it.index}
+        val tasks=taskNotes.filter{props[it.id]?.openTask()==true}
+            .sortedWith(compareBy({ranks[TaskOrderStore.key(it)]?:Int.MAX_VALUE},{props[it.id]?.due?.ifBlank{"9999"}},{"${it.name}"}))
+        if(tasks.isEmpty())label(body,if(propertiesRunning)"Checking task properties…" else "Nothing to do yet. Add a task.",14f,muted)
+        val visible=tasks.take(taskVisibleLimit)
+        visible.forEach{e->taskRow(e,props[e.id]!!,visible,false)}
+        if(tasks.size>visible.size)action(body,"Show more tasks (${tasks.size-visible.size} remaining)"){taskVisibleLimit+=120;render()}
+        val completed=taskNotes.filter{val p=props[it.id]!!;p.status in listOf("done","completed")||p.completed.isNotBlank()}
+        if(completed.isNotEmpty()){
+            action(body,(if(taskCompletedExpanded)"▾ " else "▸ ")+"Completed (${completed.size})"){taskCompletedExpanded=!taskCompletedExpanded;render()}
+            if(taskCompletedExpanded)completed.take(100).forEach{e->taskRow(e,props[e.id]!!,emptyList(),true)}
+        }
+        if(taskNotes.any{props[it.id]?.source.equals("bee",true)})label(body,"Bee tasks are shown from your existing imports. Native completion sync requires a Bee connection.",12f,muted)
         divider(body);label(body,"Today's notes",18f,ink,true)
-        val daily=candidates(c).filter{e->val p=props[e.id];p?.restricted!=true&&!tasks.contains(e)&&(e.day()==day||p?.today(day)==true)}
+        val daily=candidates(c).filter{e->val p=props[e.id];p?.restricted!=true&&!taskNotes.contains(e)&&(e.day()==day||p?.today(day)==true)}
         if(daily.isEmpty())label(body,"No notes identified for today.",14f,muted)
         daily.take(60).forEach{noteRow(body,it)}
         propertyStatus(c)
@@ -634,7 +831,12 @@ class MegaWorkspaceActivity : Activity(){
         propertiesRunning=true;render()
         fun step(i:Int){
             if(g!=generation||isDestroyed)return
-            if(!foreground||i>=next.size||searching){propertiesRunning=false;if(!searching)render();return}
+            if(!foreground||i>=next.size||searching){
+                propertiesRunning=false;if(!searching)render()
+                if(foreground&&view=="Today"&&!searching&&candidates(c).any{RemoteVaultCatalog.taskHint(it)&&it.id !in attempted})
+                    body.post{if(!isDestroyed&&!propertiesRunning&&view=="Today"&&catalog===c)loadProperties()}
+                return
+            }
             val e=next[i];attempted.add(e.id)
             readBytes(e,32768L,true){raw->
                 if(g!=generation||isDestroyed)return@readBytes

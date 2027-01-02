@@ -63,7 +63,7 @@ jobs:
           grep -F 'lib/arm64-v8a/libmega.so' /tmp/commonplace-apk-list.txt
           grep -F 'assets/third-party/mega/LICENSE' /tmp/commonplace-apk-list.txt
           mkdir -p android-mega-preview
-          cp "$apk" android-mega-preview/Commonplace-0.4.4-MEGA-preview.apk
+          cp "$apk" android-mega-preview/Commonplace-0.4.5-MEGA-preview.apk
           sha256sum android-mega-preview/*.apk > android-mega-preview/SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
