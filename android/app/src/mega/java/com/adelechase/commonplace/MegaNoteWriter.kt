@@ -6,6 +6,7 @@ import android.os.Looper
 import nz.mega.sdk.*
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Explicit user-initiated, single-file writes. No delete/rename or public sharing. */
 internal object MegaNoteWriter {
@@ -55,7 +56,9 @@ internal object MegaNoteWriter {
         if(busy){r.bytes.fill(0);done(Result(false,"Another save is running."));return}
         busy=true
         val cache=context.applicationContext.cacheDir
+        val completed=AtomicBoolean(false)
         fun finished(file:File?,result:Result){
+            if(!completed.compareAndSet(false,true))return
             r.bytes.fill(0)
             io.execute{file?.delete();main.post{busy=false;done(result)}}
         }
@@ -64,7 +67,7 @@ internal object MegaNoteWriter {
         }
         // Fetch/reconcile current nodes before evaluating a destination. A final
         // check is repeated just before startUpload; the server has no atomic
-        // compare-and-swap API, so require MEGA version history for replacements.
+        // compare-and-swap API, so require MEGA version history for any upload.
         try{a.fetchNodes(requestListener{_,error->
             if(error.errorCode!=MegaError.API_OK||!MegaRuntime.matches(a,r.root)){
                 finished(null,Result(false,"Could not refresh MEGA. Your draft is unchanged."));return@requestListener
@@ -97,17 +100,22 @@ internal object MegaNoteWriter {
                                     override fun onTransferData(a:MegaApiJava,t:MegaTransfer,b:ByteArray)=true
                                     override fun onFolderTransferUpdate(a:MegaApiJava,t:MegaTransfer,stage:Int,folders:Long,created:Long,files:Long,current:String?,leaf:String?){}
                                     override fun onTransferFinish(api:MegaApiJava,t:MegaTransfer,e:MegaError){
-                                        val handle=t.nodeHandle
+                                        val handle=t.nodeHandle;val code=e.errorCode
                                         io.execute{
                                             val result=try{
-                                                if(e.errorCode!=MegaError.API_OK)Result(false,"MEGA returned code ${e.errorCode}. Refresh before retrying; the draft remains open.")
+                                                if(code!=MegaError.API_OK)Result(false,"MEGA returned code ${code}. Refresh before retrying; the draft remains open.")
                                                 else{
                                                     val n=a.getNodeByHandle(handle)
                                                     val parent=scopedFolder(a,r)
                                                     val current=parent?.let{a.getChildren(it).filter{x->NoteWritePolicy.sameName(x.name?:"",r.name)}}.orEmpty()
                                                     val verified=n!=null&&n.isFile&&n.parentHandle==r.parent&&n.name==r.name&&n.fingerprint==fingerprint&&current.size==1&&current[0].handle==handle
-                                                    val historyOk=r.original==null||(n!=null&&a.getVersions(n).any{x->x.handle==r.original.id&&x.fingerprint==r.original.fingerprint})
+                                                    val history=if(n!=null)a.getVersions(n) else emptyList<MegaNode>()
+                                                    val previous=history.getOrNull(1)
+                                                    // MEGA returns current, then immediate prior version, then older.
+                                                    val historyOk=if(r.original==null)history.size==1
+                                                        else previous!=null&&previous.handle==r.original.id&&previous.fingerprint==r.original.fingerprint
                                                     if(verified&&historyOk)Result(true,"Saved to MEGA.")
+                                                    else if(verified&&history.size>1)Result(false,"A different version may have arrived during the save. Check MEGA version history before continuing. Your draft remains open.")
                                                     else Result(false,"MEGA reported a save, but verification was inconclusive. Refresh and check the note before retrying. The draft is still here.")
                                                 }
                                             }catch(_:Throwable){Result(false,"Save verification failed. Refresh MEGA and check before retrying.")}
@@ -121,10 +129,9 @@ internal object MegaNoteWriter {
                     }catch(_:Throwable){finished(file,Result(false,"Could not prepare the draft. Nothing was uploaded."))}
                 }
             }
-            if(r.original==null)proceed()
-            else try{a.getFileVersionsOption(requestListener{req,err->
+            try{a.getFileVersionsOption(requestListener{req,err->
                 val enabled=(err.errorCode==MegaError.API_OK&&!req.flag)||err.errorCode==MegaError.API_ENOENT
-                if(!enabled)finished(null,Result(false,"MEGA version history could not be confirmed. Save a copy to keep the original safe."))
+                if(!enabled)finished(null,Result(false,"MEGA version history could not be confirmed. Enable version history in MEGA before saving; your draft is still here."))
                 else proceed()
             })}catch(_:Throwable){finished(null,Result(false,"Could not check version history. Your draft is still here."))}
         })}catch(_:Throwable){finished(null,Result(false,"MEGA connection unavailable. Your draft is still open."))}
