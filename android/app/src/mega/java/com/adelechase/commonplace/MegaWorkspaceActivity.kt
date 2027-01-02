@@ -39,6 +39,7 @@ class MegaWorkspaceActivity : Activity(){
     private val tabs=listOf("Studio","Today","Journal","Library","Media","Search")
     private lateinit var body:LinearLayout
     private var view="Studio"
+    private var settingsOpen=false
     private var folder:Long?=null
     private var mediaFolder:Long?=null
     private var query=""
@@ -300,15 +301,16 @@ class MegaWorkspaceActivity : Activity(){
         "Today"->R.drawable.nav_today;"Journal"->R.drawable.nav_journal;"Library"->R.drawable.nav_library
         "Media"->R.drawable.nav_media;"Search"->R.drawable.nav_search;else->R.drawable.nav_studio
     }
-    private fun layout(title:String,back:Boolean=false){
+    private fun layout(title:String,back:Boolean=false,backAction:(()->Unit)?=null){
         val root=col().apply{setBackgroundColor(Color.BLACK);fitsSystemWindows=true}
         val head=row()
         val header=TextView(this).apply{text=title;textSize=24f;setTextColor(ink);setTypeface(Typeface.DEFAULT,Typeface.BOLD);setPadding(dp(16),dp(8),0,dp(8))}
         head.addView(header,LinearLayout.LayoutParams(0,-2,1f))
-        if(back)head.addView(MegaControls.icon(this,R.drawable.action_back,"Back"){leaveReader()},LinearLayout.LayoutParams(dp(48),dp(48)))
+        if(back)head.addView(MegaControls.icon(this,R.drawable.action_back,"Back"){if(backAction!=null)backAction() else leaveReader()},LinearLayout.LayoutParams(dp(48),dp(48)))
         else{
             head.addView(MegaControls.icon(this,R.drawable.action_index,"Index"){navigate("Index")},LinearLayout.LayoutParams(dp(48),dp(48)))
             head.addView(MegaControls.icon(this,R.drawable.action_refresh,"Refresh vault"){refresh()},LinearLayout.LayoutParams(dp(48),dp(48)))
+            head.addView(MegaControls.icon(this,R.drawable.action_settings,"Settings"){openAppSettings()},LinearLayout.LayoutParams(dp(48),dp(48)))
         }
         root.addView(head);divider(root)
         body=col().apply{setPadding(dp(16),dp(8),dp(16),dp(20))}
@@ -334,6 +336,7 @@ class MegaWorkspaceActivity : Activity(){
     private fun render(){
         if(!foreground&&catalog!=null)return
         if(showingNote||taskDragging)return
+        if(settingsOpen){renderAppSettings();return}
         if(view=="Search"||searching)cancelSearch()
         layout(if(view=="Media")"Media Archive" else view)
         label(body,status,13f,muted)
@@ -343,7 +346,7 @@ class MegaWorkspaceActivity : Activity(){
             else if(busyConnection)label(body,"Connecting…",15f,muted)
             else{
                 if(catalogError!=null)label(body,catalogError!!,15f,muted)
-                action(body,"MEGA connection / choose vault"){connectSettings()}
+                action(body,"Open Settings"){openAppSettings()}
                 if(api!=null&&rootHandle!=null)action(body,"Retry folder index"){scan()}
             }
             return
@@ -359,6 +362,38 @@ class MegaWorkspaceActivity : Activity(){
             "Media"->media(c)
             else->studio(c)
         }
+    }
+    private fun openAppSettings(){
+        if(settingsOpen||showingNote||taskBusy||taskDragging||MegaNoteWriter.busy())return
+        cancelSearch();settingsOpen=true;render()
+    }
+    private fun closeAppSettings(){
+        if(beeWorking)return
+        settingsOpen=false;render();maybeLoadProperties()
+    }
+    private fun renderAppSettings(){
+        layout("Settings",true){closeAppSettings()}
+        label(body,"MEGA",18f,ink,true)
+        label(body,status,14f,muted)
+        body.addView(button("Manage MEGA connection"){connectSettings()}.apply{
+            isEnabled=!beeWorking&&!taskBusy&&!MegaNoteWriter.busy()
+        },LinearLayout.LayoutParams(-1,-2))
+        divider(body)
+        label(body,"Bee",18f,ink,true)
+        val a=api;val r=rootHandle;val scope=beeScope
+        val current=a!=null&&r!=null&&scope!=null&&beeActive(scope,a,r)
+        val available=current&&beeReady&&!beeWorking
+        val detail=when{
+            !current->"Connect to a MEGA vault first."
+            beeWorking->"Working on Bee connection…"
+            !beeReady->"Checking Bee connection…"
+            beeState!=null->beeInfo.ifBlank{"Connected for future conversation and fact imports."}
+            else->beeInfo.ifBlank{"Not connected."}
+        }
+        label(body,detail,14f,muted)
+        body.addView(button("Manage Bee connection"){showBeeConnection()}.apply{
+            isEnabled=available&&!taskBusy
+        },LinearLayout.LayoutParams(-1,-2))
     }
     private fun title(e:RemoteVaultCatalog.Entry):String{
         val p=props[e.id]
@@ -385,10 +420,6 @@ class MegaWorkspaceActivity : Activity(){
     private fun studio(c:RemoteVaultCatalog){
         label(body,"Your commonplace book",23f,ink,true)
         label(body,"${c.notes().size} notes · ${c.folders().size} folders",14f,muted)
-        action(body,"MEGA connection / choose vault"){connectSettings()}
-        body.addView(button("Bee connection"){showBeeConnection()}.apply{
-            isEnabled=beeReady&&!beeWorking&&!taskBusy
-        },LinearLayout.LayoutParams(-1,-2))
         action(body,"Browse Index"){navigate("Index")}
         action(body,"New note"){openNewNote(c,null)}
         divider(body);label(body,"Recent notes",18f,ink,true)
@@ -605,7 +636,7 @@ class MegaWorkspaceActivity : Activity(){
                 if(isDestroyed||scope!=beeScope)return@runOnUiThread
                 beeState=result.getOrNull();beeReady=true
                 beeInfo=if(result.isFailure)"Stored Bee connection could not be read. Reconnect." else ""
-                if(view=="Studio")render()
+                if(settingsOpen)render()
             }
         }
     }
@@ -1194,6 +1225,7 @@ class MegaWorkspaceActivity : Activity(){
         }
     }
     override fun onBackPressed(){
+        if(settingsOpen){closeAppSettings();return}
         if(showingNote){leaveReader();return}
         if(view=="Library"&&folder!=null){folder=null;page=0;render();return}
         if(view!="Studio"){navigate("Studio");return}
