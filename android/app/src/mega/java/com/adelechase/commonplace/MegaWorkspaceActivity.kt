@@ -47,6 +47,19 @@ class MegaWorkspaceActivity : Activity(){
     private var editorOpen=false
     private var editorDirty:()->Boolean={false}
     private var editorSaving=false
+    private var draftScope:String?=null
+    private var draftReady=false
+    private var draftFailed=false
+    private var savedDraft:NoteDraftStore.Draft?=null
+    private var draftSnapshot:(()->NoteDraftStore.Draft)?=null
+    private var draftNotice:TextView?=null
+    private var draftTicket=0
+    private val draftHandler=android.os.Handler(android.os.Looper.getMainLooper())
+    private var checkpointScheduled=false
+    private var editorSetEnabled:((Boolean)->Unit)?=null
+    private val checkpoint=Runnable{checkpointScheduled=false;if(editorOpen&&!editorSaving)persistEditorDraft()}
+
+
     private var api:MegaApiAndroid?=null
     private var rootHandle:Long?=null
     private var catalog:RemoteVaultCatalog?=null
@@ -88,11 +101,13 @@ class MegaWorkspaceActivity : Activity(){
         catch(_:Exception){status="Could not read the saved connection. Open MEGA settings to reconnect.";render()}
     }
     override fun onStop(){
-        foreground=false;MegaRuntime.unobserve(observer);readRequest++;cancelSearch();if(!editorOpen){if(showingNote)body.removeAllViews();closePreview();showingNote=false}
+        foreground=false;MegaRuntime.unobserve(observer);readRequest++;cancelSearch();
+        if(editorOpen&&!editorSaving){draftHandler.removeCallbacks(checkpoint);checkpointScheduled=false;persistEditorDraft()}
+        if(!editorOpen){if(showingNote)body.removeAllViews();closePreview();showingNote=false}
         super.onStop()
     }
     override fun onDestroy(){
-        stopped.set(true);generation++;closePreview();worker.shutdownNow();super.onDestroy()
+        draftHandler.removeCallbacks(checkpoint);stopped.set(true);generation++;closePreview();worker.shutdownNow();super.onDestroy()
     }
     private fun connection(state:MegaRuntime.State){
         if(isFinishing||isDestroyed)return
@@ -106,13 +121,14 @@ class MegaWorkspaceActivity : Activity(){
                 if(target==null){clearCatalog();status="Choose the folder that contains your Commonplace vault.";render();return}
                 if(api!==state.client||rootHandle!=target){clearCatalog();api=state.client;rootHandle=target}
                 status="MEGA vault · Connected"
+                prepareDraftScope(state.client,target)
                 if(catalog==null&&!loading)scan() else render()
             }
         }
     }
     private fun clearCatalog(){
         generation++;readRequest++;cancelSearch(true);closePreview();api=null;rootHandle=null;catalog=null;catalogError=null;loading=false
-        folder=null;mediaFolder=null;page=0;props.clear();attempted.clear();propertiesRunning=false;showingNote=false
+        folder=null;mediaFolder=null;page=0;props.clear();attempted.clear();propertiesRunning=false;if(!editorOpen)showingNote=false
     }
     private fun connectSettings(){startActivity(Intent(this,MegaConnectionActivity::class.java))}
     private fun refresh(){
@@ -183,17 +199,83 @@ class MegaWorkspaceActivity : Activity(){
         previewBitmap=null
         pdfFile?.delete();pdfFile=null
     }
+    private fun prepareDraftScope(client:MegaApiAndroid,root:Long){
+        val account=client.myEmail?:return
+        val scope=NoteDraftStore.scope(account,root)
+        if(draftScope==scope)return
+        if(editorOpen)return // retain original scope while the editor is open
+        draftScope=scope;draftReady=false;draftFailed=false;savedDraft=null
+        NoteDraftStore.load(applicationContext,scope){result->
+            if(isDestroyed||draftScope!=scope)return@load
+            draftReady=result.isSuccess;draftFailed=result.isFailure;savedDraft=result.getOrNull();render()
+        }
+    }
+    private fun persistEditorDraft(done:((Boolean)->Unit)?=null){
+        draftHandler.removeCallbacks(checkpoint);checkpointScheduled=false
+        val scope=draftScope;val d=draftSnapshot?.invoke()
+        if(scope==null||d==null){done?.invoke(false);return}
+        val ticket=++draftTicket
+        NoteDraftStore.save(applicationContext,scope,d){ok->
+            if(!isDestroyed&&draftScope==scope){
+                if(ok)savedDraft=d
+                if(ticket==draftTicket&&editorOpen)draftNotice?.text=if(ok)"Draft saved on this phone" else "Could not save local draft. Keep this editor open."
+            }
+            done?.invoke(ok)
+        }
+    }
+    private fun scheduleDraft(){
+        draftNotice?.text="Saving draft…";if(!checkpointScheduled){checkpointScheduled=true;draftHandler.postDelayed(checkpoint,250)}
+    }
+    private fun forgetEditorDraft(done:(Boolean)->Unit){
+        draftHandler.removeCallbacks(checkpoint);checkpointScheduled=false;val scope=draftScope;val d=draftSnapshot?.invoke()?:savedDraft
+        if(scope==null||d==null){done(true);return}
+        NoteDraftStore.clear(applicationContext,scope,d.id){ok->
+            if(ok&&draftScope==scope)savedDraft=null
+            if(!isDestroyed)done(ok)
+        }
+    }
     private fun leaveReader(){
-        if(editorSaving)return
-        if(editorOpen&&editorDirty()){
-            android.app.AlertDialog.Builder(this).setTitle("Discard unsaved edits?")
-                .setMessage("Your existing MEGA note will not be changed.")
-                .setNegativeButton("Keep editing",null).setPositiveButton("Discard"){_,_->closeEditor()}.show()
-            return
+        if(editorSaving||MegaNoteWriter.busy())return
+        if(editorOpen){
+            if(editorDirty()){
+                android.app.AlertDialog.Builder(this).setTitle("Leave note?")
+                    .setMessage("Keep a private draft on this phone, or discard the unsaved changes. Your MEGA note is unchanged.")
+                    .setNeutralButton("Discard"){_,_->editorSetEnabled?.invoke(false);forgetEditorDraft{ok->editorSetEnabled?.invoke(true);if(ok)closeEditor() else draftNotice?.text="Could not discard the local draft."}}
+                    .setNegativeButton("Keep editing",null)
+                    .setPositiveButton("Keep draft"){_,_->editorSetEnabled?.invoke(false);persistEditorDraft{ok->if(!isDestroyed){editorSetEnabled?.invoke(true);if(ok)closeEditor()}}}.show()
+                return
+            }
+            editorSetEnabled?.invoke(false);forgetEditorDraft{ok->editorSetEnabled?.invoke(true);if(ok)closeEditor() else draftNotice?.text="Could not clear the local draft."};return
         }
         closeEditor()
     }
-    private fun closeEditor(){editorOpen=false;editorDirty={false};showingNote=false;readRequest++;closePreview();render()}
+    private fun closeEditor(){
+        draftHandler.removeCallbacks(checkpoint);checkpointScheduled=false;draftSnapshot=null;draftNotice=null;editorSetEnabled=null
+        editorOpen=false;editorDirty={false};showingNote=false;readRequest++;closePreview()
+        val a=api;val root=rootHandle;if(a!=null&&root!=null)prepareDraftScope(a,root)
+        render()
+    }
+    private fun resumeDraft(){
+        val d=savedDraft?:return
+        openEditor(d.original,d.parent,d.title,d.text,d)
+    }
+    private fun draftBanner(){
+        if(!draftReady){
+            if(draftFailed){
+                label(body,"Could not read your encrypted draft. It has not been overwritten.",13f,muted)
+                action(body,"Retry draft recovery"){val a=api;val r=rootHandle;if(a!=null&&r!=null){draftScope=null;prepareDraftScope(a,r);render()}}
+                action(body,"Discard inaccessible draft"){val scope=draftScope?:return@action
+                    android.app.AlertDialog.Builder(this).setTitle("Discard local draft?")
+                        .setMessage("Only this unreadable local draft will be removed. Your MEGA files will not change.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Discard"){_,_->
+                            NoteDraftStore.discardUnreadable(applicationContext,scope){ok->if(!isDestroyed&&scope==draftScope){draftReady=ok;draftFailed=!ok;savedDraft=null;render()}}
+                        }.show()
+                }
+            }
+            return
+        }
+        if(savedDraft!=null){action(body,"Resume saved draft"){resumeDraft()};divider(body)}
+    }
 
     private fun cancelSearch(clear:Boolean=false){
         searchRun++;searching=false
@@ -251,6 +333,7 @@ class MegaWorkspaceActivity : Activity(){
             }
             return
         }
+        if(view=="Studio"||view=="Library")draftBanner()
         if(c.partial)label(body,"Partial index: a folder was unavailable or the catalog reached its limit. Refresh to retry.",13f,muted)
         when(view){
             "Index"->index(c)
@@ -636,19 +719,30 @@ class MegaWorkspaceActivity : Activity(){
         val selected=parent?:choices.firstOrNull{RemoteVaultCatalog.segment(it.second)=="inbox"}?.first?:c.root
         openEditor(null,selected,"","")
     }
-    private fun openEditor(original:RemoteVaultCatalog.Entry?,parent:Long,title:String,markdown:String){
+    private fun openEditor(original:RemoteVaultCatalog.Entry?,parent:Long,title:String,markdown:String,recovered:NoteDraftStore.Draft?=null){
         val c=catalog?:return
         if(editorSaving||MegaNoteWriter.busy())return
+        if(!draftReady){Toast.makeText(this,"Wait for your private drafts to load before editing.",Toast.LENGTH_SHORT).show();return}
+        if(recovered==null&&savedDraft!=null){
+            android.app.AlertDialog.Builder(this).setTitle("A draft is waiting")
+                .setMessage("Resume your saved draft before starting another note.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Resume draft"){_,_->resumeDraft()}.show();return
+        }
+        val root=rootHandle?:return
+        val a=api?:return
+        val account=a.myEmail?:return
+        val scope=NoteDraftStore.scope(account,root)
+        if(scope!=draftScope)return
         cancelSearch();closePreview();readRequest++
         showingNote=true;editorOpen=true
         layout(if(original==null)"New note" else "Edit note",true)
-        val root= rootHandle?:run{closeEditor();return}
-        val a=api?:run{closeEditor();return}
-        val account=a.myEmail?:run{closeEditor();return}
-        val choices=writableFolders(c)
+        val baseline=recovered?.baseline?:markdown
+        val draftId=recovered?.id?:java.util.UUID.randomUUID().toString()
+        val choices=writableFolders(c).toMutableList()
+        if(choices.none{it.first==parent})choices.add(parent to "Previous folder (unavailable)")
         val titleInput=EditText(this).apply{
             setSingleLine(true);setTextColor(ink);setHintTextColor(muted);hint="Title";setText(title)
-            minHeight=dp(48);isSaveEnabled=false
+            minHeight=dp(48);isSaveEnabled=false;filters=arrayOf(android.text.InputFilter.LengthFilter(1024))
             imeOptions=android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
         }
@@ -658,54 +752,72 @@ class MegaWorkspaceActivity : Activity(){
             contentDescription="Destination folder";isEnabled=original==null
         }
         if(original==null){
-            label(body,"Title",13f,muted);body.addView(titleInput)
-            label(body,"Save in",13f,muted);body.addView(select)
+            body.addView(titleInput);label(body,"Save in",13f,muted);body.addView(select)
         }else label(body,original.name+" · "+original.folderPath(),13f,muted)
-        label(body,"Note · Markdown",13f,muted)
-        val input=EditText(this).apply{
-            setTextColor(ink);setHintTextColor(muted);hint="Write your note…"
-            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            gravity=Gravity.TOP or Gravity.START;minHeight=dp(240);setText(markdown);isSaveEnabled=false
-            importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
-            imeOptions=android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-        }
+        val input=NativeNoteEditor(this,markdown,if(original!=null)baseline else "")
         body.addView(input,LinearLayout.LayoutParams(-1,-2))
-        val notice=label(body,if(original==null)"A new Markdown file will be created in MEGA." else "Save checks that your original version is still current. MEGA version history must be enabled.",13f,muted)
-        editorDirty={if(original==null)input.text.isNotEmpty()||titleInput.text.isNotEmpty() else input.text.toString()!=markdown}
+        val notice=label(body,if(original==null)"Save creates a new Markdown file in MEGA." else "Save checks the original MEGA version. Version history must be enabled.",13f,muted)
+        draftNotice=label(body,if(recovered!=null)"Recovered local draft" else "Unsaved edits are kept locally.",13f,muted)
+        fun destination()=if(original==null)choices.getOrNull(select.selectedItemPosition)?.first?:parent else original.parent
+        draftSnapshot={NoteDraftStore.Draft(draftId,destination(),titleInput.text.toString(),input.source(),baseline,original)}
+        editorDirty={if(original==null)input.source().isNotEmpty()||titleInput.text.isNotEmpty() else input.source()!=baseline}
+        input.onChanged{if(!editorSaving)scheduleDraft()}
+        titleInput.addTextChangedListener(object:TextWatcher{
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){if(!editorSaving)scheduleDraft()}
+            override fun afterTextChanged(s:Editable?){}
+        })
+        select.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener{
+            override fun onItemSelected(p:android.widget.AdapterView<*>?,v:View?,position:Int,id:Long){if(!editorSaving&&destination()!=parent)scheduleDraft()}
+            override fun onNothingSelected(p:android.widget.AdapterView<*>?){}
+        }
         val save=MegaControls.button(this,"Save to MEGA",true){}
         val copy=MegaControls.button(this,"Save as a new copy",false){}
         body.addView(save,LinearLayout.LayoutParams(-1,-2))
         if(original!=null)body.addView(copy,LinearLayout.LayoutParams(-1,-2))
         fun enabled(value:Boolean){
-            editorSaving=!value;save.isEnabled=value;copy.isEnabled=value;input.isEnabled=value
+            editorSaving=!value;save.isEnabled=value;copy.isEnabled=value;input.setEditingEnabled(value)
             titleInput.isEnabled=value;select.isEnabled=value&&original==null
         }
+        editorSetEnabled={enabled(it)}
         save.setOnClickListener{
             if(editorSaving)return@setOnClickListener
-            val text=input.text.toString()
-            if(original!=null&&text==markdown){closeEditor();return@setOnClickListener}
+            val text=input.source()
+            if(original!=null&&text==baseline){enabled(false);forgetEditorDraft{ok->enabled(true);if(ok)closeEditor() else notice.text="Could not clear the local draft."};return@setOnClickListener}
             val fileName=try{if(original==null)NoteWritePolicy.newTitle(titleInput.text.toString())+".md" else original.name}
                 catch(e:IllegalArgumentException){titleInput.error=e.message;return@setOnClickListener}
-            val destination=if(original==null)choices.getOrNull(select.selectedItemPosition)?.first?:parent else original.parent
+            val target=destination()
             val bytes=try{NoteWritePolicy.checkedBytes(text)}catch(e:IllegalArgumentException){notice.text=e.message;return@setOnClickListener}
-            enabled(false);notice.text="Checking MEGA and saving…"
-            getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
-            MegaNoteWriter.save(applicationContext,a,MegaNoteWriter.Request(account,root,destination,fileName,original,bytes)) callback@{result->
-                if(isDestroyed||isFinishing)return@callback
-                enabled(true);notice.text=result.message
-                if(result.saved){
-                    Toast.makeText(this,"Saved to MEGA",Toast.LENGTH_SHORT).show()
-                    editorOpen=false;editorDirty={false};showingNote=false;readRequest++
-                    // SDK already has the new note metadata. Rebuild the in-memory
-                    // catalog without clearing the persistent word index.
-                    generation++;catalog=null;loading=false;catalogError=null
-                    props.clear();attempted.clear();propertiesRunning=false;page=0
-                    if(foreground)scan()
+            enabled(false);notice.text="Saving private draft before upload…";input.hideKeyboard()
+            persistEditorDraft checkpointDone@{ok->
+                if(!ok||isDestroyed||isFinishing){bytes.fill(0);if(!isDestroyed){enabled(true);notice.text="Draft checkpoint failed. No upload started."};return@checkpointDone}
+                notice.text="Checking MEGA and saving…"
+                MegaNoteWriter.save(applicationContext,a,MegaNoteWriter.Request(account,root,target,fileName,original,bytes)) callback@{result->
+                    if(!result.saved){if(!isDestroyed&&!isFinishing){enabled(true);notice.text=result.message};return@callback}
+                    // The remote save is verified; clear exactly this checkpoint even if the Activity died.
+                    NoteDraftStore.clear(applicationContext,scope,draftId){cleared->
+                        if(isDestroyed||isFinishing)return@clear
+                        enabled(true);notice.text=result.message
+                        if(!cleared){notice.text="Saved to MEGA, but local draft cleanup failed. Verify the note before retrying.";return@clear}
+                        if(draftScope==scope)savedDraft=null
+                        Toast.makeText(this,"Saved to MEGA",Toast.LENGTH_SHORT).show()
+                        draftSnapshot=null;draftNotice=null;editorSetEnabled=null;editorOpen=false;editorDirty={false};showingNote=false;readRequest++
+                        generation++;catalog=null;loading=false;catalogError=null
+                        props.clear();attempted.clear();propertiesRunning=false;page=0
+                        if(foreground)scan()
+                    }
                 }
             }
         }
         copy.setOnClickListener{
-            if(!editorSaving)openEditor(null,parent,title+" (copy)",input.text.toString())
+            if(editorSaving)return@setOnClickListener
+            val draft=NoteDraftStore.Draft(draftId,parent,title+" (copy)",input.source(),"",null)
+            enabled(false);draftHandler.removeCallbacks(checkpoint);checkpointScheduled=false
+            NoteDraftStore.save(applicationContext,scope,draft){ok->
+                if(isDestroyed)return@save
+                enabled(true)
+                if(ok){savedDraft=draft;openEditor(null,parent,draft.title,draft.text,draft)}else notice.text="Could not prepare the local copy."
+            }
         }
     }
     private fun openMedia(e:RemoteVaultCatalog.Entry){
