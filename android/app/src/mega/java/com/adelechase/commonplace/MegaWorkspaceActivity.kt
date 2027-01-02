@@ -49,6 +49,12 @@ class MegaWorkspaceActivity : Activity(){
     private var taskOrderScope:String?=null
     private var taskOrder:List<String> = emptyList()
     private var taskOrderReady=false
+    private var beeScope:String?=null
+    private var beeState:BeeCredentialStore.State?=null
+    private var beeReady=false
+    private var beeWorking=false
+    private var beeInfo=""
+    private val beeConfirmed=HashMap<String,Boolean>()
     private var taskBusy=false
     private var taskDragging=false
     private var taskCompletedExpanded=false
@@ -129,7 +135,7 @@ class MegaWorkspaceActivity : Activity(){
                 if(target==null){clearCatalog();status="Choose the folder that contains your Commonplace vault.";render();return}
                 if(api!==state.client||rootHandle!=target){clearCatalog();api=state.client;rootHandle=target}
                 status="MEGA vault · Connected"
-                prepareDraftScope(state.client,target);prepareTaskOrder(state.client,target)
+                prepareDraftScope(state.client,target);prepareTaskOrder(state.client,target);prepareBee(state.client,target)
                 if(catalog==null&&!loading)scan() else render()
             }
         }
@@ -587,6 +593,167 @@ class MegaWorkspaceActivity : Activity(){
         label(body,"Note properties loaded: ${candidates.count{props.containsKey(it.id)}} / $total"+if(propertiesRunning)" · Loading…" else "",13f,muted)
         if(looked<total&&!propertiesRunning)action(body,"Load more note properties"){loadProperties()}
     }
+    private fun prepareBee(a:MegaApiAndroid,root:Long){
+        val account=a.myEmail?:return;val scope=NoteDraftStore.scope(account,root)
+        if(beeScope==scope)return
+        beeScope=scope;beeState=null;beeReady=false;beeWorking=false;beeInfo="";beeConfirmed.clear()
+        worker.execute{
+            val result=runCatching{BeeCredentialStore(applicationContext,scope).read()}
+            runOnUiThread{
+                if(isDestroyed||scope!=beeScope)return@runOnUiThread
+                beeState=result.getOrNull();beeReady=true
+                beeInfo=if(result.isFailure)"Stored Bee connection could not be read. Reconnect." else ""
+                if(view=="Today")render()
+            }
+        }
+    }
+    private fun beeFolder(c:RemoteVaultCatalog):RemoteVaultCatalog.Entry?{
+        val roots=c.children(c.root,false).filter{it.folder&&RemoteVaultCatalog.segment(it.name)=="tasks"}
+        if(roots.size!=1)return null
+        return c.children(roots.single().id,false).filter{it.folder&&it.name=="Bee"}.singleOrNull()
+    }
+    private fun canonicalBee(e:RemoteVaultCatalog.Entry,p:RemoteVaultCatalog.Properties):Boolean{
+        val parent=catalog?.let{beeFolder(it)}?:return false
+        return e.parent==parent.id&&e.name=="Bee todo ${p.sourceId}.md"&&TaskMarkdown.beeLinked(p,p.sourceId)
+    }
+    private fun beeActive(scope:String,a:MegaApiAndroid,root:Long)=!isDestroyed&&!isFinishing&&beeScope==scope&&api===a&&rootHandle==root&&MegaRuntime.matches(a,root)
+    private fun connectBee(){
+        val scope=beeScope?:return;val a=api?:return;val root=rootHandle?:return
+        if(beeWorking||taskBusy||!beeReady)return
+        val form=col().apply{setPadding(dp(20),dp(8),dp(20),dp(6))}
+        label(form,"Enter your own Bee developer token. It stays encrypted on this phone. Do not send it in chat.",14f,ink)
+        val token=EditText(this).apply{
+            hint="Bee developer token";setSingleLine(true);inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            isSaveEnabled=false;importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+            imeOptions=android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            filters=arrayOf(android.text.InputFilter.LengthFilter(8192))
+        }
+        form.addView(token);val note=label(form,"Use the developer connection already authorized for your Bee account.",13f,muted)
+        val dialog=android.app.AlertDialog.Builder(this).setTitle("Connect Bee").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Connect",null).create()
+        dialog.setOnShowListener{
+            dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            val confirm=dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+            confirm.setOnClickListener{
+                val raw=token.text.toString().trim()
+                if(raw.length !in 16..8192){note.text="Enter a valid developer token.";return@setOnClickListener}
+                confirm.isEnabled=false;token.isEnabled=false;dialog.setCancelable(false);dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=false
+                beeWorking=true;note.text="Verifying Bee account…"
+                val previous=beeState?.account
+                worker.execute{
+                    val result=runCatching{
+                        val client=BeeTaskClient.direct(raw);val id=client.profile()
+                        if(previous!=null&&previous!=id)throw IllegalArgumentException("Different Bee account. Disconnect the previous connection first.")
+                        val state=BeeCredentialStore.State(raw,id);BeeCredentialStore(applicationContext,scope).save(state);state
+                    }
+                    runOnUiThread{
+                        if(!beeActive(scope,a,root))return@runOnUiThread
+                        beeWorking=false
+                        if(result.isSuccess){beeState=result.getOrNull();token.text.clear();beeInfo="Bee connected. Import tasks to refresh.";dialog.dismiss();render()}
+                        else{note.text="Could not verify or protect the Bee connection. Check your developer token.";confirm.isEnabled=true;token.isEnabled=true;dialog.setCancelable(true);dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=true}
+                    }
+                }
+            }
+        };dialog.show()
+    }
+    private fun forgetBee(){
+        val scope=beeScope?:return;if(beeWorking||taskBusy)return
+        android.app.AlertDialog.Builder(this).setTitle("Disconnect Bee?")
+            .setMessage("Removes the saved token from this phone only. Existing imported tasks are preserved.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Disconnect"){_,_->
+                beeWorking=true;render()
+                worker.execute{
+                    val ok=runCatching{BeeCredentialStore(applicationContext,scope).forget()}.isSuccess
+                    runOnUiThread{if(!isDestroyed&&scope==beeScope){beeWorking=false;if(ok){beeState=null;beeConfirmed.clear();beeInfo="Bee disconnected."};render()}}
+                }
+            }.show()
+    }
+    private fun importBeeTasks(){
+        val c=catalog?:return;val scope=beeScope?:return;val state=beeState?:return;val a=api?:return;val root=rootHandle?:return
+        if(beeWorking||taskBusy||MegaNoteWriter.busy())return
+        val parent=beeFolder(c)?:run{beeInfo="The existing Tasks/Bee folder is unavailable. Refresh the vault before importing.";render();return}
+        taskBusy=true;beeWorking=true;beeInfo="Reading Bee tasks…";render()
+        worker.execute{
+            val result=runCatching{BeeTaskClient.direct(state.token).list(state.account)}
+            runOnUiThread fetchResult@{
+                if(!beeActive(scope,a,root))return@fetchResult
+                val list=result.getOrNull()
+                if(list==null){taskBusy=false;beeWorking=false;beeInfo="Could not read Bee tasks. Check the connection and try again.";render();return@fetchResult}
+                val existing=c.children(parent.id,false).groupBy{it.name}
+                val todos=list.items.filter{!it.completed||existing.containsKey("Bee todo ${it.id}.md")}
+                list.items.forEach{beeConfirmed[it.id]=it.completed}
+                var saved=0;var failed=0;var processed=0;var writes=0;var pending=0
+                fun finish(){
+                    taskBusy=false;beeWorking=false;beeInfo="Bee import: $saved saved, $failed unavailable"+(if(pending>0||list.partial)", more pending" else "")+"."
+                    if(saved>0){generation++;catalog=null;loading=false;catalogError=null;props.clear();attempted.clear();propertiesRunning=false;if(foreground)scan()}
+                    else render()
+                }
+                fun next(){
+                    if(!beeActive(scope,a,root))return
+                    if(processed>=todos.size||writes>=24){pending=todos.size-processed;finish();return}
+                    val t=todos[processed++];val name="Bee todo ${t.id}.md";val entries=existing[name].orEmpty()
+                    fun proceed(){draftHandler.post{next()}}
+                    fun save(raw:String,old:RemoteVaultCatalog.Entry?){
+                        val bytes=try{NoteWritePolicy.checkedBytes(raw)}catch(_:Exception){failed++;proceed();return}
+                        writes++;MegaNoteWriter.save(applicationContext,a,MegaNoteWriter.Request(a.myEmail?:"",root,parent.id,name,old,bytes)){out->
+                            if(!beeActive(scope,a,root))return@save
+                            if(out.saved)saved++ else failed++
+                            proceed()
+                        }
+                    }
+                    if(entries.isEmpty()){
+                        if(t.completed){proceed();return}
+                        val raw=try{TaskMarkdown.beeNote(t,LocalDate.now().toString())}catch(_:Exception){failed++;proceed();return}
+                        save(raw,null);return
+                    }
+                    val entry=entries.singleOrNull()?.takeIf{NoteWritePolicy.editable(it)&&it.fingerprint.isNotEmpty()}
+                    if(entry==null){failed++;proceed();return}
+                    val info=props[entry.id]
+                    if(info!=null&&TaskMarkdown.beeLinked(info,t.id)&&((info.status in listOf("done","completed")||info.completed.isNotBlank())==t.completed)){proceed();return}
+                    // Read only the existing matched note; ensure its identity and preserve user edits.
+                    readBytes(entry,NoteWritePolicy.MAX_BYTES.toLong(),false,true){b->
+                        if(b==null){failed++;proceed();return@readBytes}
+                        val raw=try{NoteWritePolicy.decode(b)}catch(_:Exception){null}finally{b.fill(0)}
+                        val updated=try{if(raw==null)throw IllegalArgumentException();TaskMarkdown.beeStatus(raw,t.id,t.completed,LocalDate.now().toString())}catch(_:Exception){failed++;proceed();return@readBytes}
+                        if(updated==raw)proceed() else save(updated,entry)
+                    }
+                }
+                // Explicit user import, at most 24 writes in a single batch; current web mirror remains active.
+                next()
+            }
+        }
+    }
+    private fun toggleBeeTask(e:RemoteVaultCatalog.Entry,p:RemoteVaultCatalog.Properties,target:Boolean){
+        val scope=beeScope?:return;val state=beeState?:return;val a=api?:return;val root=rootHandle?:return
+        if(beeWorking||taskBusy||MegaNoteWriter.busy()||!canonicalBee(e,p)||!NoteWritePolicy.editable(e)||e.fingerprint.isEmpty())return
+        taskBusy=true;beeWorking=true;beeInfo="Verifying Bee task…";render()
+        fun finish(message:String,refresh:Boolean=false){
+            taskBusy=false;beeWorking=false;beeInfo=message
+            if(refresh){generation++;catalog=null;loading=false;catalogError=null;props.clear();attempted.clear();propertiesRunning=false;if(foreground)scan()}else render()
+        }
+        readBytes(e,NoteWritePolicy.MAX_BYTES.toLong(),false,true){b->
+            if(b==null){finish("The task changed in MEGA. Refresh before retrying.");return@readBytes}
+            val raw=try{NoteWritePolicy.decode(b)}catch(_:Exception){null}finally{b.fill(0)}
+            if(raw==null||!TaskMarkdown.beeLinked(RemoteVaultCatalog.properties(raw),p.sourceId)){
+                finish("The task link could not be verified.");return@readBytes
+            }
+            worker.execute{
+                val result=runCatching{BeeTaskClient.direct(state.token).setCompleted(state.account,p.sourceId,target)}
+                runOnUiThread{
+                    if(!beeActive(scope,a,root))return@runOnUiThread
+                    if(result.isFailure){finish("Bee did not confirm the change. Import tasks before retrying.");return@runOnUiThread}
+                    beeConfirmed[p.sourceId]=target
+                    val next=try{TaskMarkdown.beeStatus(raw,p.sourceId,target,LocalDate.now().toString())}catch(_:Exception){
+                        finish("Bee confirmed the change; MEGA mirror needs refresh.");return@runOnUiThread
+                    }
+                    if(next==raw){finish("Bee confirmed the task status.");return@runOnUiThread}
+                    val bytes=try{NoteWritePolicy.checkedBytes(next)}catch(_:Exception){finish("Bee confirmed the change; MEGA mirror needs refresh.");return@runOnUiThread}
+                    MegaNoteWriter.save(applicationContext,a,MegaNoteWriter.Request(a.myEmail?:"",root,e.parent,e.name,e,bytes)){out->
+                        if(beeActive(scope,a,root))finish(if(out.saved)"Bee and MEGA confirmed the task status." else "Bee confirmed the change; refresh or import to reconcile MEGA.",out.saved)
+                    }
+                }
+            }
+        }
+    }
     private fun prepareTaskOrder(client:MegaApiAndroid,root:Long){
         val account=client.myEmail?:return
         val scope=NoteDraftStore.scope(account,root)
@@ -620,20 +787,22 @@ class MegaWorkspaceActivity : Activity(){
         val line=row();line.setPadding(0,dp(4),0,dp(4))
         val bee=p.source.equals("bee",true)||e.folderPath().split("/").any{it.equals("Bee",true)}
         val editable=!bee&&!taskBusy&&!MegaNoteWriter.busy()&&NoteWritePolicy.editable(e)&&TaskMarkdown.localEditable(p)&&e.fingerprint.isNotEmpty()
+        val beeEditable=bee&&beeState!=null&&!beeWorking&&!taskBusy&&!MegaNoteWriter.busy()&&canonicalBee(e,p)&&NoteWritePolicy.editable(e)&&e.fingerprint.isNotEmpty()
         val check=CheckBox(this).apply{
-            isChecked=complete;isEnabled=editable;contentDescription=(if(complete)"Reopen " else "Complete ")+title(e)
+            isChecked=complete;isEnabled=editable||beeEditable;contentDescription=(if(complete)"Reopen " else "Complete ")+title(e)
             minWidth=dp(48);minimumHeight=dp(48);buttonTintList=android.content.res.ColorStateList.valueOf(if(complete)muted else gold)
-            setOnClickListener{isChecked=complete;if(editable)mutateTask(e,!complete,null,null)}
+            setOnClickListener{isChecked=complete;if(beeEditable)toggleBeeTask(e,p,!complete) else if(editable)mutateTask(e,!complete,null,null)}
         };line.addView(check,LinearLayout.LayoutParams(dp(48),dp(48)))
         val words=col();val name=label(words,title(e),16f,if(complete)muted else ink,true)
         if(complete)name.paintFlags=name.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
         val dates=listOf("Start: "+p.scheduled.ifBlank{"—"},"Due: "+p.due.ifBlank{"—"}).joinToString("   ·   ")
         label(words,dates,12f,if(!complete&&p.due.isNotBlank()&&p.due<LocalDate.now().toString())gold else muted)
-        if(bee)label(words,"Bee · imported",12f,muted)
+        if(bee)label(words,if(beeState!=null)"Bee · linked" else "Bee · imported",12f,muted)
         words.setOnClickListener{if(!taskBusy&&!MegaNoteWriter.busy())openNote(e)}
         words.isFocusable=true;words.contentDescription=title(e)+". "+dates
         line.addView(words,LinearLayout.LayoutParams(0,-2,1f))
-        if(editable){
+        val beeDates=bee&&!taskBusy&&!beeWorking&&!MegaNoteWriter.busy()&&canonicalBee(e,p)&&NoteWritePolicy.editable(e)&&e.fingerprint.isNotEmpty()
+        if(editable||beeDates){
             val edit=MegaControls.button(this,"Dates",false){showTaskForm(e,p)}.apply{contentDescription="Edit dates for "+title(e);tooltipText=contentDescription;setPadding(dp(8),0,dp(8),0);minWidth=dp(48);minimumWidth=dp(48)}
             line.addView(edit,LinearLayout.LayoutParams(-2,dp(48)))
         }
@@ -731,7 +900,10 @@ class MegaWorkspaceActivity : Activity(){
     }
     private fun mutateTask(e:RemoteVaultCatalog.Entry,completed:Boolean?,start:String?,due:String?,done:((MegaNoteWriter.Result)->Unit)?=null){
         fun result(r:MegaNoteWriter.Result){if(done!=null)done(r) else if(!r.saved)Toast.makeText(this,r.message,Toast.LENGTH_LONG).show()}
-        if(taskBusy||MegaNoteWriter.busy()||!NoteWritePolicy.editable(e)||e.fingerprint.isEmpty()||e.folderPath().split("/").any{it.equals("Bee",true)}){
+        val properties=props[e.id]
+        val isBee=e.folderPath().split("/").any{it.equals("Bee",true)}||properties?.source.equals("bee",true)
+        val beeDateEdit=isBee&&completed==null&&properties!=null&&canonicalBee(e,properties)
+        if(taskBusy||MegaNoteWriter.busy()||!NoteWritePolicy.editable(e)||e.fingerprint.isEmpty()||(isBee&&!beeDateEdit)){
             result(MegaNoteWriter.Result(false,"This task cannot be edited locally."));return
         }
         taskBusy=true;render()
@@ -741,7 +913,9 @@ class MegaWorkspaceActivity : Activity(){
             val next=try{
                 if(raw==null)throw IllegalArgumentException("Invalid task text.")
                 val today=LocalDate.now().toString()
-                if(completed!=null)TaskMarkdown.complete(raw,completed,today) else TaskMarkdown.changeDates(raw,start?:"",due?:"",today)
+                if(completed!=null)TaskMarkdown.complete(raw,completed,today)
+                else if(beeDateEdit)TaskMarkdown.beeDates(raw,properties!!.sourceId,start?:"",due?:"",today)
+                else TaskMarkdown.changeDates(raw,start?:"",due?:"",today)
             }catch(ex:Exception){taskBusy=false;result(MegaNoteWriter.Result(false,ex.message?:"Could not edit task."));render();return@readBytes}
             taskBusy=false;submitTask(e.parent,e.name,e,next){result(it)}
         }
@@ -767,21 +941,35 @@ class MegaWorkspaceActivity : Activity(){
         val header=row();label(header,"Tasks",18f,ink,true).layoutParams=LinearLayout.LayoutParams(0,-2,1f)
         header.addView(MegaControls.button(this,"+ Task",true){showTaskForm()}.apply{isEnabled=!taskBusy&&!MegaNoteWriter.busy()},LinearLayout.LayoutParams(-2,dp(48)))
         body.addView(header)
-        if(taskBusy)label(body,"Saving task…",13f,muted)
+        if(taskBusy)label(body,"Working on tasks…",13f,muted)
+        if(beeReady){
+            val bar=row()
+            if(beeState==null)bar.addView(button("Connect Bee"){connectBee()}.apply{isEnabled=!beeWorking&&!taskBusy},LinearLayout.LayoutParams(-2,-2))
+            else {
+                bar.addView(button("Import Bee tasks"){importBeeTasks()}.apply{isEnabled=!beeWorking&&!taskBusy&&!MegaNoteWriter.busy()},LinearLayout.LayoutParams(0,-2,1f))
+                bar.addView(button("Disconnect"){forgetBee()}.apply{isEnabled=!beeWorking&&!taskBusy},LinearLayout.LayoutParams(-2,-2))
+            }
+            body.addView(bar)
+            if(beeInfo.isNotEmpty())label(body,beeInfo,13f,muted)
+        }
         val taskNotes=candidates(c).filter{e->val p=props[e.id];p!=null&&p.valid&&!p.restricted&&p.type=="task"}
         val ranks=taskOrder.withIndex().associate{it.value to it.index}
-        val tasks=taskNotes.filter{props[it.id]?.openTask()==true}
+        fun done(e:RemoteVaultCatalog.Entry):Boolean{
+            val p=props[e.id]!!
+            return (if(canonicalBee(e,p))beeConfirmed[p.sourceId] else null)?: (p.status in listOf("done","completed")||p.completed.isNotBlank())
+        }
+        val tasks=taskNotes.filter{e->val p=props[e.id]!!;!done(e)&&(p.openTask()||canonicalBee(e,p)&&beeConfirmed[p.sourceId]==false)}
             .sortedWith(compareBy({ranks[TaskOrderStore.key(it)]?:Int.MAX_VALUE},{props[it.id]?.due?.ifBlank{"9999"}},{"${it.name}"}))
         if(tasks.isEmpty())label(body,if(propertiesRunning)"Checking task properties…" else "Nothing to do yet. Add a task.",14f,muted)
         val visible=tasks.take(taskVisibleLimit)
         visible.forEach{e->taskRow(e,props[e.id]!!,visible,false)}
         if(tasks.size>visible.size)action(body,"Show more tasks (${tasks.size-visible.size} remaining)"){taskVisibleLimit+=120;render()}
-        val completed=taskNotes.filter{val p=props[it.id]!!;p.status in listOf("done","completed")||p.completed.isNotBlank()}
+        val completed=taskNotes.filter{done(it)}
         if(completed.isNotEmpty()){
             action(body,(if(taskCompletedExpanded)"▾ " else "▸ ")+"Completed (${completed.size})"){taskCompletedExpanded=!taskCompletedExpanded;render()}
             if(taskCompletedExpanded)completed.take(100).forEach{e->taskRow(e,props[e.id]!!,emptyList(),true)}
         }
-        if(taskNotes.any{props[it.id]?.source.equals("bee",true)})label(body,"Bee tasks are shown from your existing imports. Native completion sync requires a Bee connection.",12f,muted)
+        if(beeState==null&&taskNotes.any{props[it.id]?.source.equals("bee",true)})label(body,"Bee tasks are shown from your existing imports. Connect Bee to update their status.",12f,muted)
         divider(body);label(body,"Today's notes",18f,ink,true)
         val daily=candidates(c).filter{e->val p=props[e.id];p?.restricted!=true&&!taskNotes.contains(e)&&(e.day()==day||p?.today(day)==true)}
         if(daily.isEmpty())label(body,"No notes identified for today.",14f,muted)
