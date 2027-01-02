@@ -120,6 +120,7 @@ internal object MegaRuntime {
     }
     fun select(context:Context,vault:Long?):MegaSessionStore.State {
         val current=state as? State.Ready?:error("No ready connection")
+        if(current.saved.vault!=vault)VaultSearchIndex.clear(context.applicationContext)
         val updated=current.saved.copy(vault=vault)
         MegaSessionStore(context.applicationContext).save(updated)
         state=current.copy(saved=updated)
@@ -132,6 +133,7 @@ internal object MegaRuntime {
         publish(State.Working("Disconnecting MEGA","Removing only this app’s local connection…"))
         fun clear(){
             try{
+                VaultSearchIndex.clear(app)
                 MegaSessionStore(app).forget()
                 // localLogout is finished; discard only the dedicated SDK directory's
                 // cache files while retaining the path for the next use of this client.

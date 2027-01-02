@@ -141,7 +141,7 @@ class MegaWorkspaceActivity : Activity(){
                         if(name.isBlank()||RemoteVaultCatalog.hiddenName(name))continue
                         val path=if(parent.path.isEmpty())name else parent.path+"/"+name
                         val archived=parent.archive||(parent.handle==r&&child.isFolder&&RemoteVaultCatalog.archiveName(name))
-                        list.add(RemoteVaultCatalog.Entry(child.handle,parent.handle,name,path,child.isFolder,child.size,child.modificationTime,child.creationTime,archived,false))
+                        list.add(RemoteVaultCatalog.Entry(child.handle,parent.handle,name,path,child.isFolder,child.size,child.modificationTime,child.creationTime,archived,false,child.fingerprint?:""))
                         if(child.isFolder)q.add(Pending(child.handle,path,archived,parent.depth+1))
                     }
                 }
@@ -321,61 +321,149 @@ class MegaWorkspaceActivity : Activity(){
         }
         body.addView(input)
         val controls=row();body.addView(controls)
-        val start=MegaControls.button(this,"Search contents",true){}
-        val stop=MegaControls.button(this,"Stop",false){}
+        val start=MegaControls.button(this,"Build index",true){}
+        val stop=MegaControls.button(this,"Pause",false){}
         controls.addView(start,LinearLayout.LayoutParams(0,-2,1f));controls.addView(stop)
         val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal)
         body.addView(progress,LinearLayout.LayoutParams(-1,dp(8)))
         val summary=label(body,"",13f,muted)
+        val info=label(body,"Private, on-device word index. No note bodies are stored. First build takes time; future searches use SQLite.",12f,muted)
+        val clear=MegaControls.button(this,"Clear local search index",false){}
+        body.addView(clear,LinearLayout.LayoutParams(-1,-2))
         val results=col();body.addView(results)
+        val screen=searchRun
+        val all=c.notes()
+        val candidates=all.filter{RemoteVaultCatalog.contentSearchCandidate(it)}
+        var session:VaultSearchIndex.Session?=null
+        val indexed=HashSet<Long>();val skipped=HashSet<Long>();val unavailable=HashSet<Long>()
+        var preparing=true;var failed=false;var queryTicket=0;var buildTicket=0
+        var indexedQuery="";var queryError=""
+        val hits=HashSet<Long>()
+        fun active()=screen==searchRun&&view=="Search"&&foreground&&!isDestroyed&&!showingNote
         fun draw(){
-            if(!results.isAttachedToWindow&&searching)return
-            val same=searchedQuery==query.trim()
-            val hits=c.notes().filter{e->e.path.contains(query.trim(),ignoreCase=true)||(same&&contentHits.contains(e.id))}
-            summary.text=if(same&&searchTotal>0)"${hits.size} matches · Checked $searchProgress/$searchTotal notes"+(if(searchSkipped>0)" · $searchSkipped unavailable or restricted" else "")+(if(searching)" · searching…" else "")
-                else "${hits.size} title/path matches. Tap Search contents to search inside notes."
-            progress.visibility=if(same&&searchTotal>0)View.VISIBLE else View.GONE
-            progress.max=searchTotal.coerceAtLeast(1);progress.progress=searchProgress
-            start.isEnabled=!searching&&query.trim().isNotEmpty();stop.isEnabled=searching
+            if(!active())return
+            val q=query.trim()
+            val matches=if(q.isBlank())emptyList() else all.filter{e->e.path.contains(q,ignoreCase=true)||(indexedQuery==q&&hits.contains(e.id))}
+            val checked=indexed.size+skipped.size+unavailable.size
+            progress.max=candidates.size.coerceAtLeast(1);progress.progress=checked
+            progress.visibility=if(preparing||searching||checked>0)View.VISIBLE else View.GONE
+            progress.isIndeterminate=preparing
+            summary.text=when{
+                preparing->"Opening local search index…"
+                failed->"Search index unavailable. Clear it and rebuild."
+                else->"${matches.size} matches · ${indexed.size}/${candidates.size} notes indexed"+(if(searching)" · Indexing…" else "")+
+                    (if(skipped.isNotEmpty())" · ${skipped.size} restricted/unsupported" else "")+
+                    (if(unavailable.isNotEmpty())" · ${unavailable.size} unavailable; retry" else "")
+            }
+            info.text=if(queryError.isNotEmpty())queryError else if(indexed.isEmpty()&&!searching&&!preparing)
+                "Tap Build index once to search note contents. Titles and paths already work."
+                else "Content searches match all complete words, not partial words; titles and paths match as you type."
+            start.text=if(indexed.isEmpty())"Build index" else if(checked>=candidates.size&&unavailable.isEmpty())"Index up to date" else "Update index"
+            start.isEnabled=!preparing&&!failed&&!searching&&session!=null&&(indexed.size+skipped.size<candidates.size)
+            stop.isEnabled=searching;clear.isEnabled=!preparing&&!searching
             results.removeAllViews()
-            hits.take(100).forEach{noteRow(results,it,if(contentHits.contains(it.id)&&same)"Content match" else "")}
-            if(hits.size>100)label(results,"Showing the first 100. Narrow your search.",13f,muted)
+            matches.take(100).forEach{noteRow(results,it,if(indexedQuery==q&&hits.contains(it.id))"Content match" else "")}
+            if(matches.size>100)label(results,"Showing the first 100. Narrow your search.",13f,muted)
         }
-        fun launch(){
-            val q=query.trim();if(q.isEmpty()||searching)return
-            cancelSearch(true);searchedQuery=q;searching=true
-            val ticket=searchRun
-            val notes=c.notes().filter{RemoteVaultCatalog.contentSearchCandidate(it)}
-            searchTotal=notes.size
-            getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
-            draw()
-            fun step(i:Int){
-                if(ticket!=searchRun||!foreground||view!="Search"||isDestroyed||showingNote)return
-                if(i>=notes.size){searching=false;draw();return}
-                val e=notes[i]
-                readBytes(e,2L*1024*1024,false){bytes->
-                    if(ticket!=searchRun||!foreground||view!="Search"||showingNote){bytes?.fill(0);return@readBytes}
-                    if(bytes==null)searchSkipped++ else {
-                        val text=bytes.toString(Charsets.UTF_8);bytes.fill(0)
-                        val properties=RemoteVaultCatalog.properties(text)
-                        if(properties.restricted||!properties.valid)searchSkipped++
-                        else if(RemoteVaultCatalog.contentMatches(text,q))contentHits.add(e.id)
-                    }
-                    searchProgress=i+1
-                    if(searchProgress%8==0||i+1==notes.size)draw()
-                    // Yield between items, even if the SDK rejects an oversized file synchronously.
-                    input.post{step(i+1)}
+        fun localQuery(){
+            if(!active())return
+            val q=query.trim();val ticket=++queryTicket;val held=session
+            hits.clear();indexedQuery="";queryError="";draw()
+            if(q.isBlank()||held==null)return
+            worker.execute{
+                val result=try{VaultSearchIndex.query(applicationContext,held,q) to ""}
+                catch(_:IllegalArgumentException){emptySet<Long>() to "Use 12 or fewer distinct search words."}
+                catch(_:Exception){emptySet<Long>() to "Could not query the local index. Try clearing and rebuilding."}
+                runOnUiThread{
+                    if(!active()||ticket!=queryTicket||q!=query.trim())return@runOnUiThread
+                    hits.clear();hits.addAll(result.first.filter{indexed.contains(it)})
+                    indexedQuery=q;queryError=result.second;draw()
                 }
             }
-            step(0)
         }
-        start.setOnClickListener{launch()};stop.setOnClickListener{cancelSearch();draw()}
-        input.setOnEditorActionListener{_,actionId,_->if(actionId==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){launch();true}else false}
+        fun build(){
+            val held=session?:return;if(searching||!active())return
+            unavailable.clear()
+            val todo=candidates.filter{!indexed.contains(it.id)&&!skipped.contains(it.id)}
+            if(todo.isEmpty()){draw();return}
+            val token=++buildTicket;searching=true;draw()
+            var next=0;var inflight=0
+            fun advance(){
+                if(!active()||token!=buildTicket||!searching)return
+                if(next>=todo.size&&inflight==0){searching=false;localQuery();return}
+                while(inflight<4&&next<todo.size){
+                    val entry=todo[next++];inflight++
+                    fun complete(bytes:ByteArray?,oversized:Boolean){
+                        if(!active()||token!=buildTicket){bytes?.fill(0);return}
+                        worker.execute {
+                            var outcome=-1
+                            try{
+                                if(oversized) { VaultSearchIndex.put(applicationContext,held,entry,null);outcome=0 }
+                                else if(bytes!=null){
+                                    val raw=bytes.toString(Charsets.UTF_8)
+                                    outcome=if(VaultSearchIndex.put(applicationContext,held,entry,raw))1 else 0
+                                }
+                            }catch(_:Exception){outcome=-1}finally{bytes?.fill(0)}
+                            runOnUiThread{
+                                if(!active()||token!=buildTicket)return@runOnUiThread
+                                inflight--
+                                when(outcome){1->indexed.add(entry.id);0->skipped.add(entry.id);else->unavailable.add(entry.id)}
+                                if((indexed.size+skipped.size+unavailable.size)%16==0)localQuery() else draw()
+                                input.post{advance()}
+                            }
+                        }
+                    }
+                    if(entry.size>2L*1024*1024)complete(null,true)
+                    else readBytes(entry,2L*1024*1024,false,true){complete(it,false)}
+                }
+            }
+            advance()
+        }
+        fun prepare(auto:Boolean){
+            if(!active())return
+            preparing=true;failed=false;session=null;indexed.clear();skipped.clear();unavailable.clear();draw()
+            val r=rootHandle?:return
+            val account=api?.myEmail?:run{preparing=false;failed=true;draw();return}
+            val scope=VaultSearchIndex.scope(account,r)
+            worker.execute{
+                val existing=try{VaultSearchIndex.prepare(applicationContext,scope,candidates)}catch(_:Exception){null}
+                runOnUiThread{
+                    if(!active())return@runOnUiThread
+                    preparing=false
+                    if(existing==null){failed=true;draw();return@runOnUiThread}
+                    session=existing.session;indexed.addAll(existing.indexed);skipped.addAll(existing.skipped)
+                    localQuery()
+                    if(auto&&indexed.isNotEmpty()&&indexed.size+skipped.size<candidates.size)build()
+                }
+            }
+        }
+        start.setOnClickListener{build()}
+        stop.setOnClickListener{buildTicket++;searching=false;localQuery()}
+        clear.setOnClickListener{
+            android.app.AlertDialog.Builder(this).setTitle("Clear local search index?")
+                .setMessage("This only removes the phone's search index. MEGA files are unchanged.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->
+                    preparing=true;session=null;queryTicket++;hits.clear();indexed.clear();skipped.clear();unavailable.clear();draw()
+                    worker.execute{
+                        val ok=try{VaultSearchIndex.clear(applicationContext);true}catch(_:Exception){false}
+                        runOnUiThread{if(active()){if(ok)prepare(false)else{preparing=false;failed=true;draw()}}}
+                    }
+                }.show()
+        }
+        input.setOnEditorActionListener{_,actionId,_->if(actionId==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){
+            getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
+            localQuery();if(indexed.isEmpty()&&!searching&&!preparing)build();true
+        }else false}
         input.addTextChangedListener(object:TextWatcher{
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
-            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){cancelSearch(true);query=s?.toString()?:"";draw()}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){
+                query=s?.toString()?:"";val q=query
+                queryTicket++;hits.clear();indexedQuery="";draw()
+                input.postDelayed({if(active()&&q==query)localQuery()},160)
+            }
             override fun afterTextChanged(s:Editable?){}
-        });draw()
+        })
+        draw();prepare(true)
     }
     private fun candidates(c:RemoteVaultCatalog)=c.notes().filter{RemoteVaultCatalog.dashboardCandidate(it)}
     private fun propertyStatus(c:RemoteVaultCatalog){
@@ -463,10 +551,12 @@ class MegaWorkspaceActivity : Activity(){
         return null
     }
     /** Reads a bounded byte range in RAM, never downloads the whole vault or writes notes. */
-    private fun readBytes(e:RemoteVaultCatalog.Entry,max:Long,prefix:Boolean,done:(ByteArray?)->Unit){
+    private fun readBytes(e:RemoteVaultCatalog.Entry,max:Long,prefix:Boolean,verifyRevision:Boolean=false,done:(ByteArray?)->Unit){
         val a=api?:run{done(null);return}
         val g=generation
         val n=scopedNode(e)?:run{done(null);return}
+        fun matches(node:MegaNode?)=node!=null&&node.size==e.size&&node.modificationTime==e.modified&&(node.fingerprint?:"")==e.fingerprint
+        if(verifyRevision&&!matches(n)){done(null);return}
         if(n.size<0||(!prefix&&n.size>max)){done(null);return}
         val length=minOf(n.size,max)
         if(length==0L){done(ByteArray(0));return}
@@ -483,7 +573,11 @@ class MegaWorkspaceActivity : Activity(){
             override fun onFolderTransferUpdate(api:MegaApiJava,t:MegaTransfer,stage:Int,folderCount:Long,createdFolderCount:Long,fileCount:Long,currentFolder:String?,currentFileLeafName:String?){}
             override fun onTransferFinish(api:MegaApiJava,t:MegaTransfer,error:MegaError){
                 val bytes=synchronized(out){if(error.errorCode==MegaError.API_OK&&out.size().toLong()==length)out.toByteArray() else null}
-                runOnUiThread{if(g==generation&&!isDestroyed)done(bytes) else bytes?.fill(0)}
+                runOnUiThread{
+                    if(g==generation&&!isDestroyed){
+                        if(verifyRevision&&!matches(scopedNode(e))){bytes?.fill(0);done(null)}else done(bytes)
+                    }else bytes?.fill(0)
+                }
             }
         })}catch(_:Throwable){done(null)}
     }

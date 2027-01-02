@@ -8,10 +8,13 @@ import java.util.regex.*;
 final class RemoteVaultCatalog {
     static final class Entry {
         final long id,parent,size,modified,created;
-        final String name,path;
+        final String name,path,fingerprint;
         final boolean folder,archive,hidden;
         Entry(long id,long parent,String name,String path,boolean folder,long size,long modified,long created,boolean archive,boolean hidden){
-            this.id=id;this.parent=parent;this.name=name;this.path=path;this.folder=folder;this.size=size;
+            this(id,parent,name,path,folder,size,modified,created,archive,hidden,"");
+        }
+        Entry(long id,long parent,String name,String path,boolean folder,long size,long modified,long created,boolean archive,boolean hidden,String fingerprint){
+            this.id=id;this.parent=parent;this.name=name;this.path=path;this.fingerprint=fingerprint;this.folder=folder;this.size=size;
             this.modified=modified;this.created=created;this.archive=archive;this.hidden=hidden;
         }
         boolean note(){return !folder&&(name.toLowerCase(Locale.ROOT).endsWith(".md")||name.toLowerCase(Locale.ROOT).endsWith(".txt"));}
